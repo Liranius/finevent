@@ -1,0 +1,184 @@
+/* Secondary views share the same quiet surfaces and text hierarchy as the reader. */
+.page-scroll {
+  background: var(--paper);
+}
+
+.viewhead h2,
+.eventpaper h2 {
+  font-family: var(--serif);
+  font-weight: 620;
+}
+
+.viewhead .overline {
+  display: none;
+}
+
+.eventpaper h2 {
+  font-size: clamp(24px, 2.5vw, 36px);
+  line-height: 1.45;
+  margin: 12px 0;
+}
+
+.calendar-layout {
+  gap: 22px;
+}
+
+.monthcard,
+.agendacard,
+.settingscard,
+.eventpaper,
+.sideagenda {
+  border-radius: 0;
+}
+
+.sideagenda {
+  border: 0;
+  padding: 3px 0;
+}
+
+.sidehead {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+
+.sidehead small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.monthcard .week {
+  background: var(--bg);
+}
+
+.monthcard .day.selected {
+  background: var(--tint);
+}
+
+.agendacard {
+  border: 0;
+  padding: 0;
+}
+
+.event-card {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 10px 2px 13px;
+  margin: 0;
+}
+
+.eventmeta i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+
+.event-card:hover {
+  background: var(--bg);
+}
+
+.agdate b {
+  font-family: var(--serif);
+  color: var(--ink);
+}
+
+.agdate small {
+  white-space: nowrap;
+}
+
+.agenda-group {
+  padding: 8px 0;
+}
+
+.agenda-group .event-card:last-child {
+  border-bottom: 0;
+}
+
+.eventpaper {
+  border: 0;
+  padding: 16px 0;
+}
+
+.detailwrap {
+  max-width: 860px;
+}
+
+.settingsgrid {
+  display: block;
+  max-width: 820px;
+  margin-inline: auto;
+}
+
+.settingscard {
+  padding: 0 0 20px;
+  border: 0;
+}
+
+.settingscanvas {
+  max-width: 900px;
+}
+
+.settingscard .row {
+  padding: 12px 2px;
+}
+
+.rowicon {
+  background: none;
+}
+
+.largeicon {
+  background: none;
+}
+
+.settingtitle {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+.settingtitle h2 {
+  font-family: var(--serif);
+}
+
+.metrics {
+  background: var(--bg);
+  padding: 5px;
+}
+
+.metric {
+  background: none;
+}
+
+.themechoice .swatch {
+  background: #fff;
+}
+
+.themechoice .swatch.dark {
+  background: #121212;
+}
+
+.themechoice .swatch.system {
+  background: linear-gradient(120deg, #fff 50%, #121212 50%);
+}
+
+.sourcepaper {
+  background: var(--paper);
+  border: 0;
+  border-radius: 0;
+}
+
+.sourcepaper .prose {
+  margin-top: 25px;
+}
+
+.sourcebrand {
+  font-size: 13px;
+}
+
+.form-message {
+  padding: 8px 20px;
+  color: var(--gold);
+  background: var(--warm);
+  font-size: 13px;
+}

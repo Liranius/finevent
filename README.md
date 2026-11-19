@@ -394,6 +394,8 @@ Nginx 重载后，每个 HTTPS 入口最多检查六次，失败间隔一秒；�
 
 ## UI 辅助开发
 
+Finevent（财事）的双端 UI 已定稿，设计决策与预览图见 [DESIGN.md](DESIGN.md)。从仓库根目录运行 `node docs/design/prototype/serve.mjs` 即可启动[可点击原型](docs/design/prototype/)。电脑打开终端显示的本机地址，手机连同一 Wi-Fi 后打开局域网地址。示例密码为 `finevent2026`，按 Ctrl+C 停止。原型无需安装依赖，使用本地示例数据，各端独立保存阅读状态。
+
 按 [AGENTS.md](AGENTS.md) 使用仓库内 [interface-design](.agents/skills/interface-design/SKILL.md)，先读取 [DESIGN.md](DESIGN.md)。skill 来自 vue-baseline 固定的上游提交 `2f9be3206855bcb2d1d0af262c8bae25cba6658d`，保留 MIT 许可证；仅第三方 skill 原文不参加 Oxfmt。业务设计记录在 DESIGN.md，数值和行为引用源码。
 
 ## 提交与合并

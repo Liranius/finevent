@@ -1,0 +1,127 @@
+/* Single-user sign-in and account actions share the existing theme. */
+.danger {
+  color: var(--error);
+}
+
+.logout-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 11px 10px;
+  min-height: 48px;
+  text-align: left;
+  border-radius: 12px;
+}
+
+.logout-row:hover,
+.menu-item:hover {
+  background: var(--soft-line);
+}
+
+body[data-section='login'] .shell {
+  display: block;
+  background: var(--paper);
+}
+
+body[data-section='login'] #workspace,
+body[data-section='login'] #page {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.login-page {
+  display: grid;
+  place-items: safe center center;
+  height: 100%;
+  overflow-y: auto;
+  padding: max(32px, env(safe-area-inset-top)) 24px max(54px, env(safe-area-inset-bottom));
+}
+
+.login-form {
+  width: min(100%, 352px);
+  margin: auto;
+}
+
+.login-brand,
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font: 700 24px/1.2 var(--serif);
+  letter-spacing: -0.06em;
+  color: var(--ink);
+}
+
+.login-form h1 {
+  margin: 35px 0 26px;
+  font-size: 30px;
+  line-height: 1.25;
+}
+
+.login-form label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.password-field {
+  display: flex;
+  align-items: center;
+  background: var(--group);
+  border-radius: 12px;
+}
+
+.password-field:focus-within {
+  outline: 2px solid var(--primary);
+}
+
+.password-field:has([aria-invalid='true']) {
+  outline: 2px solid var(--error);
+}
+
+.password-field input {
+  flex: 1;
+  min-height: 52px;
+  border: 0;
+  background: transparent;
+  outline: none;
+  padding-inline: 16px 6px;
+  font-size: 16px;
+}
+
+.password-field button {
+  width: 48px;
+  height: 48px;
+  color: var(--muted);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+#login-error {
+  margin-top: 8px;
+  color: var(--error);
+}
+
+.login-submit {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 20px;
+  border-radius: 24px;
+  background: var(--primary);
+  color: var(--paper);
+  font-weight: 600;
+}
+
+#demo-hint {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#demo-hint code {
+  color: var(--sub);
+  margin-left: 5px;
+}
