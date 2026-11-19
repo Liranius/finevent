@@ -1,0 +1,379 @@
+@media (width >= 850px) and (width <= 1099px) {
+  :root {
+    --rail-width: 64px;
+  }
+
+  .reports {
+    grid-template-columns: clamp(275px, 31vw, 335px) minmax(0, 1fr);
+  }
+
+  .feedtools {
+    padding-inline: 16px;
+  }
+
+  .storybtn {
+    padding-inline: 16px;
+  }
+
+  .highflag {
+    left: 16px;
+  }
+
+  .story-thumb {
+    width: 54px;
+    height: 54px;
+  }
+
+  .paper {
+    width: calc(100% - 48px);
+  }
+
+  .paper h2 {
+    font-size: 30px;
+  }
+
+  .calendar-layout {
+    grid-template-columns: minmax(0, 1fr) 180px;
+  }
+}
+
+@media (width <= 849px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  #rail {
+    display: none;
+  }
+
+  #bottom {
+    display: flex;
+    justify-content: space-around;
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+    padding: 2px 6px max(3px, env(safe-area-inset-bottom));
+  }
+
+  #bottom .navbtn {
+    min-width: 76px;
+    min-height: 51px;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  #bottom .navbtn.active {
+    color: var(--primary);
+    font-weight: 650;
+  }
+
+  #bottom .navbtn.active svg {
+    stroke-width: 2.2;
+  }
+
+  #mast {
+    min-height: 58px;
+    padding-inline: 18px;
+  }
+
+  .reports {
+    display: block;
+  }
+
+  .feed {
+    height: 100%;
+    border: 0;
+    background: var(--paper);
+  }
+
+  .feedtools {
+    padding: 0 19px;
+  }
+
+  .feed-heading {
+    min-height: 65px;
+  }
+
+  .mobile-sign {
+    display: block;
+    font: 700 26px/1 var(--serif);
+    letter-spacing: -0.1em;
+    color: var(--ink);
+  }
+
+  .feed-heading h1 {
+    font-size: 13px;
+    font-weight: 500;
+    border-left: 1px solid var(--line);
+    padding-left: 13px;
+    color: var(--muted);
+  }
+
+  #mast h1 {
+    font-size: 22px;
+  }
+
+  .iconbtn,
+  .pager .iconbtn {
+    min-width: 40px;
+  }
+
+  .feedtab,
+  .feedtoggle .iconbtn,
+  .feed-heading .iconbtn,
+  .type-btn,
+  .mobileback,
+  .pager .iconbtn {
+    min-height: 44px;
+  }
+
+  .daylabel {
+    padding-inline: 19px;
+  }
+
+  .storybtn {
+    padding: 13px 19px 15px;
+  }
+
+  .story::after {
+    margin-inline: 19px;
+  }
+
+  .highflag {
+    left: 19px;
+    top: 13px;
+  }
+
+  .highflag::before {
+    content: '';
+    position: absolute;
+    inset: -8px -3px;
+  }
+
+  .story-text strong {
+    font-size: 17px;
+  }
+
+  .story-thumb {
+    width: 82px;
+    height: 77px;
+  }
+
+  .snippet {
+    font-size: 13px;
+  }
+
+  .reports #reader {
+    display: none;
+  }
+
+  .reports.reading #reader {
+    display: block;
+  }
+
+  .reports.reading .feed {
+    display: none;
+  }
+
+  .readbar {
+    min-height: 48px;
+    padding: 0 13px;
+  }
+
+  .focus-switch {
+    display: none;
+  }
+
+  .mobileback {
+    display: inline-flex;
+    font-size: 14px;
+  }
+
+  .read-actions {
+    gap: 4px;
+  }
+
+  .pager {
+    gap: 0;
+    padding-left: 3px;
+  }
+
+  .paper {
+    width: min(100% - 40px, 620px);
+    padding: 24px 0 max(42px, env(safe-area-inset-bottom));
+  }
+
+  .paper h2 {
+    font-size: clamp(25px, 7vw, 36px);
+    margin: 12px 0 16px;
+  }
+
+  .article-head {
+    margin-bottom: 20px;
+  }
+
+  .timestamps {
+    gap: 4px 12px;
+    font-size: 11px;
+  }
+
+  .prose p {
+    line-height: 1.83;
+    margin-bottom: 18px;
+  }
+
+  .editorial-photo {
+    margin: 18px 0 22px;
+  }
+
+  .editorial-photo img {
+    aspect-ratio: 1.9;
+  }
+
+  .editorial-photo figcaption {
+    line-height: 1.5;
+  }
+
+  .fold summary,
+  .related-head {
+    min-height: 48px;
+  }
+
+  .btn {
+    min-height: 41px;
+  }
+
+  .canvas {
+    padding: 18px 15px 35px;
+  }
+
+  .viewhead {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .viewhead h2 {
+    font-size: 26px;
+  }
+
+  .headbuttons {
+    gap: 4px;
+  }
+
+  .headbuttons .btn {
+    min-height: 37px;
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+
+  .toolbar {
+    margin: 14px 0;
+  }
+
+  .calendar-layout {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .monthcard .day {
+    min-height: 56px;
+    padding: 4px 2px;
+  }
+
+  .agenda-group {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+
+  .agdate small {
+    font-size: 10px;
+  }
+
+  .monthcard .day small {
+    font-size: 9px;
+  }
+
+  .detailwrap {
+    padding: 10px 16px 32px;
+  }
+
+  .eventpaper {
+    padding: 5px 0;
+  }
+
+  .facts div {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+
+  .calfilters {
+    gap: 5px;
+  }
+
+  .calfilters .pill {
+    font-size: 11px;
+    padding: 5px 8px;
+  }
+
+  .settingscard {
+    padding: 0 0 14px;
+  }
+
+  .checks label {
+    min-height: 42px;
+  }
+
+  #toast {
+    bottom: 70px;
+  }
+
+  body:has(#bottom[hidden]) #toast {
+    bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .themechoice {
+    gap: 7px;
+  }
+
+  .swatch {
+    width: 72px;
+  }
+
+  .sourcepage {
+    padding: 10px;
+  }
+
+  .sourcepaper {
+    padding: 14px;
+  }
+}
+
+@media (width <= 375px) {
+  .formgrid {
+    grid-template-columns: 1fr;
+  }
+
+  .headbuttons {
+    width: 100%;
+  }
+
+  .paper {
+    width: calc(100% - 32px);
+  }
+
+  .story-thumb {
+    width: 60px;
+    height: 60px;
+  }
+
+  .swatch {
+    width: 58px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}

@@ -17,7 +17,7 @@ export default withVueTs(
   },
   // 浏览器业务代码：声明浏览器全局变量；单元测试使用下方独立的测试环境。
   {
-    files: ['apps/web/src/**/*.{vue,ts,mts,tsx}'],
+    files: ['apps/web/src/**/*.{vue,ts,mts,tsx}', 'docs/design/prototype/public/**/*.js'],
     ignores: ['apps/web/src/**/__tests__/**'],
     languageOptions: { globals: globals.browser },
   },
@@ -28,6 +28,7 @@ export default withVueTs(
       '*.{ts,js,mjs}',
       'config/**/*.ts',
       'scripts/**/*.mjs',
+      'docs/design/prototype/serve.mjs',
       'tests/**/*.ts',
       'apps/web/*.config.ts',
       'apps/web/config/**/*.ts',

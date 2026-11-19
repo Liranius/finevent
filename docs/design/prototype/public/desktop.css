@@ -1,0 +1,373 @@
+@media (width >= 850px) {
+  body {
+    background: var(--paper);
+  }
+
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+
+    --column-width: min(880px, calc(100vw - 48px));
+  }
+
+  #rail {
+    display: block;
+    position: relative;
+    z-index: 5;
+    color: var(--ink);
+    background: var(--paper);
+    border-bottom: 1px solid var(--soft-line);
+  }
+
+  #feed-scroll,
+  #reader,
+  .page-scroll,
+  .search-options {
+    scrollbar-gutter: stable both-edges;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+
+  .topbar-inner {
+    height: 72px;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .brand {
+    flex-shrink: 0;
+    min-height: 44px;
+  }
+
+  #rail .desk-nav {
+    display: flex;
+    align-items: center;
+    width: auto;
+    padding: 0;
+    gap: 3px;
+  }
+
+  .desk-link {
+    min-height: 40px;
+    padding: 0 16px;
+    white-space: nowrap;
+    font-weight: 550;
+    color: var(--sub);
+    border-radius: 22px;
+  }
+
+  .desk-link.active,
+  .account-button.active {
+    color: var(--primary);
+    background: var(--tint);
+  }
+
+  #desktop-search-slot {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .global-search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: min(100%, 270px);
+    height: 40px;
+    background: var(--group);
+    color: var(--muted);
+    border-radius: 24px;
+    padding: 0 16px;
+    text-align: left;
+  }
+
+  #rail .search-filter {
+    min-height: 44px;
+    color: var(--sub);
+  }
+
+  #rail .search-filter.has-filters {
+    color: var(--primary);
+    background: var(--tint);
+  }
+
+  #rail .search-filter:hover {
+    background: var(--active);
+    color: var(--primary);
+  }
+
+  .global-search kbd {
+    margin-left: auto;
+    color: var(--muted);
+    font-family: inherit;
+  }
+
+  .account-wrap {
+    position: relative;
+  }
+
+  .account-button {
+    display: grid;
+    place-items: center;
+    height: 42px;
+    width: 42px;
+    border-radius: 50%;
+    color: var(--sub);
+  }
+
+  .desk-link:hover,
+  .account-button:hover {
+    background: var(--soft);
+  }
+
+  #account-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 166px;
+    padding: 5px;
+    background: var(--group);
+    border-radius: 15px;
+    box-shadow: 0 6px 24px #0002;
+    z-index: 10;
+  }
+
+  .menu-item {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 13px;
+    border-radius: 10px;
+    text-align: left;
+  }
+
+  #workspace:has(> #mast[hidden]) {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .mobileback {
+    display: inline-flex;
+    justify-content: center;
+    width: 44px;
+    min-height: 44px;
+    border-radius: 50%;
+  }
+
+  .reports {
+    display: block;
+  }
+
+  .phone-feed {
+    height: 100%;
+    border: 0;
+    background: var(--paper);
+  }
+
+  .feed-dock {
+    padding: 8px 0 0;
+  }
+
+  .feedtab {
+    font-size: 14px;
+  }
+
+  .daylabel {
+    padding-inline: 0;
+    font-size: 16px;
+  }
+
+  .storybtn {
+    padding: 17px 0 19px;
+  }
+
+  .story:hover {
+    background: var(--group);
+  }
+
+  .story::after {
+    margin: 0;
+  }
+
+  .story-text strong {
+    font-size: 20px;
+    letter-spacing: -0.025em;
+  }
+
+  .storymeta {
+    font-size: 12px;
+  }
+
+  .highflag {
+    top: 17px;
+    left: 0;
+  }
+
+  .story-thumb {
+    width: 112px;
+    height: 74px;
+    margin: 0 0 0 12px;
+    border-radius: 6px;
+  }
+
+  .snippet {
+    font-size: 14px;
+    line-height: 1.65;
+  }
+
+  .phone-feed #feed-scroll {
+    padding-bottom: 85px;
+  }
+
+  .reader-turns,
+  .feed-refresh {
+    position: fixed;
+    z-index: 3;
+    bottom: 24px;
+    right: max(24px, calc((100vw - 880px) /2));
+    display: inline-flex;
+    align-items: center;
+    border-radius: 24px;
+    background: var(--tint);
+    box-shadow: 0 2px 8px #0002;
+  }
+
+  .reader-turns .iconbtn,
+  .feed-refresh .iconbtn {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    color: var(--primary);
+  }
+
+  .feed-refresh .iconbtn:hover,
+  .reader-turns .iconbtn:enabled:hover {
+    background: var(--active);
+  }
+
+  .reader-turns {
+    right: calc((100vw - var(--column-width)) / 2 + 16px);
+  }
+
+  #reader {
+    scroll-padding-bottom: 88px;
+  }
+
+  .paper {
+    width: 100%;
+    padding: 28px 0 88px;
+  }
+
+  .detailwrap {
+    padding-inline: 0;
+  }
+
+  .paper h2 {
+    font-size: clamp(32px, 3.2vw, 40px);
+  }
+
+  .page-scroll,
+  #phone-search-page {
+    background: var(--paper);
+  }
+
+  .canvas,
+  .detailwrap,
+  .settingscanvas,
+  .agendacard,
+  .settingsgrid {
+    max-width: none;
+    width: 100%;
+  }
+
+  .canvas {
+    padding: 27px 0 64px;
+  }
+
+  .calendar-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sideagenda {
+    width: 100%;
+  }
+
+  .sideagenda .event-card {
+    border: 0;
+    border-radius: 16px;
+    background: var(--group);
+    padding: 14px;
+    margin-bottom: 8px;
+  }
+
+  .sideagenda .sidehead {
+    border: 0;
+  }
+
+  .detailwrap .backrow,
+  .settingscanvas .backrow {
+    display: none;
+  }
+
+  .settingsgrid .settingscard {
+    padding: 8px 20px;
+  }
+
+  .settingscanvas > .settingscard {
+    margin: 0;
+  }
+
+  .setting-path {
+    gap: 10px;
+  }
+
+  .setting-path a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    color: var(--primary);
+  }
+
+  .setting-path > span {
+    color: var(--muted);
+  }
+
+  #desktop-search-slot .search-topbar {
+    padding: 0;
+    min-height: 44px;
+    gap: 3px;
+  }
+
+  #desktop-search-slot .searchbox,
+  #desktop-search-slot .mobileback {
+    height: 44px;
+  }
+
+  .result-summary {
+    padding: 18px 0 2px;
+  }
+
+  #search-filters {
+    margin: 22px 0 8px;
+    padding: 22px 22px 10px;
+  }
+
+  #recent-searches {
+    padding: 18px 0;
+  }
+
+  .topbar-inner,
+  #mast,
+  .feed-dock,
+  .feed-results,
+  .readbar,
+  .page-scroll > .canvas,
+  .page-scroll > .detailwrap,
+  #reader > .paper,
+  .search-options > #recent-searches,
+  .search-options > #search-filters {
+    width: var(--column-width);
+    margin-inline: auto;
+  }
+}
