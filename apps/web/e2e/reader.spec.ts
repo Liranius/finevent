@@ -49,6 +49,77 @@ for (const mobile of [false, true]) {
       viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 900 },
       hasTouch: mobile,
     });
+    test('按来源顺序跨页换篇，刷新后仍可换篇并一次返回进入时的条目', async ({ page }) => {
+      await feed(page, false);
+      const ids = Array.from({ length: 30 }, (_, i) => 300 - i * 3);
+      const continuation = [47, 186];
+      const nextQueries: URLSearchParams[] = [];
+      const origin = mobile
+        ? './news'
+        : './news/results?q=能源&source=wallstreetcn&order=discovered_asc';
+      await page.route(/\/api\/v1\/news\?/, (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        if (!params.has('q') && params.get('importance') !== '3') return route.fallback();
+        if (params.has('cursor')) {
+          nextQueries.push(params);
+          if (nextQueries.length === 1)
+            return route.fulfill({ status: 503, json: { error: '暂时无法续载' } });
+          return route.fulfill({ json: { items: continuation.map(report), next: '' } });
+        }
+        return route.fulfill({ json: { items: ids.map(report), next: 'cursor-at-entry' } });
+      });
+      await page.goto(origin);
+      const important = page.getByRole('button', { name: '重要', exact: true });
+      if (mobile) await important.tap();
+      const source = page.url();
+      const row = page.getByRole('link', { name: /^报道 240\b/ });
+      await row.scrollIntoViewIfNeeded();
+      const top = () => row.evaluate((el) => el.getBoundingClientRect().top);
+      const before = await top();
+      if (mobile) await row.tap();
+      else await row.press('Enter');
+      const previous = page.getByRole('button', { name: '上一篇' });
+      const next = page.getByRole('button', { name: '下一篇' });
+      const read = async (id: number) => {
+        await expect(page).toHaveURL(new RegExp('/news/' + id + '$'));
+        await expect(page.getByText(report(id).content)).toBeVisible();
+      };
+      async function turn(forward: boolean, id: number) {
+        if (mobile) await (forward ? next : previous).tap();
+        else await page.keyboard.press(forward ? 'j' : 'k');
+        await read(id);
+      }
+      await read(240);
+      for (const id of ids.slice(21)) await turn(true, id);
+      await page.reload();
+      await read(ids[29]);
+      await next.click();
+      await expect(page.getByRole('alert')).toContainText('重试');
+      await read(ids[29]);
+      await turn(true, 47);
+      await turn(true, 186);
+      await expect(next).toBeDisabled();
+      await turn(false, 47);
+      if (!mobile) await expect(page.getByRole('heading', { name: '报道 47' })).toBeFocused();
+      for (const params of nextQueries) {
+        expect(params.get('cursor')).toBe('cursor-at-entry');
+        if (mobile) expect(params.get('importance')).toBe('3');
+        else {
+          expect(params.get('q')).toBe('能源');
+          expect(params.get('source')).toBe('wallstreetcn');
+          expect(params.get('order')).toBe('discovered_asc');
+        }
+      }
+      expect(nextQueries).toHaveLength(2);
+      await page.goBack();
+      await expect(page).toHaveURL(source);
+      if (mobile) await expect(important).toHaveAttribute('aria-pressed', 'true');
+      await expect(row).toBeFocused();
+      await expect.poll(top).toBeCloseTo(before, 0);
+      await page.goForward();
+      await read(47);
+      await turn(false, ids[29]);
+    });
     test('两个栏目各自恢复分页和位置，从重要详情返回仍能接着读', async ({ page }) => {
       await feed(page, false);
       await page.clock.install({ time: new Date('2026-11-21T12:00:00+08:00') });
@@ -238,6 +309,47 @@ for (const mobile of [false, true]) {
     });
   });
 }
+test('长文换篇从篇首开始，等待跨页续载时可以直接返回', async ({ page }) => {
+  await feed(page, false);
+  const waiting = Promise.withResolvers<void>();
+  await page.route('**/api/v1/news?cursor=second', async (route) => {
+    await waiting.promise;
+    await route.fulfill({ json: { items: [report(31)], next: '' } });
+  });
+  await page.route('**/api/v1/news/29', (route) =>
+    route.fulfill({
+      json: { item: { ...report(29), content: '很长的报道正文。\n'.repeat(120) } },
+    }),
+  );
+  await page.goto('./news');
+  const origin = page.getByRole('link', { name: /^报道 24\b/ });
+  await origin.press('Enter');
+  const next = page.getByRole('button', { name: '下一篇' });
+  for (let i = 25; i <= 29; i++) {
+    await expect(next).toBeEnabled();
+    await next.press('Enter');
+    await expect(page.getByRole('heading', { name: '报道 ' + i, exact: true })).toBeFocused();
+  }
+  const heading = page.getByRole('heading', { name: '报道 29' });
+  await expect(next).toBeEnabled();
+  await heading.press('End');
+  await expect(heading).not.toBeInViewport();
+  await expect(next).toBeInViewport();
+  await next.press('Enter');
+  await expect(page.getByRole('heading', { name: '报道 30' })).toBeInViewport();
+  await expect(next).toBeEnabled();
+  const request = page.waitForRequest('**/api/v1/news?cursor=second');
+  await next.press('Enter');
+  await request;
+  await page.goBack();
+  await expect(origin).toBeFocused();
+  const response = page.waitForResponse('**/api/v1/news?cursor=second');
+  waiting.resolve();
+  await response;
+  await expect(page).toHaveURL(/\/news$/);
+  await expect(origin).toBeFocused();
+});
+
 test('恢复栏目时，新到的报道把原条目挤到下一页仍可续读', async ({ page }) => {
   await feed(page, false);
   let latest = 60;
@@ -327,6 +439,8 @@ test('冷启动列表和直接打开、刷新详情均保留地址和初始焦�
   expect(direct?.headers()['content-security-policy']).toContain("style-src 'self'");
   await expect(page.getByText(report(41).content)).toBeVisible();
   await expect(page.locator('body')).toBeFocused();
+  await page.keyboard.press('j');
+  await expect(page).toHaveURL(/\/news\/41$/);
   await page.reload();
   await expect(page.getByText(report(41).content)).toBeVisible();
   await expect(page).toHaveURL(/\/finevent\/news\/41$/);
