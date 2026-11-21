@@ -21,11 +21,24 @@ function themeCSS(mode: string, theme: typeof Themes.md3Light) {
 
 export default defineConfig({
   base: '/finevent/',
+  appType: 'mpa',
   plugins: [
     vue(),
     {
       name: 'varlet-reader-pilot',
       enforce: 'pre',
+      configurePreviewServer(server) {
+        // Serve the same page routes as the deployment snippet, with the static entry's CSP.
+        server.middlewares.use((req, _res, next) => {
+          if (
+            (req.method === 'GET' || req.method === 'HEAD') &&
+            /^\/finevent\/news(?:\/[1-9][0-9]*)?\/?(?:\?|$)/.test(req.url ?? '')
+          ) {
+            req.url = '/finevent/index.html';
+          }
+          next();
+        });
+      },
       transformIndexHtml: {
         order: 'pre',
         handler: (html) => html.replace('/src/main.ts', '/src/varlet-reader/main.ts'),
