@@ -47,7 +47,13 @@ watchEffect(() => {
     ?.setAttribute('content', getComputedStyle(document.body).backgroundColor);
 });
 const menuOpen = ref(false);
+const themeMenu = ref<{ $el: HTMLElement }>();
 const themeButton = ref<{ $el: HTMLButtonElement }>();
+function finishMenuClose() {
+  // Varlet returns focus to the menu wrapper on Escape or selection.
+  if (document.activeElement === themeMenu.value?.$el)
+    themeButton.value?.$el.focus({ preventScroll: true });
+}
 function choose(value: string) {
   mode.value = value;
   try {
@@ -100,11 +106,12 @@ onUnmounted(() => system.removeEventListener('change', readSystem));
     </template>
     <template #right>
       <VarMenuSelect
+        ref="themeMenu"
         v-model:show="menuOpen"
         :model-value="mode"
         placement="bottom-end"
         @select="choose"
-        @close="themeButton?.$el.focus({ preventScroll: true })"
+        @close="finishMenuClose"
       >
         <VarButton
           ref="themeButton"

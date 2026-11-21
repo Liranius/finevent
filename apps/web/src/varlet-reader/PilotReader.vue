@@ -38,10 +38,17 @@ const restoring = ref(false);
 const failed = ref<'refresh' | 'more' | ''>('');
 const message = ref('');
 const article = ref<NewsDetail>();
+const articleTitle = computed(
+  () =>
+    article.value?.item.title ??
+    items.value.find((item) => item.id === Number(route.params.id))?.title ??
+    '报道详情',
+);
 const detailError = ref('');
 let pages = 0;
 let request = 0;
 let navigation = 0;
+let keyboardArticle: number | undefined;
 function errorText(cause: unknown) {
   if (cause instanceof ApiError && cause.status === 401) emit('expired');
   return cause instanceof Error ? cause.message : '暂时无法读取报道。';
@@ -81,10 +88,15 @@ async function load(operation: 'refresh' | 'more') {
 function rowId(id: number) {
   return 'report-' + id;
 }
+function retryDetail(event: Event) {
+  if (event instanceof MouseEvent && event.detail === 0) keyboardArticle = Number(route.params.id);
+  void showRoute();
+}
 function enter(event: MouseEvent, item: NewsEntry) {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
     return;
   event.preventDefault();
+  keyboardArticle = event.detail === 0 ? item.id : undefined;
   const row = event.currentTarget as HTMLElement;
   router.options.history.replace(route.fullPath, {
     readerPosition: {
@@ -96,18 +108,22 @@ function enter(event: MouseEvent, item: NewsEntry) {
   });
   void router.push({ name: 'news-detail', params: { id: item.id } });
 }
-async function showRoute() {
+async function showRoute(returning = false) {
   const current = ++navigation;
   if (!listing.value) {
     restoring.value = false;
     article.value = undefined;
     detailError.value = '';
+    if (keyboardArticle === Number(route.params.id)) {
+      keyboardArticle = undefined;
+      await nextTick();
+      if (current !== navigation) return;
+      articleHeading.value?.focus({ preventScroll: true });
+    }
     try {
       const detail = await api<NewsDetail>('news/' + String(route.params.id));
       if (current !== navigation) return;
       article.value = detail;
-      await nextTick();
-      articleHeading.value?.focus({ preventScroll: true });
     } catch (cause) {
       if (current === navigation) detailError.value = errorText(cause);
     }
@@ -127,7 +143,9 @@ async function showRoute() {
     if (row && saved.rowTop !== undefined)
       scrollport.value.scrollTop += row.getBoundingClientRect().top - saved.rowTop;
   }
-  (row ?? heading.value)?.focus({ preventScroll: true });
+  if (returning && saved?.lastSelected && document.activeElement === document.body) {
+    (row ?? heading.value)?.focus({ preventScroll: true });
+  }
   restoring.value = false;
 }
 // Leave edge-back and horizontal gestures to Android. Varlet handles the pull distance and feedback.
@@ -166,8 +184,11 @@ function movePull(event: TouchEvent) {
 function refresh() {
   if (!pullBlocked.value && !restoring.value) void load('refresh');
 }
-watch(() => route.fullPath, showRoute);
-onMounted(showRoute);
+watch(
+  () => route.fullPath,
+  () => showRoute(true),
+);
+onMounted(() => showRoute());
 onUnmounted(() => {
   navigation++;
   request++;
@@ -240,23 +261,25 @@ onUnmounted(() => {
     </div>
   </main>
   <main v-if="!listing" :key="route.fullPath" class="reader-scroll">
-    <article v-if="article" class="reading-column report-body">
-      <h1 ref="articleHeading" tabindex="-1">{{ article.item.title }}</h1>
-      <p class="byline">
-        {{ sourceName(article.item.source) }} · {{ newsDetailTimes(article.item).published }}
-      </p>
-      <p class="story-text">{{ article.item.content }}</p>
-      <a
-        v-if="safeNewsURL(article.item.url)"
-        :href="safeNewsURL(article.item.url)"
-        target="_blank"
-        rel="noopener noreferrer"
-        >来源原文</a
-      >
+    <article class="reading-column report-body">
+      <h1 ref="articleHeading" tabindex="-1">{{ articleTitle }}</h1>
+      <template v-if="article">
+        <p class="byline">
+          {{ sourceName(article.item.source) }} · {{ newsDetailTimes(article.item).published }}
+        </p>
+        <p class="story-text">{{ article.item.content }}</p>
+        <a
+          v-if="safeNewsURL(article.item.url)"
+          :href="safeNewsURL(article.item.url)"
+          target="_blank"
+          rel="noopener noreferrer"
+          >来源原文</a
+        >
+      </template>
+      <div v-else-if="detailError" role="alert">
+        {{ detailError }} <VarButton text @click="retryDetail">重试</VarButton>
+      </div>
+      <VarLoading v-else class="reader-status" aria-label="读取报道" />
     </article>
-    <div v-else-if="detailError" class="reading-column" role="alert">
-      {{ detailError }} <VarButton text @click="showRoute">重试</VarButton>
-    </div>
-    <VarLoading v-else class="reader-status" aria-label="读取报道" />
   </main>
 </template>
