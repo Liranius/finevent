@@ -1,5 +1,5 @@
 import { createApp } from 'vue';
-import { createRouter, createWebHashHistory } from 'vue-router';
+import { createRouter, createWebHistory } from 'vue-router';
 
 import App from './PilotApp.vue';
 import Reader from './PilotReader.vue';
@@ -16,19 +16,11 @@ import 'virtual:varlet-md3.css';
 import './reader.css';
 
 const router = createRouter({
-  history: createWebHashHistory(import.meta.env.BASE_URL),
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
+    { path: '/', alias: '/index.html', redirect: { name: 'news', hash: '' } },
     { path: '/news', name: 'news', component: Reader },
     { path: '/news/:id([1-9][0-9]*)', name: 'news-detail', component: Reader },
-    {
-      path: '/:pathMatch(.*)*',
-      redirect: (to) => {
-        const id = new URLSearchParams(to.path.slice(1)).get('news');
-        return id && /^[1-9][0-9]*$/.test(id)
-          ? { name: 'news-detail', params: { id } }
-          : { name: 'news' };
-      },
-    },
   ],
 });
 const app = createApp(App).use(router);

@@ -51,6 +51,7 @@ for (const mobile of [false, true]) {
       await page.goto('./');
       const rows = page.getByRole('link', { name: /报道 \d+/ });
       await expect(rows).toHaveCount(30);
+      await expect(page).toHaveURL(/\/finevent\/news$/);
       await expect(page.getByText(/^\d+\s*篇$/)).toHaveCount(0);
       await expect(page.getByRole('button', { name: '阅读外观' })).toBeHidden();
       if (!mobile) {
@@ -63,15 +64,18 @@ for (const mobile of [false, true]) {
       await expect(rows).toHaveCount(60);
       await expect(page.getByText(/^\d+\s*篇$/)).toHaveCount(0);
       const selected = page.getByRole('link', { name: /报道 41\b/ });
+      await expect(selected).toHaveAttribute('href', '/finevent/news/41');
       await selected.scrollIntoViewIfNeeded();
       const top = await selected.evaluate((el) => el.getBoundingClientRect().top);
       if (mobile) await selected.tap();
       else await selected.press('Enter');
       const title = page.getByRole('heading', { name: '报道 41' });
       await expect(page.getByText(report(41).content)).toBeVisible();
+      await expect(page).toHaveURL(/\/finevent\/news\/41$/);
       if (mobile) await expect(title).not.toBeFocused();
       else await expect(title).toBeFocused();
       await page.goBack();
+      await expect(page).toHaveURL(/\/finevent\/news$/);
       await expect(selected).toBeFocused();
       await expect
         .poll(() => selected.evaluate((el) => el.getBoundingClientRect().top))
@@ -114,9 +118,10 @@ test('正式策略下使用同源字体，颜色跟随系统并尊重已保存�
   await expect(page.locator('html')).not.toHaveAttribute('data-csp-error', /.+/);
 });
 
-test('已登录冷启动和旧通知直达详情保留浏览器初始焦点', async ({ page }) => {
+test('冷启动列表和直接打开、刷新详情均保留地址和初始焦点', async ({ page }) => {
   await feed(page);
-  await page.goto('./');
+  await page.goto('./index.html');
+  await expect(page).toHaveURL(/\/finevent\/news$/);
   await expect(page.getByRole('link', { name: /报道 1\b/ })).toBeVisible();
   await expect(page.locator('body')).toBeFocused();
   await page.keyboard.press('Tab');
@@ -124,9 +129,26 @@ test('已登录冷启动和旧通知直达详情保留浏览器初始焦点', as
     page.locator('a[href]:focus-visible, button:focus-visible, input:focus-visible'),
   ).toBeVisible();
   await page.goto('about:blank');
-  await page.goto('./#news=41');
+  const direct = await page.goto('./news/41');
+  expect(direct?.status()).toBe(200);
+  expect(direct?.headers()['content-security-policy']).toContain("style-src 'self'");
   await expect(page.getByText(report(41).content)).toBeVisible();
   await expect(page.locator('body')).toBeFocused();
+  await page.reload();
+  await expect(page.getByText(report(41).content)).toBeVisible();
+  await expect(page).toHaveURL(/\/finevent\/news\/41$/);
+  await page.getByRole('button', { name: '返回报道列表' }).click();
+  await expect(page).toHaveURL(/\/finevent\/news$/);
+  await page.goBack();
+  await expect(page).toHaveURL('about:blank');
+});
+
+test('预览的页面回退保留缺失资源和 API 的错误响应', async ({ request }) => {
+  for (const path of ['assets/missing.js', 'api/v1/missing']) {
+    const response = await request.get(path, { headers: { Accept: 'text/html' } });
+    expect(response.status()).toBe(404);
+    expect(await response.text()).not.toContain('id="app"');
+  }
 });
 
 test('正文迟到时保留读者已移至返回按钮的焦点', async ({ page }) => {
@@ -156,7 +178,7 @@ test('键盘重试详情后可从标题继续阅读', async ({ page }) => {
     (route) => route.fulfill({ status: 503, json: { error: '暂时无法读取报道' } }),
     { times: 1 },
   );
-  await page.goto('./#/news/3');
+  await page.goto('./news/3');
   await expect(page.getByRole('alert')).toBeVisible();
   await page.getByRole('button', { name: '重试' }).press('Enter');
   await expect(page.getByText(report(3).content)).toBeVisible();
@@ -165,12 +187,12 @@ test('键盘重试详情后可从标题继续阅读', async ({ page }) => {
 
 test.describe('触摸登录', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test('点密码框可直接输入并登录', async ({ page }) => {
+  test('从详情直达时可点密码框登录并继续读同一篇', async ({ page }) => {
     await feed(page);
     await page.route('**/api/v1/session', (route) =>
       route.fulfill({ json: { authenticated: false } }),
     );
-    await page.goto('./');
+    await page.goto('./news/41');
     await page.route('**/api/v1/login', (route) => route.fulfill({ json: {} }));
     await expect(page.getByRole('button', { name: '阅读外观' })).toBeHidden();
     const password = page.getByRole('textbox', { name: '访问密码' });
@@ -179,7 +201,8 @@ test.describe('触摸登录', () => {
     await page.keyboard.type('abc');
     await expect(password).toHaveValue('abc');
     await page.getByRole('button', { name: '登录' }).tap();
-    await expect(page.getByRole('link', { name: /报道 1\b/ })).toBeVisible();
+    await expect(page.getByText(report(41).content)).toBeVisible();
+    await expect(page).toHaveURL(/\/finevent\/news\/41$/);
   });
 });
 

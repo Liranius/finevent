@@ -10,6 +10,8 @@
 
 维护者在小米手机上复验确认，首次进入时顶部焦点框已消失，从第二页打开详情再返回可以接着读。此后按反馈移除了手机上方的外观和刷新按钮，以及报道总篇数。手机下拉、桌面键盘刷新、触摸登录和正文加载期间的焦点保持由[试点浏览器测试](../apps/web/e2e/reader.spec.ts)覆盖。外观入口的后续安排及迁移规则见[设计规范](../DESIGN.md#设计方向)。
 
+试点现使用 History 地址 `/finevent/news` 和 `/finevent/news/<id>`。局域网 HTTPS 预览中，桌面 Chrome 和 Android 触摸模拟均已验证第二页返回原位、详情链接直达和刷新后继续阅读。此版本待小米真机复验。Nginx 部署模板已在隔离环境验证，通知地址在正式替换时切换，见[路由约定](../DESIGN.md#行为)。
+
 从仓库根目录运行 `pnpm --filter @finevent/web build:pilot`，再运行 `pnpm exec playwright test --config apps/web/e2e/playwright.config.ts` 验证试点。手工预览使用 `pnpm --filter @finevent/web preview:pilot`，默认访问本机 4194 端口的 `/finevent/`。通过 `FINEVENT_API_TARGET` 指定 Go API。手机 HTTPS 使用 `FINEVENT_PILOT_HOST`、`FINEVENT_PILOT_PORT`、`FINEVENT_PILOT_CERT`、`FINEVENT_PILOT_KEY`，后端所配 Origin 须匹配。预览响应头读取正式 Nginx 配置，明暗主题和图标字体在构建时输出为同源文件。[试点构建](../apps/web/vite.pilot.config.ts) · [阅读交互](../apps/web/src/varlet-reader/PilotReader.vue)
 
 ### Vuetify 迁移记录

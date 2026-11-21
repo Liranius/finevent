@@ -46,7 +46,7 @@ pnpm preview --host 127.0.0.1 --port 4173 --strictPort
 
 公共环境默认值位于 [apps/web/.env](apps/web/.env)，本地开发、构建与 CI 共用。`VITE_APP_TITLE` 控制浏览器标签页标题；个人覆盖可参考 [示例](apps/web/.env.example) 创建同目录的 `.env.local`，无需复制即可运行。`VITE_*` 会进入客户端产物，只能填写公开配置。Vite 开发服务集成 Vue DevTools；编辑器推荐见 [.vscode/extensions.json](.vscode/extensions.json)。
 
-前端使用 Vue Router 管理工作区与深链接，采用 hash 模式，继续使用现有 `/finevent/` 静态入口；通知的旧地址仍可使用，导航行为见 [设计规范](DESIGN.md#行为)。TODO: Pinia 暂缓引入，当前共享状态仍由父组件与 props/emits 管理；若跨工作区共享和更新明显增多，再评估 store 边界与迁移，避免提前引入正文缓存和额外清理职责。
+前端使用 Vue Router 管理工作区与深链接。当前正式入口使用 hash 路由，Varlet 报道试点使用 `/finevent/news` 和 `/finevent/news/<id>`。正式替换时的兼容范围见[设计规范](DESIGN.md#行为)。TODO: Pinia 暂缓引入，当前共享状态仍由父组件与 props/emits 管理；若跨工作区共享和更新明显增多，再评估 store 边界与迁移，避免提前引入正文缓存和额外清理职责。
 
 `-collect` 开启正常每两分钟快讯采样及每六小时日历同步；快讯失败重试和窗口证据见 [新闻接口](docs/news-api.md#采集重试与延迟证据)。`-trendradar <output目录>` 配合 `-collect` 开启每分钟只读导入。普通启动默认不请求外部来源。日历同步单独调度，来源失败保留已有日程，状态在设置的「日历官方来源」中展示；重启延续上次同步时间。首次服务器同步中 FOMC、BEA 成功，统计局读取响应失败、BLS 返回 403；当前采用已获用户确认的纽约联储补充来源＋统计局官方快照，主源故障继续展示。该方案的来源及长时验收已完成，保留 BLS 不可用与覆盖范围限制，证据见 [实施状态](docs/implementation-status.md)。
 
