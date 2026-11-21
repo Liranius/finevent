@@ -11,6 +11,7 @@ import (
 )
 
 const source = "演示编辑部"
+const lendingBody = "本期演示从三条线索梳理同一份材料：银行的信贷安排、房贷合同的重定价时间，以及芯片企业的设备更新计划。"
 
 func main() {
 	// Run from apps/server. mode=rw requires an existing preview database.
@@ -27,7 +28,7 @@ func main() {
 		title   string
 		body    string
 	}{
-		{"lending", 0, "降准观察：银行、房贷与设备更新", "本期演示从三条线索梳理同一份材料：银行的信贷安排、房贷合同的重定价时间，以及芯片企业的设备更新计划。"},
+		{"lending", 0, "降准观察：银行、房贷与设备更新", lendingBody},
 		{"wind", 7, "一家风电设备厂的半年财报", "样例将新机组交付和旧机组维修分开列示，方便阅读两项业务的变化。"},
 		{"reading-room", 18, "周末资料室延长开放时间", "本周六下午仍可查阅往期手稿，来访者可在前台领取索引。"},
 		{pending, 28, "会后问答速记", "记录员已交回文字稿，编辑正在核对发言顺序和引文。"},
@@ -50,6 +51,27 @@ func main() {
 		log.Fatal(err)
 	}
 
+	// Two observations of one demo feed item exercise upstream time, related
+	// content and revision history. SaveItems ignores the older one on replay.
+	observed := snapshot.Add(-90 * time.Minute).Unix()
+	received := snapshot.Add(-75 * time.Minute).Unix()
+	digest := probe.Item{
+		Source: "trendradar:演示资料室", SourceID: "lending-digest",
+		Title: "资料摘录：银行与房贷", Content: "样例初稿摘录了银行的信贷安排，房贷重定价的说明待补。",
+		FirstSeen: observed, SourceObservedAt: observed,
+	}
+	firstAdded, _, err := store.SaveItems([]probe.Item{digest}, received)
+	if err != nil {
+		log.Fatal(err)
+	}
+	digest.Title = "资料摘录：银行、房贷与设备更新"
+	digest.Content = lendingBody
+	digest.SourceObservedAt = snapshot.Unix()
+	_, revised, err := store.SaveItems([]probe.Item{digest}, snapshot.Add(5*time.Minute).Unix())
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	// Capture this example before its classification exists. Restarting the API
 	// backfills missing classifications; rerun the fixture to replay that state.
 	_, err = db.Exec(`DELETE FROM news_features WHERE news_id =
@@ -57,5 +79,5 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("%d preview examples, %d added, %d updated\n", len(items), added, changed)
+	fmt.Printf("%d preview examples, %d added, %d updated\n", len(items)+1, added+firstAdded, changed+revised)
 }

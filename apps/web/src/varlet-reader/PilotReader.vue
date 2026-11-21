@@ -17,7 +17,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { api, ApiError } from '../api';
 import {
   newsDayHeading,
-  newsDetailTimes,
+  importanceName,
   newsRowTimes,
   safeNewsURL,
   sourceName,
@@ -32,6 +32,7 @@ import { dateError, feedQuery, readSearch } from '../news-search';
 import type { ReaderPosition } from '../workspace-navigation';
 import PilotArticlePager, { type ArticleSequence } from './PilotArticlePager.vue';
 import PilotSearch from './PilotSearch.vue';
+import ReportCollectionRecord from './ReportCollectionRecord.vue';
 import ReportSearchField from './ReportSearchField.vue';
 
 const emit = defineEmits<{ expired: []; back: [] }>();
@@ -335,7 +336,8 @@ async function showRoute(returning = false) {
     try {
       const detail = await api<NewsDetail>('news/' + String(route.params.id));
       if (current !== navigation) return;
-      if (detail.item.classification?.industries?.length) void loadTopics();
+      const rules = detail.item.classification;
+      if (rules?.categories?.length || rules?.industries?.length) void loadTopics();
       article.value = detail;
     } catch (cause) {
       if (current === navigation) detailError.value = errorText(cause);
@@ -641,24 +643,36 @@ onUnmounted(() => {
   <main v-if="route.name === 'news-detail'" :key="route.fullPath" class="reader-detail">
     <div class="reader-scroll">
       <article class="reading-column report-body">
+        <p v-if="article" class="byline report-rules">
+          <span>规则分类：{{ categoryText(article.item) }}</span>
+          <VarChip
+            v-if="article.item.classification"
+            :type="article.item.classification.importance === 3 ? 'primary' : 'default'"
+            size="small"
+            >规则重要性：{{
+              importanceName[article.item.classification.importance] || '未知'
+            }}</VarChip
+          >
+        </p>
         <h1 ref="articleHeading" tabindex="-1">{{ articleTitle }}</h1>
         <template v-if="article">
-          <p class="byline">
-            {{ sourceName(article.item.source) }} · {{ newsDetailTimes(article.item).published }}
+          <p class="byline report-source">
+            {{ sourceName(article.item.source) }}
+            <a
+              v-if="safeNewsURL(article.item.url)"
+              :href="safeNewsURL(article.item.url)"
+              target="_blank"
+              rel="noopener noreferrer"
+              >来源原文</a
+            >
           </p>
           <p v-if="article.item.classification?.industries?.length" class="byline">
             提及行业：{{
               topicText(article.item.classification.industries, topics?.industries, '、')
             }}
           </p>
-          <p class="story-text">{{ article.item.content }}</p>
-          <a
-            v-if="safeNewsURL(article.item.url)"
-            :href="safeNewsURL(article.item.url)"
-            target="_blank"
-            rel="noopener noreferrer"
-            >来源原文</a
-          >
+          <ReportCollectionRecord :detail="article" @keyboard-open="keyboardArticle = $event" />
+          <p class="story-text">{{ article.item.content || '来源未提供正文，仅保留标题。' }}</p>
         </template>
         <div v-else-if="detailError" role="alert">
           {{ detailError }} <VarButton text @click="retryDetail">重试</VarButton>
