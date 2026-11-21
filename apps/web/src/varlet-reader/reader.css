@@ -236,6 +236,27 @@ body {
   color: var(--color-on-surface-variant);
 }
 
+.report-importance {
+  margin-inline-end: 0.4em;
+}
+
+.report-metadata {
+  margin-top: var(--cell-description-margin-top);
+  color: var(--cell-description-color);
+  font-size: var(--cell-description-font-size);
+  line-height: var(--cell-description-line-height);
+}
+
+.report-industries {
+  margin-inline: 0.6em 0;
+}
+
+@media (width < 850px) {
+  .report-industries {
+    display: none;
+  }
+}
+
 h1 {
   margin: 0 0 0.35em;
   font-size: 1.5rem;

@@ -20,6 +20,8 @@
 
 维护者已在小米真机验收「全部／重要」改用 Varlet Tabs 的版本（`a348760`）。此后列表顶部改为宽搜索入口。手机向下阅读时，栏目吸顶，右侧放大镜接替宽入口；两个入口都打开独立搜索页。这次滚动调整待小米复验。
 
+报道条目已接入规则分类与重要性。手机读者可以在详情查看完整提及行业；桌面列表另显示前两个行业。条目标记待小米验收。
+
 从仓库根目录运行 `pnpm test:e2e:pilot` 构建并验证试点。手工预览先运行 `pnpm --filter @finevent/web build:pilot`，再运行 `pnpm --filter @finevent/web preview:pilot`，默认访问本机 4194 端口的 `/finevent/news`。通过 `FINEVENT_API_TARGET` 指定 Go API。手机 HTTPS 使用 `FINEVENT_PILOT_HOST`、`FINEVENT_PILOT_PORT`、`FINEVENT_PILOT_CERT`、`FINEVENT_PILOT_KEY`，后端所配 Origin 须匹配。预览响应头读取正式 Nginx 配置，明暗主题和图标字体在构建时输出为同源文件。[试点构建](../apps/web/vite.pilot.config.ts) · [阅读交互](../apps/web/src/varlet-reader/PilotReader.vue)
 
 ### Vuetify 迁移记录

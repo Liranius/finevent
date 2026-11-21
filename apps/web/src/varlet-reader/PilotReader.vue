@@ -2,6 +2,7 @@
 import {
   Button as VarButton,
   Cell as VarCell,
+  Chip as VarChip,
   Ellipsis as VarEllipsis,
   Icon as VarIcon,
   List as VarList,
@@ -20,9 +21,12 @@ import {
   newsRowTimes,
   safeNewsURL,
   sourceName,
+  topicNames,
   type NewsDetail,
   type NewsEntry,
+  type NewsMeta,
   type NewsPage,
+  type Topic,
 } from '../news';
 import { dateError, feedQuery, readSearch } from '../news-search';
 import type { ReaderPosition } from '../workspace-navigation';
@@ -82,6 +86,8 @@ const groups = computed(() => {
 });
 const restoring = ref(false);
 const article = ref<NewsDetail>();
+const topics = ref<Pick<NewsMeta, 'categories' | 'industries'>>();
+const loadingTopics = ref(false);
 const articleTitle = computed(
   () =>
     article.value?.item.title ??
@@ -101,11 +107,32 @@ function errorText(cause: unknown) {
 function sortTime(item: NewsEntry) {
   return byPublication.value ? item.published_at : item.first_seen;
 }
+async function loadTopics() {
+  if (topics.value || loadingTopics.value) return;
+  loadingTopics.value = true;
+  try {
+    topics.value = await api<NewsMeta>('news/meta');
+  } catch (cause) {
+    if (!disposed) errorText(cause);
+  } finally {
+    loadingTopics.value = false;
+  }
+}
+function topicText(ids: string[], labels: Topic[] | undefined, separator?: string) {
+  if (labels) return topicNames(ids, labels, separator);
+  return loadingTopics.value ? '名称加载中…' : '名称暂不可用';
+}
+function categoryText(item: NewsEntry) {
+  if (!item.classification) return '分类处理中';
+  const ids = item.classification.categories;
+  return ids?.length ? topicText(ids, topics.value?.categories) : '未分类';
+}
 function listParams(name: Section) {
   if (name === 'results') return feedQuery(query.value);
   return new URLSearchParams(name === 'important' ? { importance: '3' } : undefined);
 }
 async function fetchPage(name: Section, operation: Operation) {
+  void loadTopics();
   const target = feeds[name];
   const more = operation === 'more';
   target.loading = operation;
@@ -307,6 +334,7 @@ async function showRoute(returning = false) {
     try {
       const detail = await api<NewsDetail>('news/' + String(route.params.id));
       if (current !== navigation) return;
+      if (detail.item.classification?.industries?.length) void loadTopics();
       article.value = detail;
     } catch (cause) {
       if (current === navigation) detailError.value = errorText(cause);
@@ -552,7 +580,15 @@ onUnmounted(() => {
               :href="router.resolve({ name: 'news-detail', params: { id: item.id } }).href"
               @click="enter($event, item)"
             >
-              <VarCell border ripple :description="sourceName(item.source) + ' · ' + clock">
+              <VarCell border ripple>
+                <VarChip
+                  v-if="item.classification?.importance === 3"
+                  class="report-importance"
+                  type="primary"
+                  size="small"
+                  title="规则判定为重要"
+                  >重要</VarChip
+                >
                 <strong>{{ item.display_title || item.title }}</strong>
                 <VarEllipsis
                   v-if="item.excerpt"
@@ -561,6 +597,26 @@ onUnmounted(() => {
                   :tooltip="false"
                   >{{ item.excerpt }}</VarEllipsis
                 >
+                <template #description>
+                  <div class="report-metadata">
+                    <div>{{ sourceName(item.source) }} · {{ clock }}</div>
+                    <div>
+                      {{ categoryText(item) }}
+                      <span
+                        v-if="item.classification?.industries?.length"
+                        class="report-industries"
+                      >
+                        提及：{{
+                          topicText(
+                            item.classification.industries.slice(0, 2),
+                            topics?.industries,
+                            '、',
+                          )
+                        }}
+                      </span>
+                    </div>
+                  </div>
+                </template>
               </VarCell>
             </a>
           </section>
@@ -585,6 +641,11 @@ onUnmounted(() => {
         <template v-if="article">
           <p class="byline">
             {{ sourceName(article.item.source) }} · {{ newsDetailTimes(article.item).published }}
+          </p>
+          <p v-if="article.item.classification?.industries?.length" class="byline">
+            提及行业：{{
+              topicText(article.item.classification.industries, topics?.industries, '、')
+            }}
           </p>
           <p class="story-text">{{ article.item.content }}</p>
           <a
