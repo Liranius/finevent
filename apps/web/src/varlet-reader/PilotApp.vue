@@ -84,8 +84,13 @@ onUnmounted(() => system.removeEventListener('change', applyAppearance));
 </script>
 
 <template>
-  <VarAppBar type="surface" safe-area-top :title="signedIn ? title : 'Finevent（财事）'">
-    <template v-if="signedIn && route.name !== 'news'" #left>
+  <VarAppBar
+    v-if="!signedIn || route.name !== 'news'"
+    type="surface"
+    safe-area-top
+    :title="signedIn ? title : 'Finevent（财事）'"
+  >
+    <template v-if="signedIn" #left>
       <VarButton :key="route.name" text round :aria-label="'返回' + back.label" @click="back.go()"
         ><VarIcon name="arrow-left"
       /></VarButton>
