@@ -394,7 +394,7 @@ Nginx 重载后，每个 HTTPS 入口最多检查六次，失败间隔一秒；�
 
 ## UI 辅助开发
 
-新版前端选用 Vuetify 4 的 MD3 预设，首版采用已验证的 4.3.4，沿用 Vue 3、Vue Router、TypeScript 6 和 Vite。登录和共用导航已使用 Vuetify，业务页分步迁移，现有 Quasar 控件与新版共用明暗偏好。实际依赖见 [apps/web/package.json](apps/web/package.json)。[迁移顺序与首批验收](docs/implementation-status.md#新版-ui-迁移)记录进度，[控件小样对照](docs/design/vuetify-sample/README.md)保留选型依据和复跑方式。
+正式入口使用 Vuetify 4.3.4 的 MD3 预设，现有 Quasar 控件与新版共用明暗偏好。后续页面迁移已暂停，[Varlet 报道试点](docs/implementation-status.md#varlet-报道试点)提供独立构建、验收和预览方式。实际依赖见 [apps/web/package.json](apps/web/package.json)。[Vuetify 迁移记录](docs/implementation-status.md#vuetify-迁移记录)及[控件小样对照](docs/design/vuetify-sample/README.md)保留此前的选型依据和验收记录。
 
 Finevent（财事）的双端 UI 已定稿，设计决策与预览图见 [DESIGN.md](DESIGN.md)。从仓库根目录运行 `node docs/design/prototype/serve.mjs` 即可启动[可点击原型](docs/design/prototype/)。电脑打开终端显示的本机地址，手机连同一 Wi-Fi 后打开局域网地址。示例密码为 `finevent2026`，按 Ctrl+C 停止。原型无需安装依赖，使用本地示例数据，各端独立保存阅读状态。
 

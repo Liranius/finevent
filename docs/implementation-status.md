@@ -4,6 +4,14 @@
 
 ## 新版 UI 迁移
 
+### Varlet 报道试点
+
+2026-11-21 起暂停扩大 Vuetify 迁移。此前的工作树已保存在本地分支 `codex/vuetify-refactor-snapshot` 的提交 `f687764`。Varlet 3.20.11 使用独立构建入口，接入原有登录和报道 API。标题栏、外观菜单、列表行、下拉刷新和触底续载使用库组件；应用负责游标、重试、手势起始方向、路由历史和返回焦点。手机预览使用 60 篇留存快讯，每页 30 篇。小米主屏 PWA 真机反馈待验收，再决定是否扩大迁移。
+
+从仓库根目录运行 `pnpm --filter @finevent/web build:pilot`，再运行 `pnpm exec playwright test --config apps/web/e2e/playwright.config.ts` 验证试点。手工预览使用 `pnpm --filter @finevent/web preview:pilot`，默认访问本机 4194 端口的 `/finevent/`。通过 `FINEVENT_API_TARGET` 指定 Go API。手机 HTTPS 使用 `FINEVENT_PILOT_HOST`、`FINEVENT_PILOT_PORT`、`FINEVENT_PILOT_CERT`、`FINEVENT_PILOT_KEY`，后端所配 Origin 须匹配。预览响应头读取正式 Nginx 配置，明暗主题和图标字体在构建时输出为同源文件。[试点构建](../apps/web/vite.pilot.config.ts) · [阅读交互](../apps/web/src/varlet-reader/PilotReader.vue)
+
+### Vuetify 迁移记录
+
 2026-11-19，双端设计定稿，组件库确定为 Vuetify 4。两套独立小样的八项浏览器对照用例已通过。正式前端已从 [main.ts](../apps/web/src/main.ts) 接入 Vuetify 的 MD3 预设，登录、共用导航和报道阅读区已迁移。维护者已确认第 2 步中途的报道链路真机验收通过。报道列表、独立搜索及详情换篇已接入同一预览，待维护者联合验收。后续依次迁移日历和设置。[设计基线](../DESIGN.md) · [控件验证](design/vuetify-sample/README.md)
 
 | 步骤                  | 实施范围                                                                                                                                        |

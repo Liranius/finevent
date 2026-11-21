@@ -1,0 +1,92 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  color: var(--color-text);
+  background: var(--color-body);
+}
+
+#app {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.reader-scroll {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.reading-column {
+  max-width: 52rem;
+  margin-inline: auto;
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+}
+
+.feed-heading,
+.report-body,
+.login {
+  padding: 1rem;
+}
+
+.feed-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+h1 {
+  margin: 0 0 0.35em;
+  font-size: 1.5rem;
+  line-height: 1.35;
+}
+
+.feed-heading span,
+.byline {
+  color: var(--color-on-surface-variant);
+  font-size: 0.875rem;
+}
+
+.report-link {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+}
+
+.report-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.report-body {
+  padding-bottom: max(2rem, env(safe-area-inset-bottom));
+}
+
+.story-text {
+  white-space: pre-wrap;
+  line-height: 1.8;
+}
+
+.report-body a {
+  color: var(--color-primary);
+}
+
+.login {
+  width: min(100%, 26rem);
+  margin: 8vh auto auto;
+}
+
+.login form {
+  display: grid;
+  gap: 1rem;
+}
+
+.reader-status {
+  margin: 2rem auto;
+}

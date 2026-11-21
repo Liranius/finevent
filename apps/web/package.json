@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "run-p type-check \"build-only {@}\" --",
     "build-only": "vite build && node scripts/precache.mjs",
+    "build:pilot": "vue-tsc --build && vite build --config vite.pilot.config.ts && node scripts/precache.mjs ../../.validation/varlet-reader/dist",
+    "preview:pilot": "vite preview --config vite.pilot.config.ts",
     "type-check": "vue-tsc --build",
     "preview": "vite preview",
     "test:watch": "vitest",
@@ -15,6 +17,7 @@
   "dependencies": {
     "@mdi/js": "7.4.47",
     "@quasar/extras": "1.18.0",
+    "@varlet/ui": "3.20.11",
     "quasar": "2.35.3",
     "vue": "3.5.43",
     "vue-router": "5.4.0",

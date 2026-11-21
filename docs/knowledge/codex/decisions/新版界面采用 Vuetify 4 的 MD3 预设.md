@@ -12,6 +12,8 @@ sources:
   - docs/design/vuetify-sample/README.md
   - docs/design/vuetify-sample/package.json
   - apps/web/package.json
+  - apps/web/vite.pilot.config.ts
+  - pnpm-workspace.yaml
 tags:
   - ui
   - vuetify
@@ -23,6 +25,9 @@ tags:
 新版双端设计以 Material Design 3 为基线。维护者确认在现有 Vue 3、Vue Router、TypeScript 6 和 Vite 工程中采用 Vuetify 4，首版按小样验证的 4.3.4 接入。设计意图见 `DESIGN.md`，迁移阶段与真机验收进度见 `docs/implementation-status.md`。
 
 ## Observations
+
+- [scope] 2026-11-21 起，正式入口保留现有实现，暂停扩大 Vuetify 迁移。维护者授权在 `codex/varlet-reader-pilot` 以 Varlet 默认控件试做真实报道的连续阅读。范围和真机验收见 `docs/implementation-status.md`。
+- [result] Varlet 3.20.11 在两条精确的 peer 例外下通过 TS6 冻结安装和构建。试点在构建时输出同源主题 CSS 和图标字体，以适配正式 CSP。
 
 - [decision] 新版业务控件统一使用 Vuetify 的 `md3` 预设，报道排版、配色与阅读位置恢复由产品实现。
 - [rationale] Vuetify 通过现有工具链的严格依赖解析与类型检查。桌面账户菜单的键盘导航和焦点返回可复用组件行为。
