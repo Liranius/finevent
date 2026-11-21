@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { openSettings } from './reader-devices.js';
+
 test('TrendRadar 设置可独立保存、处理冲突并撤销，保留另一项草稿', async ({ page }, testInfo) => {
   const settings = {
     sources: [
@@ -66,8 +68,8 @@ test('TrendRadar 设置可独立保存、处理冲突并撤销，保留另一项
   });
   await page.goto('./');
   await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-  await page.getByRole('button', { name: '进入工作台' }).click();
-  await page.getByRole('link', { name: '设置', exact: true }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await openSettings(page);
   const link = page.getByRole('link', { name: 'TrendRadar 设置' });
   await link.focus();
   await page.keyboard.press('Enter');
@@ -101,8 +103,9 @@ test('TrendRadar 设置可独立保存、处理冲突并撤销，保留另一项
   await help.click();
   await expect(dialog.getByRole('heading', { name: '示例' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('keyword-help-mobile.png') });
-  await closeHelp.click();
+  await page.goBack();
   await expect(dialog).toBeHidden();
+  await expect(help).toBeFocused();
   await expect(words).toHaveValue('盈利');
   await page.getByRole('button', { name: '保存关键词' }).click();
   await expect(page.getByRole('alert')).toContainText('配置已更改');
@@ -127,7 +130,7 @@ test('TrendRadar 设置可独立保存、处理冲突并撤销，保留另一项
   await expect(page.getByRole('status')).toContainText('来源已保存');
   await expect(page.getByRole('heading', { name: 'TrendRadar 来源健康' })).toHaveCount(0);
   expect(healthReads).toBe(0);
-  await page.getByRole('link', { name: '返回设置' }).click();
+  await page.getByRole('button', { name: '返回设置' }).click();
   await page.getByRole('link', { name: '采集通道状态', exact: true }).click();
   await expect(page.getByText('1 个启用来源 · 0 项需核查')).toBeVisible();
   await expect(page.getByText('已停用', { exact: true })).toBeVisible();

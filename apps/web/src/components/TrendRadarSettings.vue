@@ -4,6 +4,7 @@ import { QBtn, QCard, QDialog } from 'quasar';
 import { computed, onMounted, ref } from 'vue';
 
 import { api, ApiError } from '../api';
+import { useOverlayNavigation } from '../overlay-navigation';
 
 type Section = 'sources' | 'keywords';
 interface Settings {
@@ -22,7 +23,8 @@ const words = ref('');
 const busy = ref(false);
 const error = ref('');
 const notice = ref('');
-const helpOpen = ref(false);
+const helpButton = ref<InstanceType<typeof QBtn>>();
+const { visible, show, close } = useOverlayNavigation(['keyword-help']);
 const keywordExample = `[GLOBAL_FILTER]
 广告
 
@@ -133,6 +135,7 @@ onMounted(() => void request());
         <div class="keyword-help-label">
           <label for="trend-keywords">关键词规则</label>
           <QBtn
+            ref="helpButton"
             type="button"
             class="keyword-help-button"
             flat
@@ -140,7 +143,7 @@ onMounted(() => void request());
             :icon="outlinedHelpOutline"
             aria-label="日报关键词配置说明"
             aria-haspopup="dialog"
-            @click="helpOpen = true"
+            @click="show('keyword-help')"
           />
         </div>
         <textarea
@@ -164,7 +167,13 @@ onMounted(() => void request());
       </fieldset>
     </form>
   </div>
-  <QDialog v-model="helpOpen" aria-labelledby="keyword-help-heading">
+  <QDialog
+    :model-value="visible"
+    no-route-dismiss
+    aria-labelledby="keyword-help-heading"
+    @hide="helpButton?.$el.focus({ preventScroll: true })"
+    @update:model-value="!$event && close()"
+  >
     <QCard flat class="keyword-help-card">
       <header>
         <h2 id="keyword-help-heading">日报关键词怎么写</h2>
@@ -175,7 +184,7 @@ onMounted(() => void request());
           :icon="outlinedClose"
           aria-label="关闭说明"
           autofocus
-          @click="helpOpen = false"
+          @click="close()"
         />
       </header>
       <p>

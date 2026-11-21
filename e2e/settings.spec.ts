@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
 
-import { readerDevices } from './reader-devices.js';
+import { readerDevices, openSettings } from './reader-devices.js';
 
 const destinations = [
   { group: '通知与提醒', link: '报道关注与推送', title: '报道关注与推送', path: '/news/push' },
@@ -37,14 +37,14 @@ const destinations = [
 async function signIn(page: Page, path: string) {
   await page.goto('./#' + path);
   await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-  await page.getByRole('button', { name: '进入工作台' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
 }
 
 async function visitSettings(page: Page, activate: (target: Locator) => Promise<void>) {
   await signIn(page, '/news');
   const nav = page.getByRole('navigation', { name: '主导航' });
-  const settings = nav.getByRole('link', { name: '设置', exact: true });
-  await activate(settings);
+  const desktop = page.viewportSize()!.width >= 850;
+  await openSettings(page, activate);
   await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeFocused();
   for (const { group, link, title, path } of destinations) {
     const entry = page
@@ -64,8 +64,20 @@ async function visitSettings(page: Page, activate: (target: Locator) => Promise<
     await activate(entry);
     await expect(page).toHaveURL((url) => url.hash === '#' + path);
     await expect(page.getByRole('heading', { name: title, level: 1, exact: true })).toBeFocused();
-    await expect(settings).toHaveAttribute('aria-current', 'page');
-    await activate(page.getByRole('link', { name: '返回设置', exact: true }));
+    if (desktop)
+      await expect(page.getByRole('button', { name: '账户菜单' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+    else await expect(nav).toHaveCount(0);
+    const back = page.getByRole(desktop ? 'link' : 'button', { name: '返回设置', exact: true });
+    if (desktop) {
+      await back.focus();
+      await page.keyboard.down('Enter');
+      await expect(entry).toBeFocused();
+      await page.keyboard.up('Enter');
+    } else await activate(back);
+    await expect(page).toHaveURL(/#\/settings$/);
     await expect(entry).toBeFocused();
     expect(
       Math.abs((await entry.evaluate((el) => el.getBoundingClientRect().top)) - top),
@@ -110,7 +122,7 @@ for (const device of readerDevices) {
       await expect(page.getByLabel('访问密码')).toBeVisible();
       await expect(root).toHaveCSS('color-scheme', 'dark');
       await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-      await device.activate(page.getByRole('button', { name: '进入工作台' }));
+      await device.activate(page.getByRole('button', { name: '登录', exact: true }));
       await expect(system).toHaveAttribute('aria-pressed', 'true');
       await page.emulateMedia({ colorScheme: 'light' });
       await expect(root).toHaveCSS('color-scheme', 'light');
@@ -126,18 +138,18 @@ for (const device of readerDevices) {
       await expect(night).toHaveAttribute('aria-pressed', 'true');
       const nav = page.getByRole('navigation', { name: '主导航' });
       await device.activate(nav.getByRole('link', { name: '报道', exact: true }));
-      const advanced = page.getByRole('button', { name: '高级搜索', exact: true });
-      await device.activate(advanced);
+      await device.activate(page.getByRole('button', { name: '搜索报道' }));
+      await device.activate(page.getByRole('button', { name: '高级筛选' }));
       const sort = page.getByRole('combobox', { name: '排序' });
-      await expect(page.locator('.reader-advanced .q-field--dark')).toHaveCount(6);
-      await sort.click();
-      await expect(page.locator('.q-menu--dark').getByRole('listbox')).toBeVisible();
-      await page.getByRole('option', { name: '来源发布优先', exact: true }).click();
-      await device.activate(page.getByRole('button', { name: '应用筛选' }));
-      await expect(advanced).toBeFocused();
-      await expect(page.getByRole('button', { name: '移除排序条件：来源发布优先' })).toBeVisible();
+      await sort.press('Enter');
+      await expect(page.getByRole('listbox')).toBeVisible();
+      await expect(page.getByRole('listbox')).toHaveCSS('color-scheme', 'dark');
+      await page.getByRole('option', { name: '发布时间从新到旧' }).click();
+      await device.activate(page.getByRole('button', { name: /查看.*(?:结果|报道)/ }));
+      await expect(page).toHaveURL(/order=published/);
+      await device.activate(page.getByRole('button', { name: '返回', exact: true }));
 
-      await device.activate(nav.getByRole('link', { name: '设置', exact: true }));
+      await openSettings(page, device.activate);
       await device.activate(day);
       await page.emulateMedia({ colorScheme: 'dark' });
       await page.reload();

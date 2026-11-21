@@ -5,7 +5,7 @@ for (const width of [1280, 393]) {
     await page.setViewportSize({ width, height: 852 });
     await page.goto('./#/settings/calendar-sources');
     await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-    await page.getByRole('button', { name: '进入工作台' }).click();
+    await page.getByRole('button', { name: '登录', exact: true }).click();
     const file = page.getByLabel('选择 ICS 文件');
     const upload = (text: string) =>
       file.setInputFiles({

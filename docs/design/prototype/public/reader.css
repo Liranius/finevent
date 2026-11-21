@@ -373,6 +373,10 @@
   margin: 14px 0 19px;
 }
 
+.paper h2 {
+  font-family: var(--ui-font);
+}
+
 .byline {
   gap: 10px;
   font-size: 13px;

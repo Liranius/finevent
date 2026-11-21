@@ -1,17 +1,23 @@
 import { expect, test } from '@playwright/test';
 
 import { startOfflineServer } from './offline-server.js';
+import { openSettings } from './reader-devices.js';
 
 test('真实 API：登录失败、键盘登录、三个验证页与退出', async ({ page }, testInfo) => {
   await page.goto('./');
   await page.getByLabel('访问密码').fill('wrong');
-  await page.getByRole('button', { name: '进入工作台' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('密码不正确');
   await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
   await page.getByLabel('访问密码').press('Tab');
-  await expect(page.getByRole('button', { name: '进入工作台' })).toBeFocused();
+  const reveal = page.getByRole('button', { name: '显示密码' });
+  await expect(reveal).toBeFocused();
+  await reveal.press('Space');
+  await expect(page.getByLabel('访问密码')).toHaveAttribute('type', 'text');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
-  await page.getByRole('link', { name: '设置', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('link', { name: '设备、测试通知与诊断', exact: true }).click();
   await expect(page.getByRole('heading', { name: '开发者功能', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '发送测试提醒' })).toBeDisabled();
@@ -22,7 +28,8 @@ test('真实 API：登录失败、键盘登录、三个验证页与退出', asyn
   await page.keyboard.press('Enter');
   await expect(page.getByText('AI 并发验证以服务器验收报告为准', { exact: false })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('desktop-resources.png'), fullPage: true });
-  await page.getByRole('button', { name: '退出', exact: true }).click();
+  await page.getByRole('button', { name: '账户菜单' }).click();
+  await page.getByRole('menuitem', { name: '退出登录' }).click();
   await expect(page.getByLabel('访问密码')).toBeVisible();
   const response = await page.request.get('api/v1/status');
   expect(response.status()).toBe(401);
@@ -42,8 +49,8 @@ test.describe('真实离线资源', () => {
       await page.setViewportSize({ width: 393, height: 852 });
       await page.goto(server.url);
       await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-      await page.getByRole('button', { name: '进入工作台' }).click();
-      await page.getByRole('link', { name: '设置', exact: true }).click();
+      await page.getByRole('button', { name: '登录', exact: true }).click();
+      await openSettings(page);
       await page.getByRole('link', { name: '设备、测试通知与诊断', exact: true }).click();
       await expect(page.getByRole('heading', { name: '连接这台设备' })).toBeVisible();
       await page.getByLabel('测试场景').selectOption('reconnect');
@@ -141,8 +148,8 @@ test('通知记录：接受与接收分离，人工确认写入接口', async ({
   });
   await page.goto('./');
   await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-  await page.getByRole('button', { name: '进入工作台' }).click();
-  await page.getByRole('link', { name: '设置', exact: true }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('link', { name: '设备、测试通知与诊断', exact: true }).click();
   await expect(page.getByText('服务已接受', { exact: true })).toBeVisible();
   await expect(page.getByText('设备接收 —', { exact: true })).toBeVisible();

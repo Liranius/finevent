@@ -60,8 +60,12 @@ test('已有 PWA 能发现资源更新，确认后离线加载新版', async ({
     expect(conditional.status(), 'The new release must pass HTTP revalidation').toBe(200);
 
     await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
-    await expect(page.getByRole('button', { name: '更新应用', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '更新应用', exact: true }).click();
+    const update = page.getByRole('button', { name: '更新应用', exact: true });
+    await expect(update).toBeVisible();
+    expect(await update.evaluate((el) => el.tagName)).toBe('A');
+    await update.hover();
+    await expect(update).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await update.press('Enter');
     await expect(page.locator('html')).toHaveAttribute('data-pwa-build', 'updated');
     const currentCaches = await page.evaluate(() => caches.keys());
     expect(currentCaches).toHaveLength(1);

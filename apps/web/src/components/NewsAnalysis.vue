@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import { mdiBookOpenPageVariantOutline, mdiChevronDown } from '@mdi/js';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { VBtn, VIcon } from 'vuetify/components';
 
 import { canRetry, type AIJob, type AIOverview } from '../ai';
 import { api, ApiError } from '../api';
+import type { NewsEntry } from '../news';
 import AnalysisResult from './AnalysisResult.vue';
-const props = defineProps<{ newsId: number }>();
-const emit = defineEmits<{ expired: [] }>();
+import InlineAction from './InlineAction.vue';
+const props = defineProps<{ newsId: number; article?: NewsEntry }>();
+const emit = defineEmits<{ expired: []; ready: []; cite: [text: string] }>();
 const job = ref<AIJob | null>(null);
 const info = ref<AIOverview | null>(null);
 const needsUpdate = computed(
@@ -21,13 +25,14 @@ const loaded = ref(false),
 let disposed = false,
   refreshing = false,
   refreshRequest = 0;
-let timer: ReturnType<typeof setInterval> | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
 function failure(cause: unknown) {
   if (cause instanceof ApiError && cause.status === 401) emit('expired');
   return cause instanceof Error ? cause.message : '解读暂时无法读取';
 }
 async function refresh(manual = false) {
   if ((refreshing && !manual) || disposed) return;
+  clearTimeout(timer);
   const request = ++refreshRequest;
   refreshing = true;
   if (manual) error.value = '';
@@ -44,10 +49,17 @@ async function refresh(manual = false) {
   } catch (cause) {
     if (!disposed && request === refreshRequest) error.value = failure(cause);
   } finally {
-    if (request === refreshRequest) refreshing = false;
+    if (!disposed && request === refreshRequest) {
+      refreshing = false;
+      const pending =
+        job.value?.status === 'running' ||
+        (job.value?.status === 'queued' && info.value?.settings.enabled);
+      timer = setTimeout(visible, pending ? 5000 : 30000);
+    }
   }
 }
 async function request() {
+  if (busy.value) return;
   busy.value = true;
   error.value = '';
   try {
@@ -64,48 +76,62 @@ async function request() {
 function visible() {
   if (document.visibilityState === 'visible') void refresh();
 }
-onMounted(() => {
-  void refresh();
-  timer = setInterval(visible, 30000);
+onMounted(async () => {
+  const initial = refresh();
   document.addEventListener('visibilitychange', visible);
+  await initial;
+  if (!disposed) emit('ready');
 });
 onUnmounted(() => {
   disposed = true;
-  clearInterval(timer);
+  clearTimeout(timer);
   document.removeEventListener('visibilitychange', visible);
 });
 </script>
 
 <template>
-  <section class="news-analysis" aria-label="事件影响解读">
-    <div class="ai-section-heading">
-      <h3>事件影响解读</h3>
-      <button :disabled="busy" @click="refresh(true)">刷新解读</button>
-    </div>
-    <p v-if="error" class="message error" role="alert">{{ error }}</p>
-    <p v-if="!loaded && !error" role="status">正在读取解读状态…</p>
-    <p v-if="loaded && !job">这条报道尚无解读。可根据来源请求一次分析。</p>
-    <AnalysisResult v-if="job" :job="job" />
-    <template v-if="loaded">
-      <p v-if="!info?.configured || !info.settings.enabled" class="caption">
-        AI 尚未启用；可前往设置中的“AI 解读”查看开关，新闻原文可正常阅读。
+  <component
+    :is="job?.result && job.status === 'succeeded' ? 'details' : 'section'"
+    class="reader-fold"
+    data-disclosure="analysis"
+  >
+    <summary v-if="job?.result && job.status === 'succeeded'">
+      <VIcon :icon="mdiBookOpenPageVariantOutline" size="20" />AI 解读与引用<VIcon
+        class="fold-indicator"
+        :icon="mdiChevronDown"
+        size="20"
+      />
+    </summary>
+    <h3 v-else class="reader-section-title">
+      <VIcon :icon="mdiBookOpenPageVariantOutline" size="20" />AI 解读与引用
+    </h3>
+    <div class="news-analysis reader-fold-body">
+      <p v-if="error" class="message error" role="alert">
+        {{ error }}
+        <VBtn variant="text" @click="refresh(true)">重新读取</VBtn>
       </p>
-      <template v-else-if="!job || needsUpdate || canRetry(job)">
-        <p v-if="job && !needsUpdate && canRetry(job)" class="caption">
+      <p v-if="!loaded && !error" role="status">正在读取解读状态…</p>
+      <div v-if="loaded && !job" class="message">
+        这篇报道尚无 AI 解读。<InlineAction
+          v-if="info?.configured && info.settings.enabled"
+          :disabled="busy"
+          @activate="request"
+          >{{ busy ? '正在安排…' : '请求解读' }}</InlineAction
+        >
+        <span v-else-if="info?.configured">AI 解读尚未启用。</span>
+        <span v-else>服务端 AI 配置尚未就绪。</span>
+      </div>
+      <AnalysisResult v-if="job" :job="job" :article="article" @cite="emit('cite', $event)" />
+      <template
+        v-if="job && info?.configured && info.settings.enabled && (needsUpdate || canRetry(job))"
+      >
+        <p v-if="!needsUpdate && canRetry(job)" class="caption">
           重试可能产生新费用，原调用的未结预留仍计入预算；每份内容最多尝试 3 次。
         </p>
-        <button :disabled="busy" @click="request">
-          {{
-            busy
-              ? '正在安排…'
-              : needsUpdate
-                ? '解读最新版本'
-                : job && canRetry(job)
-                  ? '重试解读'
-                  : '请求事件解读'
-          }}
-        </button>
+        <VBtn variant="text" :disabled="busy" @click="request">{{
+          needsUpdate ? '解读最新版本' : '重试解读'
+        }}</VBtn>
       </template>
-    </template>
-  </section>
+    </div>
+  </component>
 </template>

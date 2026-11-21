@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   firstSeenName,
+  newsDayHeading,
+  newsDetailTimes,
   newsRowTimes,
   newsTime,
   safeNewsURL,
@@ -10,6 +12,31 @@ import {
 } from '../../news';
 
 describe('新闻来源与时间展示', () => {
+  it('详情的两个时间精确到北京时间的分钟，仅同日省略第二个日期', () => {
+    const first_seen = Date.parse('2026-12-31T16:00:45Z') / 1000;
+    expect(newsDetailTimes({ published_at: first_seen - 30, first_seen })).toEqual({
+      published: '2027-01-01 00:00 发布',
+      recorded: '00:00 首次记录',
+    });
+    expect(newsDetailTimes({ published_at: first_seen - 60, first_seen })).toEqual({
+      published: '2026-12-31 23:59 发布',
+      recorded: '2027-01-01 00:00 首次记录',
+    });
+    expect(newsDetailTimes({ published_at: 0, first_seen })).toEqual({
+      published: '发布时间未知',
+      recorded: '2027-01-01 00:00 首次记录',
+    });
+    expect(newsDetailTimes({ published_at: first_seen, first_seen: 0 }).recorded).toBe(
+      '首次记录时间未知',
+    );
+  });
+  it('北京时间跨年仍显示昨天，更早的分组保留月日和必要的年份', () => {
+    const midnight = Date.parse('2026-12-31T16:00:00Z');
+    expect(newsDayHeading(midnight / 1000, midnight)).toBe('今天');
+    expect(newsDayHeading(midnight / 1000 - 1, midnight)).toBe('昨天');
+    expect(newsDayHeading(midnight / 1000 - 86401, midnight)).toBe('2026年12月30日');
+    expect(newsDayHeading(midnight / 1000, midnight + 3 * 86400000)).toBe('1月1日');
+  });
   it('保留未知发布时间并统一使用北京时间', () => {
     expect(newsTime(0)).toBe('未知');
     expect(newsTime(null)).toBe('未知');

@@ -23,7 +23,7 @@ import {
   type EventDetail,
   type FundDraft,
 } from '../calendar';
-import { linkedOrigin, returnToList, type CalendarNavigation } from '../workspace-navigation';
+import { workspaceScroll, type CalendarNavigation } from '../workspace-navigation';
 import BLSCalendarImport from './BLSCalendarImport.vue';
 import CalendarLinks from './CalendarLinks.vue';
 import EventEditor from './EventEditor.vue';
@@ -208,15 +208,8 @@ function openEvent(id: string, day?: string) {
     state: reminderHistory.value ? { linkedFrom: route.fullPath } : undefined,
   });
 }
-function eventOriginLabel() {
-  if (linkedOrigin(router, 'reminder-history')) return '提醒记录';
-  if (linkedOrigin(router, 'news-detail')) return '报道详情';
-}
 function navigate(next: 'calendar' | 'fund' | 'manual' | 'reminders') {
-  if (next === 'calendar' && mode.value === 'detail') {
-    if (eventOriginLabel()) router.back();
-    else returnToList(router, 'calendar');
-  } else void router.push({ name: next === 'manual' ? 'calendar-new' : next });
+  void router.push({ name: next === 'manual' ? 'calendar-new' : next });
 }
 async function syncRoute() {
   if (route.meta.workspace !== 'calendar') return;
@@ -265,7 +258,7 @@ async function syncRoute() {
     if (name === 'calendar') {
       const anchor = document.getElementById('calendar-event-' + lastEvent.value);
       if (anchor && typeof rowTop === 'number') {
-        window.scrollBy(0, anchor.getBoundingClientRect().top - rowTop);
+        workspaceScroll().scrollBy(0, anchor.getBoundingClientRect().top - rowTop);
         anchor.focus({ preventScroll: true });
       } else (anchor ?? heading.value)?.focus();
     } else heading.value?.focus();
@@ -364,9 +357,6 @@ onUnmounted(() => {
   <section class="calendar-workspace" aria-label="财经日历工作区">
     <div class="page-heading" :class="{ 'calendar-list-heading': mode === 'calendar' }">
       <div>
-        <button v-if="mode === 'detail'" class="quiet calendar-back" @click="navigate('calendar')">
-          <span aria-hidden="true">← </span>返回{{ eventOriginLabel() || '财经日历' }}
-        </button>
         <h1 ref="heading" tabindex="-1">
           {{
             mode === 'fund'

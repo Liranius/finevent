@@ -7,11 +7,12 @@ import {
   outlinedRssFeed,
   outlinedTerminal,
 } from '@quasar/extras/material-icons-outlined';
-import { QBtnToggle, QIcon, QItem, QItemLabel, QItemSection, QList, useQuasar } from 'quasar';
+import { QBtnToggle, QIcon, useQuasar } from 'quasar';
 import { onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { RouterLink, useRouter } from 'vue-router';
 
 import { setAppearance } from '../appearance';
+import { workspaceScroll } from '../workspace-navigation';
 
 const router = useRouter();
 const $q = useQuasar();
@@ -110,7 +111,7 @@ function rememberEntry(event: Event, name: string) {
     return;
   router.options.history.replace(router.currentRoute.value.fullPath, {
     settingsEntry: name,
-    settingsScroll: window.scrollY,
+    settingsScroll: workspaceScroll().scrollTop,
   });
 }
 onMounted(() => {
@@ -118,10 +119,10 @@ onMounted(() => {
   const entry =
     typeof settingsEntry === 'string' ? document.getElementById('setting-' + settingsEntry) : null;
   if (entry && typeof settingsScroll === 'number') {
-    window.scrollTo(0, settingsScroll);
+    workspaceScroll().scrollTo(0, settingsScroll);
     entry.focus({ preventScroll: true });
   } else {
-    window.scrollTo(0, 0);
+    workspaceScroll().scrollTo(0, 0);
     heading.value?.focus({ preventScroll: true });
   }
 });
@@ -149,29 +150,29 @@ onMounted(() => {
       :aria-label="group.title"
     >
       <h2><QIcon :name="group.icon" aria-hidden="true" />{{ group.title }}</h2>
-      <QList role="presentation" class="settings-entries">
-        <QItem
+      <div class="settings-entries">
+        <RouterLink
           v-for="entry in group.entries"
           :id="'setting-' + entry.to.name"
           :key="entry.to.name"
+          class="settings-entry"
           :to="entry.to"
           :aria-labelledby="'label-' + entry.to.name"
           :aria-describedby="'hint-' + entry.to.name"
-          @click="rememberEntry($event, entry.to.name)"
+          @click.capture="rememberEntry($event, entry.to.name)"
         >
-          <QItemSection>
-            <QItemLabel :id="'label-' + entry.to.name" class="settings-label">{{
-              entry.label
-            }}</QItemLabel>
-            <QItemLabel :id="'hint-' + entry.to.name" class="settings-hint" caption>{{
-              entry.description
-            }}</QItemLabel>
-          </QItemSection>
-          <QItemSection class="settings-chevron" side
-            ><QIcon :name="outlinedChevronRight" size="18px" aria-hidden="true"
-          /></QItemSection>
-        </QItem>
-      </QList>
+          <span class="settings-entry-text">
+            <span :id="'label-' + entry.to.name" class="settings-label">{{ entry.label }}</span>
+            <span :id="'hint-' + entry.to.name" class="settings-hint">{{ entry.description }}</span>
+          </span>
+          <QIcon
+            class="settings-chevron"
+            :name="outlinedChevronRight"
+            size="18px"
+            aria-hidden="true"
+          />
+        </RouterLink>
+      </div>
     </section>
   </section>
 </template>

@@ -7,21 +7,22 @@
   text-rendering: optimizelegibility;
   -webkit-font-smoothing: antialiased;
 
-  --font-sans: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
-  --paper: #f6f7f9;
+  --font-sans: inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --paper: #fff;
   --sheet: #fff;
   --surface: #fff;
   --input: #f2f3f5;
-  --headline: #191b20;
-  --ink: #34373d;
+  --headline: #202124;
+  --ink: #202124;
   --muted: #595f69;
   --faint: #696e77;
   --rule: #e2e4e8;
   --section-rule: #c1c5cc;
-  --accent: #285ba4;
+  --accent: #185abc;
   --q-primary: var(--accent);
   --accent-hover: #214c89;
   --highlight: #eaf1fb;
+  --important: #94512e;
   --success: #316c50;
   --warning: #8a550f;
   --error: #b13936;
@@ -30,19 +31,20 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --paper: #141517;
-  --sheet: #191a1c;
-  --surface: #222326;
+  --paper: #121212;
+  --sheet: #121212;
+  --surface: #202020;
   --input: #2a2c30;
   --headline: #eeeff1;
-  --ink: #d4d6da;
+  --ink: #e4e4e4;
   --muted: #a9acb2;
   --faint: #9599a2;
   --rule: #333539;
   --section-rule: #4a4d53;
-  --accent: #9bbcf0;
+  --accent: #9bc2ff;
   --accent-hover: #b5d1fa;
   --highlight: #253246;
+  --important: #daa587;
   --success: #99c6a9;
   --warning: #e6bd81;
   --error: #f2a39c;
@@ -71,26 +73,26 @@ body {
   color: var(--ink);
 }
 
-button,
-input,
-select {
+:where(.legacy-page, .reader, [id^='q-portal--']) button,
+:where(.legacy-page, .reader, [id^='q-portal--']) input,
+:where(.legacy-page, .reader, [id^='q-portal--']) select {
   font: inherit;
 }
 
-button,
-input,
-select,
-summary {
+:where(.legacy-page, .reader, [id^='q-portal--']) button,
+:where(.legacy-page, .reader, [id^='q-portal--']) input,
+:where(.legacy-page, .reader, [id^='q-portal--']) select,
+:where(.legacy-page, .reader, [id^='q-portal--']) summary {
   min-height: 44px;
 }
 
-button,
-a,
-summary {
+:where(.legacy-page, .reader, [id^='q-portal--']) button,
+:where(.legacy-page, .reader, [id^='q-portal--']) a,
+:where(.legacy-page, .reader, [id^='q-portal--']) summary {
   -webkit-tap-highlight-color: transparent;
 }
 
-button {
+:where(.legacy-page, .reader, [id^='q-portal--']) button {
   padding: 8px 16px;
   border: 1px solid var(--rule);
   border-radius: 6px;
@@ -100,58 +102,58 @@ button {
   font-weight: 600;
 }
 
-:where(form) button {
+:where(.legacy-page, .reader, [id^='q-portal--']) :where(form) button {
   margin-top: 4px;
 }
 
-button:hover {
+:where(.legacy-page, .reader, [id^='q-portal--']) button:hover {
   background: var(--highlight);
 }
 
-button:active {
+:where(.legacy-page, .reader, [id^='q-portal--']) button:active {
   transform: translateY(1px);
 }
 
-button:disabled {
+:where(.legacy-page, .reader, [id^='q-portal--']) button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
 
-:focus-visible {
+:where(.legacy-page, .reader, [id^='q-portal--']) :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
 
-button.primary {
+:where(.legacy-page, .reader, [id^='q-portal--']) button.primary {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--sheet);
 }
 
-button.primary:hover {
+:where(.legacy-page, .reader, [id^='q-portal--']) button.primary:hover {
   background: var(--accent-hover);
 }
 
-button.quiet {
+:where(.legacy-page, .reader, [id^='q-portal--']) button.quiet {
   background: transparent;
   border-color: transparent;
   color: var(--muted);
 }
 
-button.quiet:hover {
+:where(.legacy-page, .reader, [id^='q-portal--']) button.quiet:hover {
   color: var(--ink);
   background: var(--highlight);
 }
 
-a {
+:where(.legacy-page, .reader, [id^='q-portal--']) a {
   color: var(--accent);
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
   overflow-wrap: anywhere;
 }
 
-input,
-select {
+:where(.legacy-page, .reader, [id^='q-portal--']) input,
+:where(.legacy-page, .reader, [id^='q-portal--']) select {
   width: 100%;
   min-width: 0;
   padding: 8px 12px;
@@ -161,33 +163,33 @@ select {
   border-radius: 6px;
 }
 
-label {
+:where(.legacy-page, .reader, [id^='q-portal--']) label {
   display: block;
   margin-bottom: 8px;
   font-weight: 600;
 }
 
-form {
+:where(.legacy-page, .reader, [id^='q-portal--']) form {
   display: grid;
   gap: 12px;
 }
 
-form label {
+:where(.legacy-page, .reader, [id^='q-portal--']) form label {
   margin-bottom: -4px;
 }
 
-h1,
-h2,
-p {
+:where(.legacy-page, .reader, [id^='q-portal--']) h1,
+:where(.legacy-page, .reader, [id^='q-portal--']) h2,
+:where(.legacy-page, .reader, [id^='q-portal--']) p {
   margin: 0;
 }
 
-h1,
-h2 {
+:where(.legacy-page, .reader, [id^='q-portal--']) h1,
+:where(.legacy-page, .reader, [id^='q-portal--']) h2 {
   color: var(--headline);
 }
 
-h1 {
+:where(.legacy-page, .reader, [id^='q-portal--']) h1 {
   font-size: 32px;
   font-weight: 600;
   line-height: 1.4;
@@ -195,62 +197,14 @@ h1 {
   letter-spacing: -0.02em;
 }
 
-h2 {
+:where(.legacy-page, .reader, [id^='q-portal--']) h2 {
   font-size: 20px;
   font-weight: 600;
   line-height: 1.5;
 }
 
-p {
+:where(.legacy-page, .reader, [id^='q-portal--']) p {
   text-wrap: pretty;
-}
-
-.workspace {
-  max-width: 1120px;
-  padding: 0 40px;
-  margin: 0 auto;
-}
-
-.masthead {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  min-height: 88px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 24px;
-  font-weight: 600;
-  text-decoration: none;
-  color: var(--ink);
-}
-
-.brand span {
-  padding-left: 12px;
-  border-left: 1px solid var(--rule);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.phase {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-main {
-  padding: 32px 0;
 }
 
 .eyebrow,
@@ -495,7 +449,7 @@ main {
   margin-top: 24px;
 }
 
-summary {
+:where(.legacy-page, .reader, [id^='q-portal--']) summary {
   cursor: pointer;
   color: var(--muted);
 }
@@ -570,19 +524,6 @@ td {
   font-variant-numeric: tabular-nums;
 }
 
-.login-panel {
-  width: min(100%, 400px);
-  margin: 56px auto;
-}
-
-.login-panel h1 {
-  font-size: 28px;
-}
-
-.login-panel form {
-  margin-top: 32px;
-}
-
 footer {
   margin-top: 48px;
   padding-top: 16px;
@@ -592,29 +533,11 @@ footer {
 }
 
 @media (width <= 680px) {
-  .workspace {
-    padding: 0 20px;
-  }
-
-  .masthead {
-    min-height: 72px;
-  }
-
-  .brand {
-    font-size: 22px;
-    gap: 8px;
-  }
-
-  .brand span,
-  .phase {
-    display: none;
-  }
-
   .page-heading {
     display: block;
   }
 
-  h1 {
+  :where(.legacy-page, .reader, [id^='q-portal--']) h1 {
     font-size: 28px;
   }
 
@@ -664,44 +587,29 @@ footer {
   .resource-ledger dd {
     font-size: 16px;
   }
-
-  .login-panel {
-    margin-top: 32px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  button:active {
+  :where(.legacy-page, .reader, [id^='q-portal--']) button:active {
     transform: none;
   }
 }
 
-.workspace h3,
-.workspace h4,
-.workspace h5 {
+.legacy-page h3,
+.legacy-page h4,
+.legacy-page h5 {
   letter-spacing: normal;
   line-height: 1.5;
 }
 
-.workspace h3 {
+.legacy-page h3 {
   font-size: 18px;
 }
 
-.workspace h4 {
+.legacy-page h4 {
   font-size: 16px;
 }
 
-.workspace h5 {
+.legacy-page h5 {
   font-size: 14px;
-}
-
-.masthead .reader-nav {
-  margin-left: auto;
-  align-self: stretch;
-}
-
-@media (width <= 700px) {
-  .workspace.signed {
-    padding-bottom: calc(70px + env(safe-area-inset-bottom));
-  }
 }
