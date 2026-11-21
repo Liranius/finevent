@@ -14,7 +14,7 @@
 
 列表已接入「全部／重要」栏目，按北京时间的首次记录日期分组，有摘要的报道最多显示两行。栏目切换控件始终可见，两个栏目分别恢复页数、原报道和屏幕位置。维护者已在小米真机验收列表版本（`aba4b2f`）。从「全部」第二页切到「重要」，读完详情后系统返回仍在「重要」，再切回「全部」能从原条目接着读。桌面和 Android 触摸模拟还覆盖了刷新详情后返回，测得原条目的纵向偏差均为 0 像素。
 
-试点已接入独立搜索。两个栏目均可搜索全部报道的标题或正文，关键词与筛选可随结果链接分享和刷新。日期使用手机或浏览器自带的日期输入，其他筛选使用 Varlet 选择框。详情返回保留原结果，退出搜索可回到进入前的栏目和阅读位置。搜索的小米真机验收待确认。[搜索表单](../apps/web/src/varlet-reader/PilotSearch.vue) · [浏览器回归](../apps/web/e2e/reader.spec.ts)
+维护者已在小米真机验收报道搜索版本（`1bf45bb`）。从「重要」进入可搜索全部报道的标题或正文，从详情返回能接着读原结果，修改搜索时保留关键词和筛选。退出搜索后回到「重要」，切回「全部」仍可从第二页原处续读。结果链接支持分享和刷新。日期使用系统日期输入，其他筛选使用 Varlet 选择框。[搜索表单](../apps/web/src/varlet-reader/PilotSearch.vue) · [浏览器回归](../apps/web/e2e/reader.spec.ts)
 
 从仓库根目录运行 `pnpm test:e2e:pilot` 构建并验证试点。手工预览先运行 `pnpm --filter @finevent/web build:pilot`，再运行 `pnpm --filter @finevent/web preview:pilot`，默认访问本机 4194 端口的 `/finevent/news`。通过 `FINEVENT_API_TARGET` 指定 Go API。手机 HTTPS 使用 `FINEVENT_PILOT_HOST`、`FINEVENT_PILOT_PORT`、`FINEVENT_PILOT_CERT`、`FINEVENT_PILOT_KEY`，后端所配 Origin 须匹配。预览响应头读取正式 Nginx 配置，明暗主题和图标字体在构建时输出为同源文件。[试点构建](../apps/web/vite.pilot.config.ts) · [阅读交互](../apps/web/src/varlet-reader/PilotReader.vue)
 
