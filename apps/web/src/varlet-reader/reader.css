@@ -39,9 +39,26 @@ body {
 }
 
 .feed-search-entry {
+  display: grid;
   width: min(100%, 52rem);
   margin-inline: auto;
   padding: 0.5rem 1rem 0;
+}
+
+.feed-search-entry > * {
+  grid-area: 1 / 1;
+}
+
+.feed-search-trigger {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.feed-search-trigger:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .feed-search-icon {

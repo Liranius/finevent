@@ -2,7 +2,7 @@
 import { Icon as VarIcon, Input as VarInput } from '@varlet/ui';
 import { ref } from 'vue';
 
-defineProps<{ size?: 'normal' | 'small' }>();
+withDefaults(defineProps<{ size?: 'normal' | 'small' }>(), { size: 'small' });
 const query = defineModel<string>({ required: true });
 const emit = defineEmits<{ search: [keyword: string] }>();
 const field = ref<InstanceType<typeof VarInput>>();
@@ -62,7 +62,8 @@ defineExpose({ focus });
   color: var(--color-on-surface-variant);
 }
 
-.report-search-field:focus-within {
+.report-search-field :deep(.var-field-decorator:focus-within) {
+  border-radius: var(--field-decorator-filled-border-radius);
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }

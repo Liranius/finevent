@@ -293,19 +293,27 @@ for (const mobile of [false, true]) {
         .poll(() => selected.evaluate((el) => el.getBoundingClientRect().top))
         .toBeCloseTo(top, 0);
     });
-    test('在栏目输入关键词，清空后重新搜索，返回仍在原栏目', async ({ page }) => {
+    test('从栏目打开搜索页后可直接输入、清空和搜索，一次返回原栏目', async ({ page }) => {
       await feed(page, false);
       await page.goto('./news');
       const list = page.getByRole('main', { name: '报道列表' });
       const important = list.getByRole('tab', { name: '重要' });
       await important.click();
       await expect(list.getByRole('link').first()).toContainText('报道 16');
-      const field = list.getByRole('textbox', { name: '搜索报道标题或正文' });
-      await expect(field).not.toBeFocused();
-      if (mobile) await field.tap();
-      else await field.focus();
+      const entry = list.getByRole('button', { name: '搜索报道标题或正文' });
+      await expect(entry).not.toBeFocused();
+      if (mobile) await entry.tap();
+      else {
+        await entry.focus();
+        await expect(page).toHaveURL(/\/news$/);
+        await entry.press('Enter');
+      }
+      await expect(page).toHaveURL(/\/news\/search$/);
+      const form = page.getByRole('search');
+      const field = form.getByRole('textbox', { name: '搜索报道标题或正文' });
+      await expect(field).toBeFocused();
       await page.keyboard.insertText('旧词');
-      const clear = list.getByRole('button', { name: '清空关键词' });
+      const clear = form.getByRole('button', { name: '清空关键词' });
       if (mobile) await clear.tap();
       else await clear.press('Enter');
       await expect(field).toBeFocused();
@@ -320,10 +328,12 @@ for (const mobile of [false, true]) {
         page.getByRole('main', { name: '搜索结果' }).getByRole('link').first(),
       ).toContainText('报道 1');
       await page.goBack();
+      await expect(page).toHaveURL(/\/news$/);
       await expect(important).toHaveAttribute('aria-selected', 'true');
+      await expect(entry).toBeFocused();
+      await entry.click();
       await expect(field).toBeFocused();
-      await list.getByRole('button', { name: '清空关键词' }).click();
-      await field.press('Enter');
+      await expect(field).toHaveValue('');
       await expect(
         page
           .getByRole('region', { name: '最近搜索' })
@@ -355,11 +365,11 @@ for (const mobile of [false, true]) {
       await sourceRow.scrollIntoViewIfNeeded();
       const sourceTop = await top(sourceRow);
       const search = mobile
-        ? page.getByRole('button', { name: '搜索报道' })
-        : page.getByRole('textbox', { name: '搜索报道标题或正文' });
+        ? page.getByRole('button', { name: '搜索报道', exact: true })
+        : page.getByRole('button', { name: '搜索报道标题或正文' });
       if (mobile) await search.tap();
       else await page.keyboard.press('/');
-      const keyword = page.getByRole('textbox', { name: '标题或正文' });
+      const keyword = page.getByRole('textbox', { name: '搜索报道标题或正文' });
       await expect(keyword).toBeFocused();
       await keyword.fill('报道');
       await activate(page.getByRole('button', { name: '高级筛选' }));
@@ -612,7 +622,7 @@ test('搜索直达、日期校验、空结果与重试保留条件', async ({ pa
   await expect(end).toBeFocused();
   await expect(page.getByRole('alert')).toContainText('不早于开始日期');
   await page.getByRole('button', { name: '清除筛选' }).click();
-  await expect(page.getByRole('textbox', { name: '标题或正文' })).toHaveValue('absent');
+  await expect(page.getByRole('textbox', { name: '搜索报道标题或正文' })).toHaveValue('absent');
   await page.route(
     /\/api\/v1\/news\?.*q=absent/,
     (route) => route.fulfill({ status: 503, json: { error: '读取失败' } }),
@@ -693,12 +703,15 @@ test.describe('手机列表手势', () => {
     await feed(page, false);
     await page.goto('./news');
     const list = page.getByRole('main', { name: '报道列表' });
-    const search = list.getByRole('button', { name: '搜索报道' });
-    const field = list.getByRole('textbox', { name: '搜索报道标题或正文' });
+    const search = list.getByRole('button', { name: '搜索报道', exact: true });
+    const entry = list.getByRole('button', { name: '搜索报道标题或正文' });
     const tabs = list.getByRole('tablist');
-    const keyword = page.getByRole('textbox', { name: '标题或正文' });
+    const keyword = page.getByRole('textbox', { name: '搜索报道标题或正文' });
     await expect(search).toHaveCount(0);
-    await field.fill('草稿');
+    await entry.tap();
+    await expect(keyword).toBeFocused();
+    await page.goBack();
+    await expect(entry).toBeFocused();
     await list.getByRole('link').nth(16).scrollIntoViewIfNeeded();
     const offset = await list.evaluate((el) => el.scrollTop);
     await expect(search).toBeFocused();
@@ -708,15 +721,14 @@ test.describe('手机列表手势', () => {
     expect(compact!.x).toBeGreaterThanOrEqual(bar!.x + bar!.width);
     await search.tap();
     await expect(keyword).toBeFocused();
-    await expect(keyword).toHaveValue('草稿');
     await page.goBack();
     await expect(search).toBeFocused();
     await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeCloseTo(offset, 0);
     await list.evaluate((el) => el.scrollBy(0, -60));
     await expect(search).toBeInViewport();
     await list.evaluate((el) => el.scrollTo(0, 0));
-    await expect(field).toBeFocused();
-    await expect(field).toHaveValue('草稿');
+    await expect(entry).toBeFocused();
+    await expect(page).toHaveURL(/\/news$/);
     await expect(search).toHaveCount(0);
   });
 
