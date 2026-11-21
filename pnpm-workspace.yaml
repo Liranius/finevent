@@ -3,6 +3,11 @@ packages:
 
 engineStrict: true
 strictPeerDependencies: true
+# TODO: Remove each TS6 allowance once the corresponding generator declares support.
+peerDependencyRules:
+  allowedVersions:
+    'api-farmer@0.1.6>typescript': '6.0.3'
+    'openapi-typescript@7.13.0>typescript': '6.0.3'
 saveExact: true
 allowBuilds:
   esbuild: true
