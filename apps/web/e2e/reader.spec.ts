@@ -59,7 +59,10 @@ for (const mobile of [false, true]) {
       const top = await selected.evaluate((el) => el.getBoundingClientRect().top);
       if (mobile) await selected.tap();
       else await selected.press('Enter');
-      await expect(page.getByRole('heading', { name: '报道 41' })).toBeFocused();
+      const title = page.getByRole('heading', { name: '报道 41' });
+      await expect(page.getByText(report(41).content)).toBeVisible();
+      if (mobile) await expect(title).not.toBeFocused();
+      else await expect(title).toBeFocused();
       await page.goBack();
       await expect(selected).toBeFocused();
       await expect
@@ -104,6 +107,73 @@ test('正式策略下使用同源字体和实际明暗色，菜单可用键盘�
     ),
   ).toBe(true);
   await expect(page.locator('html')).not.toHaveAttribute('data-csp-error', /.+/);
+});
+
+test('已登录冷启动和旧通知直达详情保留浏览器初始焦点', async ({ page }) => {
+  await feed(page);
+  await page.goto('./');
+  await expect(page.getByRole('link').first()).toBeVisible();
+  await expect(page.locator('body')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: '阅读外观' })).toBeFocused();
+  await page.goto('about:blank');
+  await page.goto('./#news=41');
+  await expect(page.getByText(report(41).content)).toBeVisible();
+  await expect(page.locator('body')).toBeFocused();
+});
+
+test('正文迟到时保留读者正在操作的菜单焦点', async ({ page }) => {
+  await feed(page);
+  const response = Promise.withResolvers<void>();
+  await page.route('**/api/v1/news/1', async (route) => {
+    await response.promise;
+    await route.fulfill({ json: { item: report(1) } });
+  });
+  await page.goto('./');
+  await page.getByRole('link').first().press('Enter');
+  await expect(page.getByRole('heading', { name: report(1).title })).toBeFocused();
+  const trigger = page.getByRole('button', { name: '阅读外观' });
+  await trigger.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  const item = page.getByRole('menuitemradio', { name: '跟随系统' });
+  await expect(item).toBeFocused();
+  response.resolve();
+  await expect(page.getByText(report(1).content)).toBeVisible();
+  await expect(item).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+});
+
+test('键盘重试详情后可从标题继续阅读', async ({ page }) => {
+  await feed(page);
+  await page.route(
+    '**/api/v1/news/3',
+    (route) => route.fulfill({ status: 503, json: { error: '暂时无法读取报道' } }),
+    { times: 1 },
+  );
+  await page.goto('./#/news/3');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: '重试' }).press('Enter');
+  await expect(page.getByText(report(3).content)).toBeVisible();
+  await expect(page.getByRole('heading', { name: report(3).title })).toBeFocused();
+});
+
+test.describe('触摸登录', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('点密码框关闭外观菜单时可以直接输入', async ({ page }) => {
+    await page.route('**/api/v1/session', (route) =>
+      route.fulfill({ json: { authenticated: false } }),
+    );
+    await page.goto('./');
+    await page.getByRole('button', { name: '阅读外观' }).tap();
+    await expect(page.getByRole('menu')).toBeVisible();
+    const password = page.locator('input[type=password]');
+    await password.tap();
+    await expect(page.getByRole('menu')).toBeHidden();
+    await expect(password).toBeFocused();
+    await page.keyboard.type('abc');
+    await expect(password).toHaveValue('abc');
+  });
 });
 
 test.describe('手机下拉', () => {

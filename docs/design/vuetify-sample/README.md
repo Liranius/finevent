@@ -1,5 +1,7 @@
 # Vuetify 与 Varlet 的 MD3 控件对照
 
+此页保留初次选型时的小样和实测结果。当前使用项目 API 与部署策略的入口见 [Varlet 报道试点](../../implementation-status.md#varlet-报道试点)。
+
 在本目录依次运行以下命令，打开 [Vuetify 本机预览](http://127.0.0.1:5195/)。[Varlet 版](../varlet-sample/README.md)可同时在 [5194 端口](http://127.0.0.1:5194/)预览。两版共用报道数据、配图和页面布局 CSS。Vuetify 版在入口启用官方 `md3` blueprint，使用本地 SVG 图标。[入口与配色](main.ts)
 
 ```sh
