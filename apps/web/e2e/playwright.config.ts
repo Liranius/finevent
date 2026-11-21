@@ -8,6 +8,7 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:4194/finevent/',
     browserName: 'chromium',
     colorScheme: 'light',
+    trace: 'retain-on-failure',
   },
   webServer: {
     command: 'pnpm preview:pilot',

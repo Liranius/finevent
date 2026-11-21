@@ -3,7 +3,8 @@
 ## 项目入口
 
 - 初始化、日常命令、提交与合并方式见 [README](README.md)。环境版本以 [.node-version](.node-version) 和 [package.json](package.json) 为准，依赖使用 pnpm 与现有锁文件。
-- 前端子项目位于 `apps/web/`，入口为 [main.ts](apps/web/src/main.ts) 和 [App.vue](apps/web/src/App.vue)，组件测试在 `apps/web/src/components/__tests__/`；后端子项目位于 `apps/server/`，入口为 [main.go](apps/server/cmd/finevent/main.go)。跨端浏览器测试在 `e2e/`，部署工具在 `deploy/`；常用命令从仓库根目录执行。
+- 正式前端从 [main.ts](apps/web/src/main.ts) 加载 [App.vue](apps/web/src/App.vue)，组件测试在 `apps/web/src/components/__tests__/`，浏览器测试在 [e2e/](e2e/)。Varlet 报道试点使用[独立入口](apps/web/src/varlet-reader/main.ts)和[浏览器测试](apps/web/e2e/reader.spec.ts)。
+- 后端入口为 [main.go](apps/server/cmd/finevent/main.go)，部署工具在 `deploy/`。常用命令从仓库根目录执行。
 - 远端检查见 [CI 工作流](.github/workflows/ci.yml)，本地提交检查见 [lefthook.yml](lefthook.yml)。
 
 ## 工作约定
@@ -23,7 +24,8 @@
 
 ## UI 工作
 
-- 产品界面的设计、实现与审查使用仓库内的 [interface-design](.agents/skills/interface-design/SKILL.md)，先读取 [DESIGN.md](DESIGN.md) 及相关实现；营销页面等超出该 skill 范围的任务另行选择。项目需求与已确认设计约束优先于通用风格建议，实现沿用 Vue 和现有样式组织方式。Varlet 页面按[迁移规则](DESIGN.md#迁移时如何使用这些规则)选取旧原型和测试中仍适用的要求。
+- 产品界面的设计、实现与审查使用仓库内的 [interface-design](.agents/skills/interface-design/SKILL.md)，先读取 [DESIGN.md](DESIGN.md) 及相关实现；营销页面等超出该 skill 范围的任务另行选择。项目需求与已确认设计约束优先于通用风格建议，实现沿用 Vue 和现有样式组织方式。
+- Varlet 页面先用默认控件完成阅读和操作。只有具体任务遇到障碍才定制并记录原因。通用 skill 的视觉探索和尺寸记录适用于需要产品自行决定的部分。旧原型和测试按[迁移规则](DESIGN.md#迁移时如何使用这些规则)取用。
 - [system.md](.interface-design/system.md) 只作入口；skill 的“保存设计模式”操作映射为更新 DESIGN.md。是否需要初始化以 DESIGN.md 的状态为准，不能因入口文件存在就认定设计已定稿；流程见 [README](README.md#ui-辅助开发)。
 - 仅保存已确认或用户授权决定的设计结论，待确认项明确标注；既有授权不重复询问。设计意图与适用范围写入 DESIGN.md，token 数值和组件行为引用源码，避免双份维护。
 - 有实际 UI 变化时，按影响范围在浏览器核查桌面、窄屏及关键状态，实际操作受影响的交互、键盘和焦点路径，再执行下列相应检查。截图、构建通过或 AI 自检均不能代替行为验证；无法执行的部分如实说明。
@@ -32,7 +34,7 @@
 
 - 文档修改核对内容和链接，运行 `git diff --check`，并对改动文件运行 `pnpm exec oxfmt --check <文件路径>`。
 - 应用代码修改运行 `pnpm ci:format`、`pnpm ci:lint`、`pnpm test:unit` 和 `pnpm build`；行为变更补充有意义的测试，缺陷修复验证原问题与相关回归。
-- 页面、路由、样式和构建配置变更补充 `pnpm test:e2e`。该入口已包含类型检查和构建，可替代上面的 `pnpm build`；首次运行的浏览器安装见 README。
+- 页面、路由、样式和构建配置变更按受影响的入口验证。正式前端运行 `pnpm test:e2e`，Varlet 报道试点运行 `pnpm test:e2e:pilot`，共用代码变更时运行两条命令。两套检查各自包含对应入口的类型检查和构建。首次安装浏览器见 [README](README.md#验证命令)。
 - 依赖、类型或检查配置变更执行全量格式、Lint、单测与 Chromium 冒烟，并验证受影响的配置和必要失败路径。
 - `ci:*` 为只读检查；自动修复、提交钩子的副作用与提交前要求见 [README](README.md#提交与合并)。
 - 不通过降低类型要求、删除有效测试、扩大忽略范围或跳过门禁制造通过；合理调整需说明作用与影响。

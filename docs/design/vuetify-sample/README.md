@@ -27,9 +27,9 @@ Vuetify 的样式增量可直接查看[控件 CSS](controls.css)。键盘行为�
 
 ## Android PWA 适配
 
-Vuetify 4.3.4 在 Chromium 触摸模拟中可区分顶部短拉、超过阈值的下拉和列表中段下拉。横移 190px、下移 100px 的斜滑也触发了刷新，正式报道页要复用[原型的方向判断与触点排除规则](../prototype/public/mobile-feed.js)。在先挂载短列表再异步填长的用例中，使用 `overflow-y: scroll` 的报道容器可触发刷新，使用 `auto` 的容器未触发。
+Vuetify 4.3.4 在 Chromium 触摸模拟中可区分顶部短拉、超过阈值的下拉和列表中段下拉。横移 190px、下移 100px 的斜滑也触发了刷新，因此当时的 Vuetify 迁移方案采用了[原型的方向判断与触点排除规则](../prototype/public/mobile-feed.js)。在先挂载短列表再异步填长的用例中，使用 `overflow-y: scroll` 的报道容器可触发刷新，使用 `auto` 的容器未触发。
 
-在独立小样中将模拟的底部安全区从 0 调到 34px，底栏高度由 64px 增至 98px。Android 主屏 PWA 的系统返回手势和实际阅读位置恢复留到[首批真机验收](../../implementation-status.md#新版-ui-迁移)。
+在独立小样中将模拟的底部安全区从 0 调到 34px，底栏高度由 64px 增至 98px。Android 主屏 PWA 的系统返回和阅读位置恢复见 [Vuetify 迁移记录](../../implementation-status.md#vuetify-迁移记录)。
 
 ## 重跑双端对照
 
