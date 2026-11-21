@@ -18,6 +18,9 @@ async function feed(page: Page, failMore = true) {
   await page.route('**/api/v1/session', (route) =>
     route.fulfill({ json: { authenticated: true } }),
   );
+  await page.route('**/api/v1/news/meta', (route) =>
+    route.fulfill({ json: { categories: [], industries: [], sources: [] } }),
+  );
   await page.route(/\/api\/v1\/news(?:\?.*)?$/, (route) => {
     const query = new URL(route.request().url()).searchParams;
     const cursor = query.get('cursor');
@@ -48,6 +51,75 @@ for (const mobile of [false, true]) {
     test.use({
       viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 900 },
       hasTouch: mobile,
+    });
+    test('按规则显示重要与分类，整条报道可打开并查看完整行业', async ({ page }) => {
+      await feed(page, false);
+      const classification = {
+        importance: 3,
+        categories: ['rates', 'macro'],
+        industries: ['bank', 'tech', 'energy'],
+      };
+      const items = [
+        { ...report(1), classification },
+        { ...report(2), classification: { importance: 1, categories: [], industries: [] } },
+        { ...report(3), classification: null },
+        { ...report(4), classification: { ...classification, importance: 2 } },
+      ];
+      await page.route(/\/api\/v1\/news\?/, (r) =>
+        r.fulfill({
+          json: {
+            items: new URL(r.request().url()).searchParams.has('importance') ? [items[0]] : items,
+            next: '',
+          },
+        }),
+      );
+      await page.route('**/api/v1/news/1', (r) => r.fulfill({ json: { item: items[0] } }));
+      const dict = Promise.withResolvers<void>();
+      await page.route('**/api/v1/news/meta', async (r) => {
+        await dict.promise;
+        await r.fulfill({
+          json: {
+            categories: [
+              { id: 'rates', name: '货币政策' },
+              { id: 'macro', name: '宏观经济' },
+            ],
+            industries: [
+              { id: 'bank', name: '银行' },
+              { id: 'tech', name: '科技' },
+              { id: 'energy', name: '能源' },
+            ],
+          },
+        });
+      });
+      await page.goto('./news');
+      const list = page.getByRole('main', { name: '报道列表' });
+      const rows = list.getByRole('link');
+      const first = rows.first();
+      const badge = first.getByText('重要', { exact: true });
+      await expect(badge).toBeVisible();
+      await expect(first).toContainText(report(1).title);
+      dict.resolve();
+      await expect(first.getByText('货币政策 · 宏观经济', { exact: false })).toBeVisible();
+      await expect(rows.nth(1)).toContainText('未分类');
+      await expect(rows.nth(2)).toContainText('分类处理中');
+      await expect(rows.getByText('重要', { exact: true })).toHaveCount(1);
+      const listedIndustries = first.getByText('提及：银行、科技', { exact: true });
+      if (mobile) await expect(listedIndustries).toBeHidden();
+      else await expect(listedIndustries).toBeVisible();
+      await expect(first).not.toContainText('能源');
+      if (mobile) await badge.tap();
+      else {
+        await first.focus();
+        await page.keyboard.press('Tab');
+        await expect(rows.nth(1)).toBeFocused();
+        await first.press('Enter');
+      }
+      await expect(page.getByRole('article').getByText('提及行业：银行、科技、能源')).toBeVisible();
+      await page.goBack();
+      await expect(first).toBeFocused();
+      await list.getByRole('tab', { name: '重要' }).click();
+      await expect(rows).toHaveCount(1);
+      await expect(badge).toBeVisible();
     });
     test('按来源顺序跨页换篇，刷新后仍可换篇并一次返回进入时的条目', async ({ page }) => {
       await feed(page, false);
