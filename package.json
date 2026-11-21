@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "test:unit": "vitest run",
     "test:e2e": "pnpm build && playwright test --project=chromium",
+    "test:e2e:pilot": "pnpm --filter @finevent/web build:pilot && playwright test --config apps/web/e2e/playwright.config.ts",
     "test:e2e:all": "pnpm build && playwright test",
     "build-only": "pnpm --filter @finevent/web build-only",
     "type-check": "pnpm --filter @finevent/web type-check && tsc --build",

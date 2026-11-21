@@ -11,8 +11,8 @@ repository: finevent
 branch: main
 git_sha: ab571df2529bed8021aa7d42e3aa50603892dfda
 tags:
-- codex
-- checkpoint
+  - codex
+  - checkpoint
 ---
 
 # Codex checkpoint - 2026-11-21T09-13-13Z - Varlet 小样的 TS6 与正式部署策略实测
