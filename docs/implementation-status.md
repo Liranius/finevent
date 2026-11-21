@@ -12,7 +12,7 @@
 
 维护者已在小米真机验收 History 版本（`1159f77`）。从报道列表第二页进入详情后可以用系统返回接着读。直接打开 `/finevent/news/<id>` 成功，刷新后仍显示同一篇。局域网 HTTPS 预览中的桌面 Chrome 与 Android 触摸模拟也已覆盖这三项。Nginx 部署模板已在隔离环境验证，通知地址在正式替换时切换，见[路由约定](../DESIGN.md#行为)。
 
-列表已接入「全部／重要」栏目，按北京时间的首次记录日期分组，有摘要的报道最多显示两行。栏目切换控件始终可见，两个栏目分别恢复页数、原报道和屏幕位置。桌面和 Android 触摸模拟已用预览数据从「全部」第二页切到「重要」，打开并刷新详情、返回，再切回「全部」，原条目的纵向偏差均为 0 像素。本轮栏目切换待小米真机验收。
+列表已接入「全部／重要」栏目，按北京时间的首次记录日期分组，有摘要的报道最多显示两行。栏目切换控件始终可见，两个栏目分别恢复页数、原报道和屏幕位置。维护者已在小米真机验收列表版本（`aba4b2f`）。从「全部」第二页切到「重要」，读完详情后系统返回仍在「重要」，再切回「全部」能从原条目接着读。桌面和 Android 触摸模拟还覆盖了刷新详情后返回，测得原条目的纵向偏差均为 0 像素。
 
 从仓库根目录运行 `pnpm test:e2e:pilot` 构建并验证试点。手工预览先运行 `pnpm --filter @finevent/web build:pilot`，再运行 `pnpm --filter @finevent/web preview:pilot`，默认访问本机 4194 端口的 `/finevent/news`。通过 `FINEVENT_API_TARGET` 指定 Go API。手机 HTTPS 使用 `FINEVENT_PILOT_HOST`、`FINEVENT_PILOT_PORT`、`FINEVENT_PILOT_CERT`、`FINEVENT_PILOT_KEY`，后端所配 Origin 须匹配。预览响应头读取正式 Nginx 配置，明暗主题和图标字体在构建时输出为同源文件。[试点构建](../apps/web/vite.pilot.config.ts) · [阅读交互](../apps/web/src/varlet-reader/PilotReader.vue)
 
