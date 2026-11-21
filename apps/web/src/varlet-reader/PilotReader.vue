@@ -31,7 +31,6 @@ const heading = ref<HTMLElement>();
 const articleHeading = ref<HTMLElement>();
 const items = ref<NewsEntry[]>([]);
 const cursor = ref('');
-const total = ref(0);
 const pending = ref(false);
 const refreshing = ref(false);
 const restoring = ref(false);
@@ -68,7 +67,6 @@ async function load(operation: 'refresh' | 'more') {
     const previous = more ? items.value : [];
     const seen = new Set(previous.map((item) => item.id));
     items.value = previous.concat(page.items.filter((item) => !seen.has(item.id)));
-    total.value = page.total;
     cursor.value = page.next;
     pages = more ? pages + 1 : 1;
     return true;
@@ -210,11 +208,9 @@ onUnmounted(() => {
         @refresh="refresh"
       >
         <header class="feed-heading">
-          <div>
-            <h1 ref="heading" tabindex="-1">全部报道</h1>
-            <span v-if="pages">{{ total }} 篇</span>
-          </div>
+          <h1 ref="heading" tabindex="-1">全部报道</h1>
           <VarButton
+            class="feed-refresh"
             text
             round
             aria-label="刷新报道"

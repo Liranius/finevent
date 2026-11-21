@@ -10,7 +10,6 @@ import '@varlet/ui/es/icon/style/index.mjs';
 import '@varlet/ui/es/input/style/index.mjs';
 import '@varlet/ui/es/list/style/index.mjs';
 import '@varlet/ui/es/loading/style/index.mjs';
-import '@varlet/ui/es/menu-select/style/index.mjs';
 import '@varlet/ui/es/pull-refresh/style/index.mjs';
 
 import 'virtual:varlet-md3.css';

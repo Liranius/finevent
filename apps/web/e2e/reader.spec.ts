@@ -27,7 +27,8 @@ async function feed(page: Page) {
     const start = cursor ? 31 : 1;
     return route.fulfill({
       json: {
-        total: 60,
+        // A report can arrive ahead of the cursor between the two requests.
+        total: cursor ? 61 : 60,
         items: Array.from({ length: 30 }, (_, i) => report(start + i)),
         next: cursor ? '' : 'second',
       },
@@ -46,15 +47,22 @@ for (const mobile of [false, true]) {
       hasTouch: mobile,
     });
     test('第二页失败后重试，详情刷新返回到原报道', async ({ page }) => {
-      await feed(page);
+      const requests = await feed(page);
       await page.goto('./');
-      const rows = page.locator('.report-link');
+      const rows = page.getByRole('link', { name: /报道 \d+/ });
       await expect(rows).toHaveCount(30);
+      await expect(page.getByText(/^\d+\s*篇$/)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: '阅读外观' })).toBeHidden();
+      if (!mobile) {
+        await page.getByRole('button', { name: '刷新报道' }).press('Enter');
+        await expect.poll(requests).toBe(2);
+      }
       await rows.last().scrollIntoViewIfNeeded();
       await expect(page.getByRole('alert')).toContainText('续载失败');
       await page.getByRole('button', { name: '重试' }).click();
       await expect(rows).toHaveCount(60);
-      const selected = rows.nth(40);
+      await expect(page.getByText(/^\d+\s*篇$/)).toHaveCount(0);
+      const selected = page.getByRole('link', { name: /报道 41\b/ });
       await selected.scrollIntoViewIfNeeded();
       const top = await selected.evaluate((el) => el.getBoundingClientRect().top);
       if (mobile) await selected.tap();
@@ -79,7 +87,7 @@ for (const mobile of [false, true]) {
     });
   });
 }
-test('正式策略下使用同源字体和实际明暗色，菜单可用键盘关闭', async ({ page }) => {
+test('正式策略下使用同源字体，颜色跟随系统并尊重已保存的外观', async ({ page }) => {
   await feed(page);
   await page.addInitScript(() => {
     document.addEventListener(
@@ -89,17 +97,9 @@ test('正式策略下使用同源字体和实际明暗色，菜单可用键盘�
   });
   const response = await page.goto('./');
   expect(response?.headers()['content-security-policy']).toContain("style-src 'self'");
-  const trigger = page.getByRole('button', { name: '阅读外观' });
-  await expect(page.locator('.report-link')).toHaveCount(30);
+  await expect(page.getByRole('link', { name: /报道 1\b/ })).toBeVisible();
   const light = await page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor);
-  await trigger.press('Enter');
-  await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('menuitemradio', { name: '跟随系统' })).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(trigger).toBeFocused();
-  await trigger.click();
-  await page.getByRole('menuitemradio', { name: '夜间' }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('body')).not.toHaveCSS('background-color', light);
   expect(
     await page.evaluate(async () =>
@@ -107,22 +107,29 @@ test('正式策略下使用同源字体和实际明暗色，菜单可用键盘�
     ),
   ).toBe(true);
   await expect(page.locator('html')).not.toHaveAttribute('data-csp-error', /.+/);
+  await page.evaluate(() => localStorage.setItem('finevent.appearance', 'light'));
+  await page.reload();
+  await expect(page.getByRole('link', { name: /报道 1\b/ })).toBeVisible();
+  await expect(page.locator('body')).toHaveCSS('background-color', light);
+  await expect(page.locator('html')).not.toHaveAttribute('data-csp-error', /.+/);
 });
 
 test('已登录冷启动和旧通知直达详情保留浏览器初始焦点', async ({ page }) => {
   await feed(page);
   await page.goto('./');
-  await expect(page.getByRole('link').first()).toBeVisible();
+  await expect(page.getByRole('link', { name: /报道 1\b/ })).toBeVisible();
   await expect(page.locator('body')).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: '阅读外观' })).toBeFocused();
+  await expect(
+    page.locator('a[href]:focus-visible, button:focus-visible, input:focus-visible'),
+  ).toBeVisible();
   await page.goto('about:blank');
   await page.goto('./#news=41');
   await expect(page.getByText(report(41).content)).toBeVisible();
   await expect(page.locator('body')).toBeFocused();
 });
 
-test('正文迟到时保留读者正在操作的菜单焦点', async ({ page }) => {
+test('正文迟到时保留读者已移至返回按钮的焦点', async ({ page }) => {
   await feed(page);
   const response = Promise.withResolvers<void>();
   await page.route('**/api/v1/news/1', async (route) => {
@@ -130,18 +137,16 @@ test('正文迟到时保留读者正在操作的菜单焦点', async ({ page }) 
     await route.fulfill({ json: { item: report(1) } });
   });
   await page.goto('./');
-  await page.getByRole('link').first().press('Enter');
+  const row = page.getByRole('link', { name: /报道 1\b/ });
+  await row.press('Enter');
   await expect(page.getByRole('heading', { name: report(1).title })).toBeFocused();
-  const trigger = page.getByRole('button', { name: '阅读外观' });
-  await trigger.press('Enter');
-  await page.keyboard.press('ArrowDown');
-  const item = page.getByRole('menuitemradio', { name: '跟随系统' });
-  await expect(item).toBeFocused();
+  const back = page.getByRole('button', { name: '返回报道列表' });
+  await back.focus();
   response.resolve();
   await expect(page.getByText(report(1).content)).toBeVisible();
-  await expect(item).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(trigger).toBeFocused();
+  await expect(back).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(row).toBeFocused();
 });
 
 test('键盘重试详情后可从标题继续阅读', async ({ page }) => {
@@ -160,19 +165,21 @@ test('键盘重试详情后可从标题继续阅读', async ({ page }) => {
 
 test.describe('触摸登录', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test('点密码框关闭外观菜单时可以直接输入', async ({ page }) => {
+  test('点密码框可直接输入并登录', async ({ page }) => {
+    await feed(page);
     await page.route('**/api/v1/session', (route) =>
       route.fulfill({ json: { authenticated: false } }),
     );
     await page.goto('./');
-    await page.getByRole('button', { name: '阅读外观' }).tap();
-    await expect(page.getByRole('menu')).toBeVisible();
-    const password = page.locator('input[type=password]');
+    await page.route('**/api/v1/login', (route) => route.fulfill({ json: {} }));
+    await expect(page.getByRole('button', { name: '阅读外观' })).toBeHidden();
+    const password = page.getByRole('textbox', { name: '访问密码' });
     await password.tap();
-    await expect(page.getByRole('menu')).toBeHidden();
     await expect(password).toBeFocused();
     await page.keyboard.type('abc');
     await expect(password).toHaveValue('abc');
+    await page.getByRole('button', { name: '登录' }).tap();
+    await expect(page.getByRole('link', { name: /报道 1\b/ })).toBeVisible();
   });
 });
 
@@ -181,11 +188,15 @@ test.describe('手机下拉', () => {
   test('短拉和斜滑不刷新，顶部完整下拉只发一次请求', async ({ page }) => {
     const requests = await feed(page);
     await page.goto('./');
-    await expect(page.locator('.report-link')).toHaveCount(30);
+    const rows = page.getByRole('link', { name: /报道 \d+/ });
+    await expect(rows).toHaveCount(30);
+    await expect(page.getByRole('button', { name: '刷新报道' })).toBeHidden();
     const input = await page.context().newCDPSession(page);
     async function swipe(dx: number, dy: number) {
-      const x = 90,
-        y = 100;
+      const { x, y } = await rows.first().evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return { x: rect.left + rect.width / 4, y: rect.top + rect.height / 2 };
+      });
       await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
       for (let i = 1; i <= 12; i++) {
         await input.send('Input.dispatchTouchEvent', {
@@ -200,7 +211,7 @@ test.describe('手机下拉', () => {
     expect(requests()).toBe(1);
     await swipe(0, 220);
     await expect.poll(requests).toBe(2);
-    await expect(page.locator('.report-link')).toHaveCount(30);
+    await expect(rows).toHaveCount(30);
     await input.detach();
   });
 });
