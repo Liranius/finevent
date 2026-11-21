@@ -116,7 +116,10 @@ const listClock = new Intl.DateTimeFormat('zh-CN', {
   hourCycle: 'h23',
 });
 
-export function newsDetailTimes(item: Pick<NewsEntry, 'published_at' | 'first_seen'>) {
+export function newsDetailTimes(
+  item: Pick<NewsEntry, 'published_at' | 'first_seen'>,
+  recordedLabel = '首次记录',
+) {
   const published = item.published_at * 1000;
   const recorded = item.first_seen * 1000;
   const publishedDay = published ? listDay.format(published).replaceAll('/', '-') : '';
@@ -124,7 +127,9 @@ export function newsDetailTimes(item: Pick<NewsEntry, 'published_at' | 'first_se
   const recordDate = recordedDay === publishedDay ? '' : recordedDay + ' ';
   return {
     published: published ? `${publishedDay} ${listClock.format(published)} 发布` : '发布时间未知',
-    recorded: recorded ? `${recordDate}${listClock.format(recorded)} 首次记录` : '首次记录时间未知',
+    recorded: recorded
+      ? `${recordDate}${listClock.format(recorded)} ${recordedLabel}`
+      : recordedLabel + '时间未知',
   };
 }
 

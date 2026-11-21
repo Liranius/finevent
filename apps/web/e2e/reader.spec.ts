@@ -121,6 +121,94 @@ for (const mobile of [false, true]) {
       await expect(rows).toHaveCount(1);
       await expect(badge).toBeVisible();
     });
+    test('直达详情核对收录时间、规则与修订，跨来源阅读后返回原处', async ({ page }) => {
+      await feed(page, false);
+      const peer = { ...report(2), content: '', published_at: 0, first_seen: 0 };
+      await page.route('**/api/v1/news/meta', (r) =>
+        r.fulfill({
+          json: {
+            categories: [{ id: 'rates', name: '货币政策' }],
+            industries: [],
+          },
+        }),
+      );
+      await page.route('**/api/v1/news/2', (r) => r.fulfill({ json: { item: peer } }));
+      await page.route('**/api/v1/news/1', (r) =>
+        r.fulfill({
+          json: {
+            item: {
+              ...report(1),
+              source: 'trendradar:cls-depth',
+              url: 'https://example.org/story',
+              first_seen: Date.parse('2026-11-21T00:01:13+08:00') / 1000,
+              published_at: Date.parse('2026-11-20T23:59:23+08:00') / 1000,
+              ingested_at: 0,
+              baseline: true,
+              classification: {
+                categories: ['rates'],
+                industries: [],
+                importance: 2,
+                reasons: ['货币政策：命中“降准”'],
+                rule_version: 'rules-v1',
+              },
+            },
+            related: [{ item: peer, kind: 'similar_title' }],
+            relation_scope: '当前比对窗口',
+            revisions: [
+              {
+                version: 1,
+                title: '首发标题',
+                content: '首发正文',
+                url: '/invalid',
+                published_at: null,
+                saved_at: 1795000000,
+              },
+            ],
+            revision_more: true,
+          },
+        }),
+      );
+      await page.goto('./news/1');
+      const article = page.getByRole('article');
+      const toggle = article.getByRole('button', { name: '收录记录' });
+      const record = article.getByRole('region', { name: '收录记录' });
+      await expect(article.getByText('规则分类：货币政策')).toBeVisible();
+      await expect(article.getByText('规则重要性：关注')).toBeVisible();
+      await expect(article.getByText('财联社深度 · TrendRadar')).toBeVisible();
+      await expect(article.getByRole('link', { name: '来源原文' })).toHaveAttribute(
+        'href',
+        'https://example.org/story',
+      );
+      await expect(article.getByText('2026-11-20 23:59 发布')).toBeVisible();
+      await expect(article.getByText('2026-11-21 00:01 上游首次记录')).toBeVisible();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      if (mobile) await toggle.tap();
+      else await toggle.press('Space');
+      await expect(record.getByText('2026/11/21 00:01:13')).toBeVisible();
+      await expect(record.getByText('未知 · 旧数据未记录')).toBeVisible();
+      await expect(record.getByText('货币政策：命中“降准”')).toBeVisible();
+      await expect(record.getByText('规则版本 rules-v1')).toBeVisible();
+      await expect(record.getByText(/相似标题 · 待核对/)).toBeVisible();
+      await expect(record.getByText('仅列最近 30 版。')).toBeVisible();
+      const version = record.getByText('第 1 版 · 首发标题');
+      if (mobile) await version.tap();
+      else await version.press('Enter');
+      await expect(record.getByText('首发正文')).toBeVisible();
+      await expect(record.getByRole('link', { name: '当时的来源原文' })).toHaveCount(0);
+      const related = record.getByRole('link', { name: peer.title });
+      if (mobile) await related.tap();
+      else await related.press('Enter');
+      await expect(article.getByText('来源未提供正文，仅保留标题。')).toBeVisible();
+      await expect(article.getByText('发布时间未知')).toBeVisible();
+      await expect(article.getByText('首次发现时间未知')).toBeVisible();
+      await expect(article.getByText(/规则重要性/)).toHaveCount(0);
+      await expect(article.getByRole('link', { name: '来源原文' })).toHaveCount(0);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await page.goBack();
+      await expect(related).toBeFocused();
+      await toggle.click();
+      await expect(record).toBeHidden();
+    });
     test('按来源顺序跨页换篇，刷新后仍可换篇并一次返回进入时的条目', async ({ page }) => {
       await feed(page, false);
       const ids = Array.from({ length: 30 }, (_, i) => 300 - i * 3);

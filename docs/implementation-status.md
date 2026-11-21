@@ -18,9 +18,11 @@
 
 从栏目或搜索结果打开详情后，可用「上一篇」「下一篇」沿进入时的顺序阅读，键盘可用 K、J。刷新详情后仍可换篇。维护者已在小米真机验收换篇版本（`382b1fc`）。连续读过几篇后，按一次系统返回即可回到最初点开的报道，并从原来的屏幕位置接着读。[详情换篇](../apps/web/src/varlet-reader/PilotArticlePager.vue)
 
-维护者已在小米真机验收「全部／重要」改用 Varlet Tabs 的版本（`a348760`）。列表入口和搜索页共用小尺寸 [ReportSearchField.vue](../apps/web/src/varlet-reader/ReportSearchField.vue)。点列表顶部搜索框或吸顶栏目右侧的放大镜，会进入搜索页并聚焦关键词框，返回后可在原栏目接着读。维护者已在小米真机确认，点一次列表搜索框，键盘随即弹出，可以输入「降准」（`780a784`）。日间和夜间主色已接入 [Varlet 全局主题](../DESIGN.md#设计方向)，配色待小米验收。
+维护者已在小米真机验收「全部／重要」改用 Varlet Tabs 的版本（`a348760`）。列表入口和搜索页共用小尺寸 [ReportSearchField.vue](../apps/web/src/varlet-reader/ReportSearchField.vue)。点列表顶部搜索框或吸顶栏目右侧的放大镜，会进入搜索页并聚焦关键词框，返回后可在原栏目接着读。维护者已在小米真机确认，点一次列表搜索框，键盘随即弹出，可以输入「降准」（`780a784`）。日间和夜间主色已接入 [Varlet 全局主题](../DESIGN.md#设计方向)，维护者已在小米真机确认日间与夜间的主色（`3b397da`）。
 
 报道条目已接入规则分类与重要性。手机读者可以在详情查看完整提及行业，桌面列表另显示前两个行业。手机预览在 60 篇留存快讯前加入了 7 篇署名「演示编辑部」的样例。「全部」首屏可对照重要、多分类、未分类和分类中的条目，「重要」可连续换篇。在现有预览库上运行 `go -C apps/server run ./testdata/varlet-preview` 可重放这批样例，API 重启并补齐分类后也可用它恢复待分类示例。条目标记待小米验收。[演示数据](../apps/server/testdata/varlet-preview/main.go)
+
+详情页已补齐规则类别与重要性、来源原文和首次记录时间。时间旁的「收录记录」可核对秒级时间、命中规则、跨来源报道及历史版本。直接来源与 TrendRadar 的首次记录分别标明；缺少发布时间或正文时就地说明。预览中，「降准观察」的跨来源报道关联到「演示资料室」的摘录，打开后可核对上游首次记录、入库时间和第 1 版正文。此版详情待小米验收。[收录记录](../apps/web/src/varlet-reader/ReportCollectionRecord.vue)
 
 从仓库根目录运行 `pnpm test:e2e:pilot` 构建并验证试点。手工预览先运行 `pnpm --filter @finevent/web build:pilot`，再运行 `pnpm --filter @finevent/web preview:pilot`，默认访问本机 4194 端口的 `/finevent/news`。通过 `FINEVENT_API_TARGET` 指定 Go API。手机 HTTPS 使用 `FINEVENT_PILOT_HOST`、`FINEVENT_PILOT_PORT`、`FINEVENT_PILOT_CERT`、`FINEVENT_PILOT_KEY`，后端所配 Origin 须匹配。预览响应头读取正式 Nginx 配置，明暗主题和图标字体在构建时输出为同源文件。[试点构建](../apps/web/vite.pilot.config.ts) · [阅读交互](../apps/web/src/varlet-reader/PilotReader.vue)
 

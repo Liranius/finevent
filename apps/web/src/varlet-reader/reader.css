@@ -278,6 +278,44 @@ h1 {
   font-size: 0.875rem;
 }
 
+.report-rules,
+.report-source,
+.report-times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-block: 0.35rem;
+}
+
+.collection-record {
+  border-block: 1px solid var(--color-outline);
+  padding-block: 0.5rem;
+}
+
+.collection-record h2 {
+  font-size: 1rem;
+}
+
+.collection-record dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1rem;
+}
+
+.collection-record dd {
+  margin: 0;
+}
+
+.collection-record ul {
+  padding-inline-start: 1.5rem;
+}
+
+.collection-record summary {
+  padding-block: 0.65rem;
+  cursor: pointer;
+}
+
 .report-link {
   display: block;
   scroll-margin-block-start: var(--feed-header-height, 0);
