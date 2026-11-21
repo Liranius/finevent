@@ -69,7 +69,7 @@ for (const mobile of [false, true]) {
         return route.fulfill({ json: { items: ids.map(report), next: 'cursor-at-entry' } });
       });
       await page.goto(origin);
-      const important = page.getByRole('button', { name: '重要', exact: true });
+      const important = page.getByRole('tab', { name: '重要', exact: true });
       if (mobile) await important.tap();
       const source = page.url();
       const row = page.getByRole('link', { name: /^报道 240\b/ });
@@ -113,7 +113,7 @@ for (const mobile of [false, true]) {
       expect(nextQueries).toHaveLength(2);
       await page.goBack();
       await expect(page).toHaveURL(source);
-      if (mobile) await expect(important).toHaveAttribute('aria-pressed', 'true');
+      if (mobile) await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect(row).toBeFocused();
       await expect.poll(top).toBeCloseTo(before, 0);
       await page.goForward();
@@ -124,11 +124,11 @@ for (const mobile of [false, true]) {
       await feed(page, false);
       await page.clock.install({ time: new Date('2026-11-21T12:00:00+08:00') });
       await page.goto('./');
-      const all = page.getByRole('button', { name: '全部', exact: true });
-      const important = page.getByRole('button', { name: '重要', exact: true });
+      const all = page.getByRole('tab', { name: '全部', exact: true });
+      const important = page.getByRole('tab', { name: '重要', exact: true });
       const activate = (control: typeof all) => (mobile ? control.tap() : control.press('Enter'));
       const rows = page.getByRole('main').getByRole('link');
-      await expect(all).toHaveAttribute('aria-pressed', 'true');
+      await expect(all).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByRole('heading', { name: '今天' })).toHaveCount(1);
       await expect(page.getByRole('heading', { name: '昨天' })).toHaveCount(1);
       await expect(rows.first()).toContainText('来源摘要 1');
@@ -142,7 +142,7 @@ for (const mobile of [false, true]) {
       // Switching must be possible from page two without first scrolling to the top.
       await expect(important).toBeInViewport();
       await activate(important);
-      await expect(important).toHaveAttribute('aria-pressed', 'true');
+      await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect(rows.first()).toContainText('报道 16');
       await expect(page.getByRole('heading', { name: '今天' })).toHaveCount(0);
       await rows.last().scrollIntoViewIfNeeded();
@@ -157,7 +157,7 @@ for (const mobile of [false, true]) {
       await expect(page.getByText(report(49).content)).toBeVisible();
       if (mobile) await page.goBack();
       else await page.getByRole('button', { name: '返回报道列表' }).press('Enter');
-      await expect(important).toHaveAttribute('aria-pressed', 'true');
+      await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect(importantRow).toBeFocused();
       await expect.poll(() => top(importantRow)).toBeCloseTo(importantTop, 0);
       if (!mobile) {
@@ -238,7 +238,7 @@ for (const mobile of [false, true]) {
       const top = (row: ReturnType<typeof page.getByRole>) =>
         row.evaluate((el) => el.getBoundingClientRect().top);
       const rows = page.getByRole('main').getByRole('link');
-      const important = page.getByRole('button', { name: '重要', exact: true });
+      const important = page.getByRole('tab', { name: '重要', exact: true });
       await activate(important);
       await expect(rows.first()).toContainText('报道 16');
       await rows.last().scrollIntoViewIfNeeded();
@@ -303,12 +303,32 @@ for (const mobile of [false, true]) {
         await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
       }
       await page.goBack();
-      await expect(important).toHaveAttribute('aria-pressed', 'true');
+      await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect.poll(() => top(sourceRow)).toBeCloseTo(sourceTop, 0);
       await expect(search).toBeFocused();
     });
   });
 }
+test('栏目标签支持方向键切换，Tab 可离开栏目继续操作', async ({ page }) => {
+  await feed(page, false);
+  await page.goto('./news');
+  const tabs = page.getByRole('tablist', { name: '报道栏目' });
+  const all = tabs.getByRole('tab', { name: '全部' });
+  const important = tabs.getByRole('tab', { name: '重要' });
+  await all.press('ArrowRight');
+  await expect(important).toBeFocused();
+  await expect(
+    page.getByRole('tabpanel', { name: '重要' }).getByRole('link').first(),
+  ).toContainText('报道 16');
+  await important.press('ArrowLeft');
+  await expect(all).toBeFocused();
+  await expect(
+    page.getByRole('tabpanel', { name: '全部' }).getByRole('link').first(),
+  ).toContainText('报道 1');
+  await all.press('Tab');
+  await expect(tabs.getByRole('tab').and(page.locator(':focus'))).toHaveCount(0);
+});
+
 test('长文换篇从篇首开始，等待跨页续载时可以直接返回', async ({ page }) => {
   await feed(page, false);
   const waiting = Promise.withResolvers<void>();
@@ -369,11 +389,11 @@ test('恢复栏目时，新到的报道把原条目挤到下一页仍可续读',
   await row.evaluate((el) => el.scrollIntoView({ block: 'start' }));
   const top = () => row.evaluate((el) => el.getBoundingClientRect().top);
   const before = await top();
-  await page.getByRole('button', { name: '重要', exact: true }).click();
+  await page.getByRole('tab', { name: '重要', exact: true }).click();
   await expect(page.getByRole('link', { name: /^报道 16\b/ })).toBeVisible();
   latest = 85;
   await page.reload();
-  await page.getByRole('button', { name: '全部', exact: true }).click();
+  await page.getByRole('tab', { name: '全部', exact: true }).click();
   await expect.poll(top).toBeCloseTo(before, 0);
 });
 test('快速切回全部时，迟到的重要栏目响应只更新自己的列表', async ({ page }) => {
@@ -386,14 +406,14 @@ test('快速切回全部时，迟到的重要栏目响应只更新自己的列�
   await page.goto('./');
   const first = page.getByRole('link', { name: /^报道 1\b/ });
   await expect(first).toBeVisible();
-  await page.getByRole('button', { name: '重要', exact: true }).click();
+  await page.getByRole('tab', { name: '重要', exact: true }).click();
   await expect(first).toHaveCount(0);
-  await page.getByRole('button', { name: '全部', exact: true }).click();
+  await page.getByRole('tab', { name: '全部', exact: true }).click();
   const done = page.waitForResponse('**/api/v1/news?importance=3');
   waiting.resolve();
   await done;
   await expect(first).toBeVisible();
-  await page.getByRole('button', { name: '重要', exact: true }).click();
+  await page.getByRole('tab', { name: '重要', exact: true }).click();
   await expect(page.getByText('暂无报道')).toBeVisible();
 });
 test('正式策略下使用同源字体，颜色跟随系统并尊重已保存的外观', async ({ page }) => {
@@ -431,7 +451,9 @@ test('冷启动列表和直接打开、刷新详情均保留地址和初始焦�
   await expect(page.locator('body')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(
-    page.locator('a[href]:focus-visible, button:focus-visible, input:focus-visible'),
+    page.locator(
+      'a[href]:focus-visible, button:focus-visible, input:focus-visible, [role="tab"]:focus-visible',
+    ),
   ).toBeVisible();
   await page.goto('about:blank');
   const direct = await page.goto('./news/41');

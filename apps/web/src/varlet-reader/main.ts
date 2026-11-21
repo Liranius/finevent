@@ -5,7 +5,6 @@ import App from './PilotApp.vue';
 import Reader from './PilotReader.vue';
 import '@varlet/ui/es/app-bar/style/index.mjs';
 import '@varlet/ui/es/button/style/index.mjs';
-import '@varlet/ui/es/button-group/style/index.mjs';
 import '@varlet/ui/es/cell/style/index.mjs';
 import '@varlet/ui/es/ellipsis/style/index.mjs';
 import '@varlet/ui/es/icon/style/index.mjs';
@@ -14,6 +13,8 @@ import '@varlet/ui/es/list/style/index.mjs';
 import '@varlet/ui/es/loading/style/index.mjs';
 import '@varlet/ui/es/pull-refresh/style/index.mjs';
 import '@varlet/ui/es/select/style/index.mjs';
+import '@varlet/ui/es/tab/style/index.mjs';
+import '@varlet/ui/es/tabs/style/index.mjs';
 
 import 'virtual:varlet-md3.css';
 import './reader.css';

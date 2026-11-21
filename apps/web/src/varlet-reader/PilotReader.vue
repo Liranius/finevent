@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import {
   Button as VarButton,
-  ButtonGroup as VarButtonGroup,
   Cell as VarCell,
   Ellipsis as VarEllipsis,
   Icon as VarIcon,
   List as VarList,
   Loading as VarLoading,
   PullRefresh as VarPullRefresh,
+  Tab as VarTab,
+  Tabs as VarTabs,
 } from '@varlet/ui';
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -36,7 +37,6 @@ const listing = computed(() => route.name === 'news' || results.value);
 const query = computed(() => readSearch(route.query));
 const byPublication = computed(() => results.value && query.value.order === 'published');
 const scrollport = ref<HTMLElement>();
-const sectionControls = ref<HTMLElement>();
 const articleHeading = ref<HTMLElement>();
 const sections = { all: '全部', important: '重要' } as const;
 type Section = keyof typeof sections | 'results';
@@ -197,10 +197,33 @@ function shortcut(event: KeyboardEvent) {
     openSearch();
   }
 }
-function changeSection(next: Section) {
-  if (section.value === next) return;
+function changeSection(next: string | number) {
+  if ((next !== 'all' && next !== 'important') || section.value === next) return;
   remember(next);
   void showRoute();
+}
+function tabKey(event: KeyboardEvent, name: keyof typeof sections) {
+  let next = name;
+  switch (event.key) {
+    case 'ArrowLeft':
+    case 'ArrowRight':
+      next = name === 'all' ? 'important' : 'all';
+      break;
+    case 'Home':
+      next = 'all';
+      break;
+    case 'End':
+      next = 'important';
+      break;
+    case 'Enter':
+    case ' ':
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  changeSection(next);
+  document.getElementById('reader-tab-' + next)?.focus({ preventScroll: true });
 }
 function retryList() {
   if (interruptedRestore) void showRoute(interruptedRestore.returning);
@@ -311,7 +334,9 @@ async function showRoute(returning = false) {
     const searchControl = document.getElementById('reader-search-button');
     if (state.searchFocus) searchControl?.focus({ preventScroll: true });
     else if (saved?.lastSelected)
-      (row ?? sectionControls.value ?? searchControl)?.focus({ preventScroll: true });
+      (row ?? document.getElementById('reader-tab-' + section.value) ?? searchControl)?.focus({
+        preventScroll: true,
+      });
   }
   restoring.value = false;
 }
@@ -383,19 +408,27 @@ onUnmounted(() => {
   />
   <main v-show="listing" class="reader-list" :aria-label="results ? '搜索结果' : '报道列表'">
     <div class="feed-heading">
-      <div v-if="!results" ref="sectionControls" role="group" aria-label="报道栏目" tabindex="-1">
-        <VarButtonGroup>
-          <VarButton
-            v-for="(label, name) in sections"
-            :key="name"
-            :type="section === name ? 'primary' : 'default'"
-            :aria-pressed="section === name"
-            @click="changeSection(name)"
-            >{{ label }}</VarButton
-          >
-        </VarButtonGroup>
-      </div>
-      <strong v-else class="result-query">{{ query.q || '全部匹配报道' }}</strong>
+      <VarTabs
+        v-if="route.name === 'news'"
+        role="tablist"
+        aria-label="报道栏目"
+        :active="section"
+        @update:active="changeSection"
+      >
+        <VarTab
+          v-for="(label, name) in sections"
+          :id="'reader-tab-' + name"
+          :key="name"
+          :name="name"
+          role="tab"
+          :aria-selected="section === name"
+          aria-controls="reader-feed-panel"
+          :tabindex="section === name ? 0 : -1"
+          @keydown="tabKey($event, name)"
+          >{{ label }}</VarTab
+        >
+      </VarTabs>
+      <strong v-else-if="results" class="result-query">{{ query.q || '全部匹配报道' }}</strong>
       <VarButton
         id="reader-search-button"
         text
@@ -415,7 +448,10 @@ onUnmounted(() => {
       /></VarButton>
     </div>
     <div
+      id="reader-feed-panel"
       ref="scrollport"
+      :role="route.name === 'news' ? 'tabpanel' : undefined"
+      :aria-labelledby="route.name === 'news' ? 'reader-tab-' + section : undefined"
       class="reader-scroll"
       @touchstart.capture.passive="startPull"
       @touchmove.capture.passive="movePull"
