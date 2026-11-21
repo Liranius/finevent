@@ -18,6 +18,13 @@ async function feed(page: Page, failMore = true) {
   await page.route('**/api/v1/session', (route) =>
     route.fulfill({ json: { authenticated: true } }),
   );
+  await page.route('**/api/v1/ai', (r) =>
+    r.fulfill({ json: { configured: false, settings: { enabled: false } } }),
+  );
+  await page.route('**/api/v1/news/*/analysis', (r) => r.fulfill({ json: { job: null } }));
+  await page.route('**/api/v1/news/*/calendar-links', (r) =>
+    r.fulfill({ json: { items: [], next: 0 } }),
+  );
   await page.route('**/api/v1/news/meta', (route) =>
     route.fulfill({ json: { categories: [], industries: [], sources: [] } }),
   );
@@ -208,6 +215,159 @@ for (const mobile of [false, true]) {
       await expect(related).toBeFocused();
       await toggle.click();
       await expect(record).toBeHidden();
+    });
+    test('主动请求解读，区分本文引文和修订前的冻结快照', async ({ page }) => {
+      await feed(page);
+      const item = { ...report(1), version: 2 };
+      await page.route('**/api/v1/news/1', (r) => r.fulfill({ json: { item } }));
+      await page.route('**/api/v1/ai', (r) =>
+        r.fulfill({ json: { configured: true, settings: { enabled: true }, model: '测试模型' } }),
+      );
+      const requests: unknown[] = [];
+      let stale = false;
+      await page.route('**/api/v1/news/1/analysis', (r) => {
+        if (r.request().method() === 'POST') {
+          requests.push(r.request().postDataJSON());
+          return r.fulfill({ json: { id: 'sample' } });
+        }
+        return r.fulfill({
+          json: {
+            job: requests.length
+              ? {
+                  id: 'sample',
+                  status: 'succeeded',
+                  model: '测试模型',
+                  stale,
+                  created: item.first_seen,
+                  calls: [],
+                  evidence: [
+                    {
+                      id: 'e1',
+                      news_id: 1,
+                      version: 2,
+                      source: item.source,
+                      title: item.title,
+                      text: item.content,
+                    },
+                  ],
+                  result: {
+                    facts: [{ text: '引用正文', quote: '完整正文', evidence: 'e1' }],
+                    impacts: [],
+                    metrics: null,
+                    uncertainty: '待核对',
+                  },
+                }
+              : null,
+          },
+        });
+      });
+      await page.goto('./news/1');
+      const area = page.getByRole('region', { name: 'AI 解读与引用' });
+      await expect(area).toContainText('这篇报道尚无 AI 解读');
+      expect(requests).toEqual([]);
+      await area.getByRole('button', { name: '请求解读' }).click();
+      const open = area.locator('summary').first();
+      await open.press('Enter');
+      await area.getByRole('button', { name: '查看引用 1' }).click();
+      await expect(page.locator('.story-text mark')).toBeFocused();
+      stale = true;
+      await page.reload();
+      await open.click();
+      await expect(area.getByText(/基于旧版本/)).toBeVisible();
+      await area.getByRole('button', { name: '查看引用 1' }).click();
+      await expect(area.locator('blockquote mark')).toBeFocused();
+      expect(requests).toEqual([{ retry: false }]);
+    });
+    test('日程人工确认保留冲突草稿，查看关联事件再返回并解除', async ({ page }) => {
+      await feed(page);
+      const item = { ...report(1), version: 1 };
+      const event = {
+        id: 'event-1',
+        title: '核对信贷资料',
+        status: 'scheduled',
+        precision: 'date',
+        source: 'manual',
+        start: '2026-11-20',
+        end: '2026-11-20',
+        version: 1,
+        evidence: '核对信贷安排',
+      };
+      let revision = 0;
+      let note = '';
+      let conflict = true;
+      await page.route('**/api/v1/news/1', (r) => r.fulfill({ json: { item } }));
+      const records = () => ({
+        items: revision
+          ? [
+              {
+                id: revision,
+                news: item,
+                event,
+                note,
+                news_snapshot: item,
+                event_snapshot: event,
+                confirmed_at: item.first_seen,
+              },
+            ]
+          : [],
+        next: 0,
+      });
+      await page.route('**/api/v1/news/1/calendar-links', (r) => r.fulfill({ json: records() }));
+      await page.route('**/api/v1/calendar/event-1/news-links?**', (r) =>
+        r.fulfill({ json: records() }),
+      );
+      await page.route('**/api/v1/calendar/event-1', (r) =>
+        r.fulfill({ json: { event, revisions: [] } }),
+      );
+      await page.route('**/api/v1/calendar-link-search?**', (r) =>
+        r.fulfill({ json: { items: [event], more: false } }),
+      );
+      const writes: unknown[] = [];
+      await page.route('**/api/v1/news/1/calendar-links/event-1', (r) => {
+        const body = r.request().postDataJSON();
+        writes.push(body);
+        if (r.request().method() === 'DELETE') revision = 0;
+        else if (conflict) {
+          conflict = false;
+          event.version++;
+          return r.fulfill({ status: 409, json: { error: '日程已修订' } });
+        } else {
+          revision = 7;
+          note = body.note;
+        }
+        return r.fulfill({ json: { saved: true } });
+      });
+      await page.goto('./news/1');
+      const area = page.getByRole('region', { name: '关联日程' });
+      await area.getByRole('button', { name: '关联已有事件' }).click();
+      await area.getByRole('button', { name: event.title }).click();
+      const input = area.getByRole('textbox', { name: '关联依据' });
+      const save = area.getByRole('button', { name: '确认关联' });
+      await expect(save).toBeDisabled();
+      const basis = '两份材料都列有信贷安排。';
+      await input.fill(basis);
+      await save.click();
+      await expect(area.getByRole('alert')).toContainText('日程已修订');
+      await area.getByRole('button', { name: '读取最新版本并核对' }).click();
+      await expect(input).toHaveValue(basis);
+      await save.click();
+      const target = area.getByRole('link', { name: event.title });
+      await target.click();
+      await expect(page.getByRole('heading', { name: event.title })).toBeVisible();
+      await page.reload();
+      await page.getByRole('link', { name: item.title }).click();
+      await expect(target).toBeFocused();
+      await area.getByRole('button', { name: '解除关联' }).click();
+      await area.getByRole('button', { name: '保留关联' }).click();
+      await expect(target).toBeVisible();
+      await area.getByRole('button', { name: '解除关联' }).click();
+      await area.getByRole('button', { name: '确认解除' }).click();
+      await expect(area).toContainText('尚无关联日程');
+      expect(writes).toEqual([
+        { revision: 0, news_version: 1, event_version: 1, note: basis },
+        { revision: 0, news_version: 1, event_version: 2, note: basis },
+        { revision: 7 },
+      ]);
     });
     test('按来源顺序跨页换篇，刷新后仍可换篇并一次返回进入时的条目', async ({ page }) => {
       await feed(page, false);
@@ -698,11 +858,17 @@ test('预览的页面回退保留缺失资源和 API 的错误响应', async ({ 
     'api/v1/missing',
     'news/search/missing',
     'news/results-extra',
+    'calendar/events/missing/nested',
   ]) {
     const response = await request.get(path, { headers: { Accept: 'text/html' } });
     expect(response.status()).toBe(404);
     expect(await response.text()).not.toContain('id="app"');
   }
+  const event = await request.get('calendar/events/0123456789abcdef0123456789abcdef');
+  expect(event.status()).toBe(200);
+  expect(await event.text()).toContain('id="app"');
+  const write = await request.put('api/v1/calendar/0123456789abcdef0123456789abcdef');
+  expect(write.status()).toBe(405);
 });
 
 test('搜索直达、日期校验、空结果与重试保留条件', async ({ page }) => {

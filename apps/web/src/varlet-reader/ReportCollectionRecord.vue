@@ -13,7 +13,11 @@ import {
   type NewsDetail,
 } from '../news';
 
-const props = defineProps<{ detail: NewsDetail }>();
+const props = defineProps<{
+  detail: NewsDetail;
+  initiallyOpen?: boolean;
+  openSections?: string[];
+}>();
 const emit = defineEmits<{ keyboardOpen: [id: number] }>();
 const router = useRouter();
 const route = useRoute();
@@ -21,7 +25,7 @@ const item = computed(() => props.detail.item);
 const rules = computed(() => item.value.classification);
 const firstSeenLabel = computed(() => firstSeenName(item.value.source));
 const times = computed(() => newsDetailTimes(item.value, firstSeenLabel.value));
-const expanded = ref(false);
+const expanded = ref(props.initiallyOpen === true);
 const record = ref<HTMLElement>();
 
 function rememberRelated(event: MouseEvent, id: number) {
@@ -112,7 +116,12 @@ onMounted(async () => {
     <p v-if="detail.relation_scope" class="byline">比对范围 · {{ detail.relation_scope }}</p>
     <h2>历史修订</h2>
     <p v-if="!detail.revisions?.length">尚无历史修订。</p>
-    <details v-for="revision in detail.revisions" :key="revision.version">
+    <details
+      v-for="revision in detail.revisions"
+      :key="revision.version"
+      :data-disclosure="'revision-' + revision.version"
+      :open="openSections?.includes('revision-' + revision.version)"
+    >
       <summary>第 {{ revision.version }} 版 · {{ revision.title }}</summary>
       <p class="byline">
         归档 {{ newsTime(revision.saved_at) }} · 当时的来源发布时间

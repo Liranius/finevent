@@ -3,6 +3,7 @@ package main
 
 import (
 	"database/sql"
+	"flag"
 	"fmt"
 	"log"
 	"time"
@@ -14,6 +15,8 @@ const source = "演示编辑部"
 const lendingBody = "本期演示从三条线索梳理同一份材料：银行的信贷安排、房贷合同的重定价时间，以及芯片企业的设备更新计划。"
 
 func main() {
+	origin := flag.String("origin", "http://127.0.0.1:4194", "origin of the phone preview")
+	flag.Parse()
 	// Run from apps/server. mode=rw requires an existing preview database.
 	db, err := sql.Open("sqlite", "file:../../.validation/varlet-reader/data/finevent.db?mode=rw&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
 	if err != nil {
@@ -69,6 +72,9 @@ func main() {
 	digest.SourceObservedAt = snapshot.Unix()
 	_, revised, err := store.SaveItems([]probe.Item{digest}, snapshot.Add(5*time.Minute).Unix())
 	if err != nil {
+		log.Fatal(err)
+	}
+	if err := installReadingExample(&store, *origin, snapshot); err != nil {
 		log.Fatal(err)
 	}
 

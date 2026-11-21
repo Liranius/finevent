@@ -1,6 +1,7 @@
 import { createApp } from 'vue';
 import { createRouter, createWebHistory } from 'vue-router';
 
+import LinkedEventReader from './LinkedEventReader.vue';
 import App from './PilotApp.vue';
 import Reader from './PilotReader.vue';
 import '@varlet/ui/es/app-bar/style/index.mjs';
@@ -28,6 +29,7 @@ const router = createRouter({
     { path: '/news/search', name: 'news-search', component: Reader },
     { path: '/news/results', name: 'news-results', component: Reader },
     { path: '/news/:id([1-9][0-9]*)', name: 'news-detail', component: Reader },
+    { path: '/calendar/events/:id', name: 'calendar-event', component: LinkedEventReader },
   ],
 });
 const app = createApp(App).use(router);

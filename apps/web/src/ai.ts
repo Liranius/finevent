@@ -54,12 +54,14 @@ export interface AIJob {
       counterfactors: string[];
       evidence: string[];
     }[];
-    metrics: {
-      name: string;
-      actual: AIValue | null;
-      expected: AIValue | null;
-      previous: AIValue | null;
-    }[];
+    metrics:
+      | {
+          name: string;
+          actual: AIValue | null;
+          expected: AIValue | null;
+          previous: AIValue | null;
+        }[]
+      | null;
     uncertainty: string;
   } | null;
 }
@@ -121,4 +123,26 @@ export function canRetry(job: AIJob) {
       'reservation_exceeded',
     ].includes(job.status)
   );
+}
+
+export function analysisSources(job: AIJob, citedOnly: boolean) {
+  const quotes = new Map<string, Set<string>>();
+  function collect(id: string, quote?: string) {
+    const passages = quotes.get(id) ?? new Set<string>();
+    if (quote) passages.add(quote);
+    quotes.set(id, passages);
+  }
+  const result = job.result;
+  if (result) {
+    for (const fact of result.facts) collect(fact.evidence, fact.quote);
+    for (const metric of result.metrics ?? []) {
+      for (const value of [metric.actual, metric.expected, metric.previous]) {
+        if (value) collect(value.evidence, value.quote);
+      }
+    }
+    for (const impact of result.impacts) for (const id of impact.evidence) collect(id);
+  }
+  return job.evidence
+    .filter((source) => !citedOnly || quotes.has(source.id))
+    .map((source) => ({ ...source, quotes: [...(quotes.get(source.id) ?? [])] }));
 }

@@ -341,6 +341,78 @@ h1 {
   color: var(--color-primary);
 }
 
+.report-followup > section {
+  border-block-start: 1px solid var(--color-outline);
+  margin-block-start: 1.5rem;
+  padding-block: 0.75rem;
+}
+
+.report-followup summary {
+  cursor: pointer;
+  padding-block: 0.5rem;
+}
+
+.report-followup h2,
+.report-followup > section > details > summary {
+  margin-block: 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.report-followup .caption,
+.event-results small {
+  color: var(--color-on-surface-variant);
+  font-size: 0.875rem;
+}
+
+.report-followup blockquote {
+  margin-inline: 0;
+  padding-inline-start: 1rem;
+  border-inline-start: 2px solid var(--color-outline);
+}
+
+.analysis-progress {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analysis-progress {
+    display: none;
+  }
+}
+
+.link-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.link-search > :first-child,
+.link-search > p {
+  width: 100%;
+}
+
+.link-search label {
+  display: grid;
+}
+
+.link-search input[type='date'] {
+  font: inherit;
+  color-scheme: inherit;
+}
+
+.event-results {
+  max-height: 45dvh;
+  overflow-y: auto;
+  padding-inline-start: 1rem;
+}
+
+.event-results small {
+  display: block;
+}
+
 .login {
   width: min(100%, 26rem);
   margin: 8vh auto auto;

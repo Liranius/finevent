@@ -42,12 +42,35 @@ export default defineConfig({
     {
       name: 'varlet-reader-pilot',
       enforce: 'pre',
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'demo-calendar.txt',
+          // Plain-text navigation can inherit a legacy encoding in Chinese browsers.
+          source:
+            '\uFEFF' +
+            readFileSync(
+              new URL('../server/testdata/varlet-preview/demo-calendar.txt', import.meta.url),
+              'utf8',
+            ),
+        });
+      },
       configurePreviewServer(server) {
         // Serve the same page routes as the deployment snippet, with the static entry's CSP.
-        server.middlewares.use((req, _res, next) => {
+        server.middlewares.use((req, res, next) => {
+          if (
+            req.url?.startsWith('/finevent/api/v1/calendar/') &&
+            req.method !== 'GET' &&
+            req.method !== 'HEAD'
+          ) {
+            res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+            return;
+          }
           if (
             (req.method === 'GET' || req.method === 'HEAD') &&
-            /^\/finevent\/news(?:\/(?:[1-9][0-9]*|search|results))?\/?(?:\?|$)/.test(req.url ?? '')
+            /^\/finevent\/(?:news(?:\/(?:[1-9][0-9]*|search|results))?|calendar\/events\/[\w-]+)\/?(?:\?|$)/.test(
+              req.url ?? '',
+            )
           ) {
             req.url = '/finevent/index.html';
           }
@@ -97,7 +120,7 @@ export default defineConfig({
       'Cache-Control': 'no-cache',
     },
     proxy: {
-      '^/finevent/api/v1/(session|login|logout|news(?:/(?:[1-9][0-9]*|meta))?)(?:\\?|$)':
+      '^/finevent/api/v1/(?:session|login|logout|ai|calendar-link-search|calendar/[a-f0-9]{32}(?:/news-links)?|news(?:/meta|/[1-9][0-9]*(?:/analysis|/calendar-links(?:/[a-f0-9]{32})?)?)?)(?:\\?|$)':
         process.env.FINEVENT_API_TARGET ?? 'http://127.0.0.1:8787',
     },
   },
