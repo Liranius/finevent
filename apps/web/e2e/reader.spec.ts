@@ -549,8 +549,13 @@ test('正式策略下使用同源字体，颜色跟随系统并尊重已保存�
   expect(response?.headers()['content-security-policy']).toContain("style-src 'self'");
   await expect(page.getByRole('link', { name: /报道 1\b/ })).toBeVisible();
   const light = await page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor);
+  const activeTab = page.getByRole('tab', { selected: true });
+  const dayPrimary = 'rgb(24, 90, 188)';
+  const nightPrimary = 'rgb(138, 180, 248)';
+  await expect(activeTab).toHaveCSS('color', dayPrimary);
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('body')).not.toHaveCSS('background-color', light);
+  await expect(activeTab).toHaveCSS('color', nightPrimary);
   expect(
     await page.evaluate(async () =>
       (await document.fonts.load('16px varlet-icons')).some((font) => font.status === 'loaded'),
@@ -561,6 +566,12 @@ test('正式策略下使用同源字体，颜色跟随系统并尊重已保存�
   await page.reload();
   await expect(page.getByRole('link', { name: /报道 1\b/ })).toBeVisible();
   await expect(page.locator('body')).toHaveCSS('background-color', light);
+  await expect(activeTab).toHaveCSS('color', dayPrimary);
+  await page.getByRole('button', { name: '搜索报道标题或正文' }).click();
+  await expect(page.getByRole('button', { name: '搜索', exact: true })).toHaveCSS(
+    'background-color',
+    dayPrimary,
+  );
   await expect(page.locator('html')).not.toHaveAttribute('data-csp-error', /.+/);
 });
 
