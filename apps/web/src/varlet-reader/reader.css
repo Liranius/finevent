@@ -44,10 +44,94 @@ body {
 .feed-heading {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 0.5rem;
   width: min(100%, 52rem);
   margin-inline: auto;
   padding-block: 0.5rem;
+}
+
+.feed-heading > :first-child {
+  margin-inline-end: auto;
+}
+
+.result-query {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-page {
+  padding: 1rem;
+}
+
+.search-page form,
+.search-fields,
+.search-fields label {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.search-page form {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.search-page form > :first-child,
+.search-fields {
+  grid-column: 1 / -1;
+}
+
+.search-disclosure {
+  justify-self: start;
+}
+
+.search-submit {
+  display: flex;
+  grid-column: 2;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+@media (width >= 45rem) {
+  .search-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .search-fields p {
+    grid-column: 1 / -1;
+  }
+
+  .search-fields label:first-of-type {
+    grid-column-start: 1;
+  }
+}
+
+.search-actions,
+.search-page li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.search-page ul {
+  padding: 0;
+  list-style: none;
+}
+
+.search-page li > :first-child {
+  max-width: 80%;
+  overflow-wrap: anywhere;
+}
+
+.search-page h2 {
+  font-size: 1rem;
+}
+
+.search-fields input {
+  min-width: 0;
+  font: inherit;
+  color-scheme: inherit;
 }
 
 .feed-day {

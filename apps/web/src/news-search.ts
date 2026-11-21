@@ -40,6 +40,37 @@ export const searchDefaults = {
 };
 export type ReportQuery = typeof searchDefaults;
 
+export const searchOrders = [
+  { value: 'discovered', label: '首次记录从新到旧' },
+  { value: 'discovered_asc', label: '首次记录从旧到新' },
+  { value: 'published', label: '发布时间从新到旧' },
+];
+
+const recentKey = 'finevent.recent-searches';
+export function recentSearches(): string[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(recentKey) ?? '[]');
+    return Array.isArray(list)
+      ? list.filter((s): s is string => typeof s === 'string' && !!s.trim()).slice(0, 10)
+      : [];
+  } catch {
+    return [];
+  }
+}
+export function writeRecentSearches(words: string[]) {
+  try {
+    localStorage.setItem(recentKey, JSON.stringify(words));
+  } catch {
+    /* Search also works when browser storage is unavailable. */
+  }
+  return words;
+}
+export function addRecentSearch(words: string[], word: string) {
+  return writeRecentSearches(
+    [word, ...words.filter((w) => w.toLocaleLowerCase() !== word.toLocaleLowerCase())].slice(0, 10),
+  );
+}
+
 export function readSearch(query: LocationQuery): ReportQuery {
   const values = { ...searchDefaults };
   for (const key of Object.keys(values) as (keyof ReportQuery)[]) {

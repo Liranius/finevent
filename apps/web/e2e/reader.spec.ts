@@ -150,6 +150,92 @@ for (const mobile of [false, true]) {
         .poll(() => selected.evaluate((el) => el.getBoundingClientRect().top))
         .toBeCloseTo(top, 0);
     });
+    test('从重要第二页搜索全部，读完详情再修改搜索并回到原栏目', async ({ page }) => {
+      await feed(page, false);
+      await page.route('**/api/v1/news/meta', (route) =>
+        route.fulfill({
+          json: {
+            sources: ['wallstreetcn'],
+            categories: [],
+            industries: [],
+          },
+        }),
+      );
+      await page.goto('./news');
+      const activate = (control: ReturnType<typeof page.getByRole>) =>
+        mobile ? control.tap() : control.press('Enter');
+      const top = (row: ReturnType<typeof page.getByRole>) =>
+        row.evaluate((el) => el.getBoundingClientRect().top);
+      const rows = page.getByRole('main').getByRole('link');
+      const important = page.getByRole('button', { name: '重要', exact: true });
+      await activate(important);
+      await expect(rows.first()).toContainText('报道 16');
+      await rows.last().scrollIntoViewIfNeeded();
+      const sourceRow = page.getByRole('link', { name: /^报道 49\b/ });
+      await sourceRow.scrollIntoViewIfNeeded();
+      const sourceTop = await top(sourceRow);
+      const search = page.getByRole('button', { name: '搜索报道' });
+      if (mobile) await search.tap();
+      else await page.keyboard.press('/');
+      const keyword = page.getByRole('textbox', { name: '标题或正文' });
+      await expect(keyword).toBeFocused();
+      await keyword.fill('报道');
+      await activate(page.getByRole('button', { name: '高级筛选' }));
+      const source = page.getByRole('button', { name: /^来源，/ });
+      await activate(source);
+      const option = page.getByRole('button', { name: '华尔街见闻快讯', exact: true });
+      if (mobile) await option.tap();
+      else {
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+        await expect(option).toBeFocused();
+        await page.keyboard.press('Enter');
+      }
+      await expect(source).toHaveAccessibleName('来源，华尔街见闻快讯');
+      await page.getByLabel('首次记录 · 开始').fill('2026-11-19');
+      await page.getByLabel('首次记录 · 结束').fill('2026-11-21');
+      const response = page.waitForResponse(
+        (r) => new URL(r.url()).searchParams.get('q') === '报道',
+      );
+      await activate(page.getByRole('button', { name: '搜索', exact: true }));
+      const params = new URL((await response).url()).searchParams;
+      expect(params.get('importance')).toBe('0');
+      expect(params.get('source')).toBe('wallstreetcn');
+      expect(params.get('since')).toBe(String(Date.parse('2026-11-19T00:00:00+08:00') / 1000));
+      expect(params.get('until')).toBe(String(Date.parse('2026-11-22T00:00:00+08:00') / 1000));
+      const resultsUrl = page.url();
+      await expect(rows.first()).toContainText('报道 1');
+      await rows.last().scrollIntoViewIfNeeded();
+      const resultRow = page.getByRole('link', { name: /^报道 41\b/ });
+      await resultRow.scrollIntoViewIfNeeded();
+      const resultTop = await top(resultRow);
+      await activate(resultRow);
+      await page.reload();
+      await expect(page.getByText(report(41).content)).toBeVisible();
+      if (mobile) await page.goBack();
+      else await activate(page.getByRole('button', { name: '返回搜索结果' }));
+      await expect(page).toHaveURL(resultsUrl);
+      await expect(resultRow).toBeFocused();
+      await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
+      await activate(page.getByRole('button', { name: '修改搜索' }));
+      await expect(keyword).toHaveValue('报道');
+      await expect(source).toHaveAccessibleName('来源，华尔街见闻快讯');
+      await expect(page.getByLabel('首次记录 · 结束')).toHaveValue('2026-11-21');
+      await expect(
+        page
+          .getByRole('region', { name: '最近搜索' })
+          .getByRole('button', { name: '报道', exact: true }),
+      ).toBeVisible();
+      if (!mobile) {
+        await keyword.press('Escape');
+        await expect(page).toHaveURL(resultsUrl);
+        await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
+      }
+      await page.goBack();
+      await expect(important).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(() => top(sourceRow)).toBeCloseTo(sourceTop, 0);
+      await expect(search).toBeFocused();
+    });
   });
 }
 test('恢复栏目时，新到的报道把原条目挤到下一页仍可续读', async ({ page }) => {
@@ -251,11 +337,52 @@ test('冷启动列表和直接打开、刷新详情均保留地址和初始焦�
 });
 
 test('预览的页面回退保留缺失资源和 API 的错误响应', async ({ request }) => {
-  for (const path of ['assets/missing.js', 'api/v1/missing']) {
+  for (const path of [
+    'assets/missing.js',
+    'api/v1/missing',
+    'news/search/missing',
+    'news/results-extra',
+  ]) {
     const response = await request.get(path, { headers: { Accept: 'text/html' } });
     expect(response.status()).toBe(404);
     expect(await response.text()).not.toContain('id="app"');
   }
+});
+
+test('搜索直达、日期校验、空结果与重试保留条件', async ({ page }) => {
+  await feed(page, false);
+  await page.route('**/api/v1/news/meta', (route) =>
+    route.fulfill({ json: { categories: [], industries: [], sources: [] } }),
+  );
+  await page.route(/\/api\/v1\/news\?.*q=absent/, (route) =>
+    route.fulfill({ json: { items: [], next: '' } }),
+  );
+  await page.goto('./news/results?q=absent&from=2026-11-20');
+  const end = page.getByLabel('首次记录 · 结束');
+  await expect(end).toBeFocused();
+  await end.fill('2026-11-19');
+  await page.getByRole('button', { name: '搜索', exact: true }).click();
+  await expect(end).toBeFocused();
+  await expect(page.getByRole('alert')).toContainText('不早于开始日期');
+  await page.getByRole('button', { name: '清除筛选' }).click();
+  await expect(page.getByRole('textbox', { name: '标题或正文' })).toHaveValue('absent');
+  await page.route(
+    /\/api\/v1\/news\?.*q=absent/,
+    (route) => route.fulfill({ status: 503, json: { error: '读取失败' } }),
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: '搜索', exact: true }).press('Enter');
+  await expect(page.getByRole('alert')).toContainText('读取失败');
+  await page.getByRole('button', { name: '重试' }).click();
+  await expect(page.getByText('没有匹配的报道')).toBeVisible();
+  const response = await page.reload();
+  expect(response?.status()).toBe(200);
+  await expect(page).toHaveURL(/\/news\/results\?q=absent$/);
+  await expect(page.getByText('没有匹配的报道')).toBeVisible();
+  await page.getByRole('button', { name: '修改搜索' }).click();
+  await page.getByRole('button', { name: '删除关键词 absent' }).click();
+  await page.reload();
+  await expect(page.getByRole('region', { name: '最近搜索' })).toHaveCount(0);
 });
 
 test('正文迟到时保留读者已移至返回按钮的焦点', async ({ page }) => {

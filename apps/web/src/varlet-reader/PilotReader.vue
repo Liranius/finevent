@@ -23,17 +23,22 @@ import {
   type NewsEntry,
   type NewsPage,
 } from '../news';
+import { dateError, feedQuery, readSearch } from '../news-search';
 import type { ReaderPosition } from '../workspace-navigation';
+import PilotSearch from './PilotSearch.vue';
 
-const emit = defineEmits<{ expired: [] }>();
+const emit = defineEmits<{ expired: []; back: [] }>();
 const router = useRouter();
 const route = useRoute();
-const listing = computed(() => route.name === 'news');
+const results = computed(() => route.name === 'news-results');
+const listing = computed(() => route.name === 'news' || results.value);
+const query = computed(() => readSearch(route.query));
+const byPublication = computed(() => results.value && query.value.order === 'published');
 const scrollport = ref<HTMLElement>();
 const sectionControls = ref<HTMLElement>();
 const articleHeading = ref<HTMLElement>();
 const sections = { all: '全部', important: '重要' } as const;
-type Section = keyof typeof sections;
+type Section = keyof typeof sections | 'results';
 type Operation = 'refresh' | 'more';
 interface Feed {
   items: NewsEntry[];
@@ -53,15 +58,16 @@ function newFeed() {
     message: '',
   });
 }
-const feeds = { all: newFeed(), important: newFeed() };
+const feeds = reactive({ all: newFeed(), important: newFeed(), results: newFeed() });
+let resultPath = '';
 const section = ref<Section>('all');
 const feed = computed(() => feeds[section.value]);
 const groups = computed(() => {
   const days = new Map<string, { item: NewsEntry; clock: string }[]>();
   const now = Date.now();
   for (const item of feed.value.items) {
-    const times = newsRowTimes(item, false);
-    const day = newsDayHeading(item.first_seen, now) || times.day;
+    const times = newsRowTimes(item, byPublication.value);
+    const day = newsDayHeading(sortTime(item), now) || times.day;
     const row = { item, clock: times.clock };
     const group = days.get(day);
     if (group) group.push(row);
@@ -78,7 +84,7 @@ const articleTitle = computed(
     '报道详情',
 );
 const detailError = ref('');
-const inFlight: Partial<Record<Section, Promise<boolean>>> = {};
+const inFlight = new WeakMap<Feed, Promise<boolean>>();
 let disposed = false;
 let navigation = 0;
 let interruptedRestore: { returning: boolean } | undefined;
@@ -87,16 +93,19 @@ function errorText(cause: unknown) {
   if (cause instanceof ApiError && cause.status === 401) emit('expired');
   return cause instanceof Error ? cause.message : '暂时无法读取报道。';
 }
+function sortTime(item: NewsEntry) {
+  return byPublication.value ? item.published_at : item.first_seen;
+}
 async function fetchPage(name: Section, operation: Operation) {
   const target = feeds[name];
   const more = operation === 'more';
   target.loading = operation;
   target.failed = '';
   try {
-    const query = new URLSearchParams();
-    if (name === 'important') query.set('importance', '3');
-    if (more) query.set('cursor', target.cursor);
-    const page = await api<NewsPage>('news?' + query.toString());
+    const params = name === 'results' ? feedQuery(query.value) : new URLSearchParams();
+    if (name === 'important') params.set('importance', '3');
+    if (more) params.set('cursor', target.cursor);
+    const page = await api<NewsPage>('news?' + params.toString());
     if (disposed) return false;
     const previous = more ? target.items : [];
     const seen = new Set(previous.map((item) => item.id));
@@ -112,22 +121,28 @@ async function fetchPage(name: Section, operation: Operation) {
     return false;
   } finally {
     target.loading = '';
-    delete inFlight[name];
+    inFlight.delete(target);
   }
 }
 function load(operation: Operation) {
   const name = section.value;
   if (operation === 'more' && !feeds[name].cursor) return Promise.resolve(false);
-  return (inFlight[name] ??= fetchPage(name, operation));
+  const target = feeds[name];
+  const pending = inFlight.get(target);
+  if (pending) return pending;
+  const request = fetchPage(name, operation);
+  inFlight.set(target, request);
+  return request;
 }
 function rowId(id: number) {
   return 'report-' + id;
 }
 function positionKey(name: Section) {
+  if (name === 'results') return 'resultPosition';
   // The all feed keeps the history key used by the first reader pilot.
   return name === 'all' ? 'readerPosition' : 'importantReaderPosition';
 }
-function remember(next: Section, selected?: HTMLElement) {
+function remember(next: Section, selected?: HTMLElement, searchFocus = false) {
   const port = scrollport.value!;
   const top = port.getBoundingClientRect().top;
   const anchor =
@@ -135,22 +150,48 @@ function remember(next: Section, selected?: HTMLElement) {
     Array.from(port.querySelectorAll<HTMLElement>('[data-report-id]')).find(
       (row) => row.getBoundingClientRect().bottom > top,
     );
-  const state = { readerSection: next };
+  const state = { readerSection: next, searchFocus };
   if (!selected && (restoring.value || interruptedRestore || !feed.value.pages)) {
     router.options.history.replace(route.fullPath, state);
     return;
   }
   const anchorId = anchor ? Number(anchor.dataset.reportId) : undefined;
+  const item = feed.value.items.find((row) => row.id === anchorId);
   router.options.history.replace(route.fullPath, {
     ...state,
     [positionKey(section.value)]: {
       lastSelected: anchorId,
-      anchorTime: feed.value.items.find((item) => item.id === anchorId)?.first_seen,
+      anchorTime: item && sortTime(item),
       rowTop: anchor?.getBoundingClientRect().top,
       pages: feed.value.pages,
       scrollTop: port.scrollTop,
     },
   });
+}
+function openSearch() {
+  remember(section.value, undefined, true);
+  if (results.value)
+    void router.replace({
+      name: 'news-search',
+      query: route.query,
+      state: { editingResults: route.fullPath },
+    });
+  else void router.push({ name: 'news-search' });
+}
+function shortcut(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey)
+    return;
+  if (
+    event.key === '/' &&
+    listing.value &&
+    !(
+      event.target instanceof Element &&
+      event.target.closest('input,textarea,[contenteditable=true]')
+    )
+  ) {
+    event.preventDefault();
+    openSearch();
+  }
 }
 function changeSection(next: Section) {
   if (section.value === next) return;
@@ -167,10 +208,8 @@ function needsSavedPage(saved?: ReaderPosition) {
   const tail = feed.value.items.at(-1);
   if (!tail || saved?.anchorTime === undefined || !saved.lastSelected) return false;
   if (feed.value.items.some((item) => item.id === saved.lastSelected)) return false;
-  return (
-    tail.first_seen > saved.anchorTime ||
-    (tail.first_seen === saved.anchorTime && tail.id > saved.lastSelected)
-  );
+  const delta = sortTime(tail) - saved.anchorTime || tail.id - saved.lastSelected;
+  return results.value && query.value.order === 'discovered_asc' ? delta < 0 : delta > 0;
 }
 function retryDetail(event: Event) {
   if (event instanceof MouseEvent && event.detail === 0) keyboardArticle = Number(route.params.id);
@@ -187,6 +226,7 @@ function enter(event: MouseEvent, item: NewsEntry) {
 async function showRoute(returning = false) {
   const current = ++navigation;
   interruptedRestore = undefined;
+  if (route.name === 'news-search') return;
   if (!listing.value) {
     restoring.value = false;
     article.value = undefined;
@@ -207,7 +247,26 @@ async function showRoute(returning = false) {
     return;
   }
   const state = router.options.history.state;
-  section.value = state.readerSection === 'important' ? 'important' : 'all';
+  section.value = results.value
+    ? 'results'
+    : state.readerSection === 'important'
+      ? 'important'
+      : 'all';
+  if (results.value) {
+    if (dateError(query.value)) {
+      await router.replace({
+        name: 'news-search',
+        query: route.query,
+        state: { editingResults: null },
+      });
+      return;
+    }
+    if (route.fullPath !== resultPath || state.freshResults) {
+      feeds.results = newFeed();
+      resultPath = route.fullPath;
+      router.options.history.replace(resultPath, { freshResults: false });
+    }
+  }
   const saved = state[positionKey(section.value)] as ReaderPosition | undefined;
   restoring.value = true;
   let loaded = feed.value.pages > 0 || (await load('refresh'));
@@ -239,8 +298,11 @@ async function showRoute(returning = false) {
       }
     } else if (saved?.lastSelected) scrollport.value.scrollTop = 0;
   }
-  if (returning && saved?.lastSelected && document.activeElement === document.body) {
-    (row ?? sectionControls.value)?.focus({ preventScroll: true });
+  if (returning && document.activeElement === document.body) {
+    const searchControl = document.getElementById('reader-search-button');
+    if (state.searchFocus) searchControl?.focus({ preventScroll: true });
+    else if (saved?.lastSelected)
+      (row ?? sectionControls.value ?? searchControl)?.focus({ preventScroll: true });
   }
   restoring.value = false;
 }
@@ -289,6 +351,7 @@ function rememberOnExit() {
 }
 onMounted(() => {
   window.addEventListener('pagehide', rememberOnExit);
+  window.addEventListener('keydown', shortcut);
   const entry = performance.getEntriesByType('navigation')[0] as
     | PerformanceNavigationTiming
     | undefined;
@@ -296,15 +359,22 @@ onMounted(() => {
 });
 onUnmounted(() => {
   window.removeEventListener('pagehide', rememberOnExit);
+  window.removeEventListener('keydown', shortcut);
   navigation++;
   disposed = true;
 });
 </script>
 
 <template>
-  <main v-show="listing" class="reader-list" aria-label="报道列表">
+  <PilotSearch
+    v-if="route.name === 'news-search'"
+    :key="route.fullPath"
+    @expired="emit('expired')"
+    @back="emit('back')"
+  />
+  <main v-show="listing" class="reader-list" :aria-label="results ? '搜索结果' : '报道列表'">
     <div class="feed-heading">
-      <div ref="sectionControls" role="group" aria-label="报道栏目" tabindex="-1">
+      <div v-if="!results" ref="sectionControls" role="group" aria-label="报道栏目" tabindex="-1">
         <VarButtonGroup>
           <VarButton
             v-for="(label, name) in sections"
@@ -316,6 +386,15 @@ onUnmounted(() => {
           >
         </VarButtonGroup>
       </div>
+      <strong v-else class="result-query">{{ query.q || '全部匹配报道' }}</strong>
+      <VarButton
+        id="reader-search-button"
+        text
+        :aria-label="results ? '修改搜索' : '搜索报道'"
+        @click="openSearch"
+      >
+        <VarIcon name="magnify" />{{ results ? '修改搜索' : '搜索' }}
+      </VarButton>
       <VarButton
         class="feed-refresh"
         text
@@ -341,7 +420,9 @@ onUnmounted(() => {
           <VarList
             :loading="!!feed.loading"
             :finished="!feed.cursor || !listing || restoring"
-            :finished-text="feed.items.length ? '已读到列表末尾' : '暂无报道'"
+            :finished-text="
+              feed.items.length ? '已读到列表末尾' : results ? '没有匹配的报道' : '暂无报道'
+            "
             :error="!!feed.failed"
             :immediate-check="false"
             :offset="80"
@@ -385,7 +466,7 @@ onUnmounted(() => {
       </div>
     </div>
   </main>
-  <main v-if="!listing" :key="route.fullPath" class="reader-scroll">
+  <main v-if="route.name === 'news-detail'" :key="route.fullPath" class="reader-scroll">
     <article class="reading-column report-body">
       <h1 ref="articleHeading" tabindex="-1">{{ articleTitle }}</h1>
       <template v-if="article">

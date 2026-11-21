@@ -6,14 +6,28 @@ import {
   Input as VarInput,
   Loading as VarLoading,
 } from '@varlet/ui';
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { api } from '../api';
-import { returnToList } from '../workspace-navigation';
+import { returnToList, sectionBack } from '../workspace-navigation';
 
 const router = useRouter();
 const route = useRoute();
+const back = computed(() => {
+  if (route.name === 'news-detail') return sectionBack(router, route);
+  if (
+    route.name === 'news-search' &&
+    typeof router.options.history.state.editingResults === 'string'
+  ) {
+    const original = router.options.history.state.editingResults;
+    return { label: '搜索结果', go: () => void router.replace(original) };
+  }
+  return { label: '报道列表', go: () => returnToList(router, 'news') };
+});
+const title = computed(() =>
+  route.name === 'news-search' ? '搜索报道' : route.name === 'news-results' ? '搜索结果' : '报道',
+);
 const signedIn = ref(false);
 const checking = ref(true);
 const sessionFailed = ref(false);
@@ -70,14 +84,14 @@ onUnmounted(() => system.removeEventListener('change', applyAppearance));
 </script>
 
 <template>
-  <VarAppBar type="surface" safe-area-top :title="signedIn ? '报道' : 'Finevent（财事）'">
-    <template v-if="signedIn && route.name === 'news-detail'" #left>
-      <VarButton text round aria-label="返回报道列表" @click="returnToList(router, 'news')"
+  <VarAppBar type="surface" safe-area-top :title="signedIn ? title : 'Finevent（财事）'">
+    <template v-if="signedIn && route.name !== 'news'" #left>
+      <VarButton :key="route.name" text round :aria-label="'返回' + back.label" @click="back.go()"
         ><VarIcon name="arrow-left"
       /></VarButton>
     </template>
   </VarAppBar>
-  <RouterView v-if="signedIn" @expired="signedIn = false" />
+  <RouterView v-if="signedIn" @expired="signedIn = false" @back="back.go()" />
   <main v-else class="login">
     <VarLoading v-if="checking" aria-label="检查登录状态" />
     <div v-else-if="sessionFailed" role="alert">

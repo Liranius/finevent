@@ -80,7 +80,7 @@ BLS 来源记录按年份列出年表或劳工部公告。下载入口写明「�
 
 ## 行为
 
-新版在 `/finevent/` 下采用 Vue Router 的 HTML5 History 路由。报道列表为 `/finevent/news`，详情为 `/finevent/news/<id>`。直接打开、登录后继续和刷新都呈现同一地址对应的内容。浏览器前进和后退按地址恢复页面，表单保存后以结果页替换当前记录。列表进详情新增历史记录，从详情后退恢复原列表条目及其视口位置。单独打开详情时，页面内返回按钮以列表替换当前历史记录。见[报道路由](apps/web/src/varlet-reader/main.ts)和[返回策略](apps/web/src/workspace-navigation.ts)。
+新版在 `/finevent/` 下采用 Vue Router 的 HTML5 History 路由。报道列表为 `/finevent/news`，搜索表单与结果分别为 `/finevent/news/search`、`/finevent/news/results`，详情为 `/finevent/news/<id>`。直接打开、登录后继续和刷新都呈现同一地址对应的内容。浏览器前进和后退按地址恢复页面，表单保存后以结果页替换当前记录。列表进详情新增历史记录，从详情后退恢复原列表条目及其视口位置。单独打开详情时，页面内返回按钮以列表替换当前历史记录。见[报道路由](apps/web/src/varlet-reader/main.ts)和[返回策略](apps/web/src/workspace-navigation.ts)。
 
 正式替换旧版是一次性的不兼容切换，旧 hash 收藏和已发通知允许失效。此后调整路由须保证每个已正式发布的 History 地址仍可打开对应内容。TODO: 正式替换时将服务端新发通知的目标同步改为新版地址；试点期间通知继续指向当前正式入口。
 
