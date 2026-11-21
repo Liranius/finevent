@@ -32,7 +32,7 @@ export default defineConfig({
         server.middlewares.use((req, _res, next) => {
           if (
             (req.method === 'GET' || req.method === 'HEAD') &&
-            /^\/finevent\/news(?:\/[1-9][0-9]*)?\/?(?:\?|$)/.test(req.url ?? '')
+            /^\/finevent\/news(?:\/(?:[1-9][0-9]*|search|results))?\/?(?:\?|$)/.test(req.url ?? '')
           ) {
             req.url = '/finevent/index.html';
           }
@@ -82,7 +82,7 @@ export default defineConfig({
       'Cache-Control': 'no-cache',
     },
     proxy: {
-      '^/finevent/api/v1/(session|login|logout|news(?:/[1-9][0-9]*)?)(?:\\?|$)':
+      '^/finevent/api/v1/(session|login|logout|news(?:/(?:[1-9][0-9]*|meta))?)(?:\\?|$)':
         process.env.FINEVENT_API_TARGET ?? 'http://127.0.0.1:8787',
     },
   },

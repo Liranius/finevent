@@ -9,12 +9,16 @@ import { api, ApiError } from '../api';
 import type { NewsMeta, NewsPage } from '../news';
 import { sourceName } from '../news';
 import {
+  addRecentSearch,
   dateError,
   feedQuery,
   readSearch,
+  recentSearches,
   searchDefaults,
   searchFields,
   searchLocation,
+  searchOrders,
+  writeRecentSearches,
 } from '../news-search';
 
 const props = defineProps<{ meta: NewsMeta | null }>();
@@ -41,31 +45,10 @@ const fields = computed(() =>
     (props.meta?.sources ?? []).map((s) => ({ value: s, label: sourceName(s) })),
   ).filter((f) => f.key !== 'range' && f.key !== 'order'),
 );
-const orders = [
-  { value: 'discovered', label: '首次记录从新到旧' },
-  { value: 'discovered_asc', label: '首次记录从旧到新' },
-  { value: 'published', label: '发布时间从新到旧' },
-];
 const hasFilters = computed(() => Object.keys(searchLocation(draft.value)).some((k) => k !== 'q'));
-const storageKey = 'finevent.recent-searches';
-function recentWords(): string[] {
-  try {
-    const list: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
-    return Array.isArray(list)
-      ? list.filter((s): s is string => typeof s === 'string' && !!s.trim()).slice(0, 10)
-      : [];
-  } catch {
-    return [];
-  }
-}
-const recent = ref(recentWords());
+const recent = ref(recentSearches());
 function setRecent(words: string[]) {
-  recent.value = words;
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(words));
-  } catch {
-    /* Private browsing can still search. */
-  }
+  recent.value = writeRecentSearches(words);
 }
 watch(
   [() => feedQuery(draft.value).toString(), expanded, composing, retryCount],
@@ -112,13 +95,7 @@ async function submit(word = draft.value.q) {
     document.getElementById('report-' + invalid.value.field)?.focus();
     return;
   }
-  if (draft.value.q)
-    setRecent(
-      [
-        draft.value.q,
-        ...recent.value.filter((w) => w.toLocaleLowerCase() !== draft.value.q.toLocaleLowerCase()),
-      ].slice(0, 10),
-    );
+  if (draft.value.q) recent.value = addRecentSearch(recent.value, draft.value.q);
   await router.replace({
     name: 'news-results',
     query: searchLocation(draft.value),
@@ -212,7 +189,7 @@ onMounted(async () => {
       <VSelect
         v-model="draft.order"
         class="report-sort"
-        :items="orders"
+        :items="searchOrders"
         item-title="label"
         item-value="value"
         label="排序"

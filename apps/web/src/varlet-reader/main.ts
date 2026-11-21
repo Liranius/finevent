@@ -13,6 +13,7 @@ import '@varlet/ui/es/input/style/index.mjs';
 import '@varlet/ui/es/list/style/index.mjs';
 import '@varlet/ui/es/loading/style/index.mjs';
 import '@varlet/ui/es/pull-refresh/style/index.mjs';
+import '@varlet/ui/es/select/style/index.mjs';
 
 import 'virtual:varlet-md3.css';
 import './reader.css';
@@ -22,6 +23,8 @@ const router = createRouter({
   routes: [
     { path: '/', alias: '/index.html', redirect: { name: 'news', hash: '' } },
     { path: '/news', name: 'news', component: Reader },
+    { path: '/news/search', name: 'news-search', component: Reader },
+    { path: '/news/results', name: 'news-results', component: Reader },
     { path: '/news/:id([1-9][0-9]*)', name: 'news-detail', component: Reader },
   ],
 });

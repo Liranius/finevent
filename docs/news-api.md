@@ -20,11 +20,11 @@
 
 当前正式前端在页面可见时每 30 秒读取变更水位和通道状态。新消息以“更新当前内容”提示呈现，保留阅读位置及未提交筛选；用户刷新后重新读取当前已应用条件。水位失效时也提示重载。该入口使用 `/finevent/#/news/123`，并兼容 `/finevent/#news=123`。登录后继续定位，返回列表时恢复筛选及可用的标题焦点。
 
-Varlet 报道试点使用 `/finevent/news` 和 `/finevent/news/123`。正式替换时旧 hash 地址可以失效，此后公开的 History 地址须持续定位到同一内容，见[路由决策](<knowledge/codex/decisions/新版采用 History 路由并从首次正式发布起兼容地址.md>)。
+Varlet 报道试点的列表、搜索、结果和详情地址见[设计规范](../DESIGN.md#行为)。正式替换时旧 hash 地址可以失效，此后公开的 History 地址须持续定位到同一内容，见[路由决策](<knowledge/codex/decisions/新版采用 History 路由并从首次正式发布起兼容地址.md>)。
 
 ### 列表与搜索
 
-「全部」和「重要」默认查询全部留存报道，后者使用 `importance=3`。当前正式前端的搜索页独立于栏目，提交的关键词、筛选与排序保存在 `#/news/results` 的查询参数中。首次记录日期按北京时间从开始日零点至结束日次日零点。总数与当前页在同一读事务中读取，沿用游标的最大 ID 并在翻页位置之前计数。升序和降序均使用时间加 ID 处理同秒条目。[参数](../apps/server/internal/probe/news_http.go) · [列表查询](../apps/server/internal/probe/news_store.go)
+「全部」和「重要」默认查询全部留存报道，后者使用 `importance=3`。搜索范围独立于来源栏目。关键词、筛选与排序保存在结果地址的查询参数中，Varlet 试点使用 `/finevent/news/results`，当前正式入口使用 `#/news/results`。首次记录日期按北京时间从开始日零点至结束日次日零点。总数与当前页在同一读事务中读取，沿用游标的最大 ID 并在翻页位置之前计数。升序和降序均使用时间加 ID 处理同秒条目。[参数](../apps/server/internal/probe/news_http.go) · [列表查询](../apps/server/internal/probe/news_store.go)
 
 TODO: 正式配图待确认来源、存储和展示规则。本阶段按文本版式展示报道，确认来源后再扩展接口。
 
