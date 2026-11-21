@@ -12,6 +12,21 @@ const policy = readFileSync(policyFile, 'utf8').match(
 )?.[1];
 if (!policy) throw new Error('Missing deployment CSP');
 
+// Varlet derives solid and translucent colors from the same HSL channels.
+const lightTheme = {
+  ...Themes.md3Light,
+  '--hsl-primary': '215.854, 77.358%, 41.569%', // #185ABC
+  '--hsl-primary-container': '217.143, 91.304%, 90.980%', // #D3E3FD
+  '--hsl-on-primary-container': 'var(--hsl-primary)',
+};
+const darkTheme = {
+  ...Themes.md3Dark,
+  '--hsl-primary': '217.091, 88.710%, 75.686%', // #8AB4F8
+  '--hsl-primary-container': '218.077, 44.068%, 23.137%', // #213455
+  '--hsl-on-primary': 'var(--hsl-primary-container)',
+  '--hsl-on-primary-container': 'var(--hsl-primary)',
+};
+
 function themeCSS(mode: string, theme: typeof Themes.md3Light) {
   const rules = Object.entries(theme)
     .map(([key, value]) => `${key}:${String(value)};`)
@@ -48,7 +63,7 @@ export default defineConfig({
       },
       load(id) {
         if (id === '\0' + themeId)
-          return themeCSS('light', Themes.md3Light) + themeCSS('dark', Themes.md3Dark);
+          return themeCSS('light', lightTheme) + themeCSS('dark', darkTheme);
       },
       transform(code, id) {
         if (!id.endsWith('/icon/icon.css') || !id.includes('/@varlet/ui/')) return;
