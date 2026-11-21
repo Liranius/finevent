@@ -2,10 +2,12 @@ import { createECDH, randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { openSettings, returnFromDetail } from './reader-devices.js';
+
 async function login(page: Page) {
   await page.goto('./#/calendar');
   await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-  await page.getByRole('button', { name: '进入工作台' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByRole('heading', { name: '财经日历', exact: true })).toBeVisible();
 }
 async function seed(page: Page) {
@@ -93,7 +95,7 @@ test('日历提醒：单独关注、设置保存、重载、桌面与窄屏、�
   await expect(page.getByRole('status')).toContainText('自动提醒已暂停');
   await expect(page.locator('.reminder-agenda .reminder-event-link')).toHaveCount(0);
   await expect(page.getByRole('region', { name: '自动提醒记录' })).toHaveCount(0);
-  await page.getByRole('link', { name: '返回设置', exact: true }).click();
+  await page.getByRole('button', { name: '返回设置', exact: true }).click();
   await page.getByRole('link', { name: '提醒记录', exact: true }).click();
   await expect(
     page.getByRole('region', { name: '自动提醒记录' }).getByText('已撤销', { exact: true }),
@@ -104,7 +106,7 @@ test('日历提醒：单独关注、设置保存、重载、桌面与窄屏、�
     .first()
     .click();
   await expect(page.getByRole('heading', { name: event.title, level: 1 })).toBeFocused();
-  await page.getByRole('button', { name: '返回提醒记录', exact: true }).click();
+  await returnFromDetail(page, '返回提醒记录');
   await expect(page.getByRole('heading', { name: '提醒记录', level: 1 })).toBeFocused();
 });
 
@@ -126,7 +128,7 @@ test('改期和取消会撤销旧计划，通知链接定位事件详情', async
   await expect(
     page.getByRole('region', { name: '此事件的提醒' }).getByRole('listitem'),
   ).toHaveCount(2);
-  await page.getByRole('link', { name: '设置', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('link', { name: '设备、测试通知与诊断', exact: true }).click();
   await expect(page.getByRole('heading', { name: '开发者功能', exact: true })).toBeVisible();
   await page.goto(`./#event=${event.id}`);
@@ -171,7 +173,7 @@ test('提醒设置加载失败可以重试，设备入口可以返回日历', as
   await page.route('**/api/v1/reminders', (route) =>
     route.fulfill({ status: 503, json: { error: '提醒服务暂不可用' } }),
   );
-  await page.getByRole('link', { name: '设置', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('link', { name: '日历提醒设置', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('提醒服务暂不可用');
   await page.unroute('**/api/v1/reminders');

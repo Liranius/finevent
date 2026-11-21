@@ -35,6 +35,7 @@ func (a *App) newsRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET "+prefix+"news", func(w http.ResponseWriter, r *http.Request) {
 		v := r.URL.Query()
 		since := int64(0)
+		until := int64(0)
 		importance := 0
 		var err error
 		if v.Get("since") != "" {
@@ -51,6 +52,13 @@ func (a *App) newsRoutes(m *http.ServeMux) {
 				return
 			}
 		}
+		if v.Has("until") {
+			until, err = strconv.ParseInt(v.Get("until"), 10, 64)
+			if err != nil || until <= 0 {
+				fail(w, 400, "结束时间无效")
+				return
+			}
+		}
 		order := v.Get("order")
 		if order == "" {
 			order = "discovered"
@@ -59,7 +67,7 @@ func (a *App) newsRoutes(m *http.ServeMux) {
 			fail(w, 400, "分页游标过长")
 			return
 		}
-		result, err := a.Store.NewsFeed(r.Context(), NewsFilter{Source: v.Get("source"), Category: v.Get("category"), Industry: v.Get("industry"), Query: trimNewsQuery(v.Get("q")), Order: order, Cursor: v.Get("cursor"), Since: since, Importance: importance})
+		result, err := a.Store.NewsFeed(r.Context(), NewsFilter{Source: v.Get("source"), Category: v.Get("category"), Industry: v.Get("industry"), Query: trimNewsQuery(v.Get("q")), Order: order, Cursor: v.Get("cursor"), Since: since, Until: until, Importance: importance})
 		if errors.Is(err, ErrNewsFilter) {
 			fail(w, 400, err.Error())
 			return

@@ -2,11 +2,13 @@ import { createECDH, randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { openSettings, returnFromDetail } from './reader-devices.js';
+
 const endpoint = '/finevent/api/v1/news-push';
 async function setup(page: Page) {
   await page.goto('./');
   await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-  await page.getByRole('button', { name: '进入工作台' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByRole('heading', { name: '报道记录', exact: true })).toBeVisible();
   const ec = createECDH('prime256v1');
   ec.generateKeys();
@@ -28,7 +30,7 @@ async function setup(page: Page) {
     headers: { Origin: new URL(page.url()).origin },
     data: { enabled: false, devices: [], categories: [], industries: [] },
   });
-  await page.getByRole('link', { name: '设置', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('link', { name: '报道关注与推送', exact: true }).click();
   await expect(page.getByRole('heading', { name: '报道关注与推送', exact: true })).toBeFocused();
   return (await response.json()) as { id: number };
@@ -146,10 +148,10 @@ test('新闻通知记录区分接受和回执，点击记录或通知哈希打�
   await page.keyboard.press('Enter');
   await expect(page.locator('#news-detail-heading')).toBeFocused();
   await expect(page.getByText('本地通知跳转测试原文', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /返回报道通知记录/ }).click();
+  await returnFromDetail(page, '返回报道通知记录');
   await expect(page.getByRole('heading', { name: '报道通知记录', exact: true })).toBeFocused();
   await expect(records.getByText('推送服务已接受', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: '设置', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('link', { name: '报道关注与推送', exact: true }).click();
   await page.goto('./#news=321');
   await expect(page.locator('#news-detail-heading')).toBeFocused();

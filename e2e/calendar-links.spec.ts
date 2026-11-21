@@ -3,6 +3,7 @@ import { expect, test, type Page, type TestInfo, type Locator } from '@playwrigh
 import type { CalendarLink } from '../apps/web/src/calendar-links.js';
 import type { CalendarEvent } from '../apps/web/src/calendar.js';
 import type { NewsEntry } from '../apps/web/src/news.js';
+import { returnFromDetail } from './reader-devices.js';
 
 // Browser fixtures exercise interaction; Go tests cover actual transactions and persistence.
 async function setup(page: Page, start: 'news' | 'calendar' = 'news') {
@@ -140,65 +141,118 @@ async function setup(page: Page, start: 'news' | 'calendar' = 'news') {
   );
   await page.goto(start === 'calendar' ? './#/calendar' : './#news');
   await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-  await page.getByRole('button', { name: '进入工作台' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
   if (start === 'calendar') return state;
+  await page.getByRole('button', { name: '搜索报道' }).click();
   await page.getByLabel('标题或正文').fill('CPI');
   await page.getByLabel('标题或正文').press('Enter');
   await page.getByRole('button', { name: news.title, exact: true }).click();
   return state;
 }
 
+async function linkAction(page: Page, action: '编辑关联' | '解除关联') {
+  await page.getByRole('button', { name: /更多关联操作/ }).click();
+  await page.getByRole('menuitem', { name: action }).click();
+}
+
 test('日程关联：核对、双向详情、筛选保留、解除与窄屏键盘', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await setup(page);
   const panel = page.getByRole('region', { name: '关联日程', exact: true });
-  await expect(panel.getByText('尚无已确认关联。可查找日程并填写依据。')).toBeVisible();
-  await panel.getByRole('button', { name: '查找日程', exact: true }).click();
-  await expect(panel.getByText(/今天（来源发布时间未知）/)).toBeVisible();
-  await panel.getByLabel('日程开始范围').fill('2026-11-01');
-  await panel.getByLabel('日程结束范围').fill('2026-11-10');
-  await panel.getByLabel('日程标题或基金代码').fill('无匹配');
-  await panel.getByRole('button', { name: '查询日程' }).click();
-  await expect(panel.getByText('此范围没有匹配日程，请调整日期或关键词。')).toBeVisible();
-  await panel.getByLabel('日程标题或基金代码').fill('CPI');
-  await panel.getByRole('button', { name: '查询日程' }).click();
-  await panel.getByRole('button', { name: '核对此日程' }).focus();
+  const add = panel.getByRole('button', { name: '关联已有事件' });
+  const picker = page.getByRole('dialog');
+  await expect(panel.getByRole('link')).toHaveCount(0);
+  await add.press('Enter');
+  await expect(picker.getByLabel('日程标题或基金代码')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(add).toBeFocused();
+  expect(state.searches).toHaveLength(0);
+  await add.click();
+  await expect(picker).toBeVisible();
+  await page.goBack();
+  await expect(picker).toBeHidden();
+  await expect(page).toHaveURL(/news\/501$/);
+  await add.click();
+  await expect(picker.getByRole('searchbox')).toBeVisible();
+  await picker.getByLabel('日程开始范围', { exact: true }).fill('2026-11-01');
+  await picker.getByLabel('日程结束范围', { exact: true }).fill('2026-11-10');
+  await expect.poll(() => state.searches.at(-1)?.get('to')).toBe('2026-11-10');
+  await picker.getByLabel('日程结束范围', { exact: true }).fill('2026-11-31');
+  await expect(picker.getByRole('alert')).toContainText('YYYY-MM-DD');
+  await picker.getByLabel('选择日程结束范围').fill('2026-10-31');
+  await expect(picker.getByRole('alert')).toContainText('结束日期');
+  expect(state.searches.at(-1)?.get('to')).toBe('2026-11-10');
+  await picker.getByLabel('日程结束范围', { exact: true }).fill('2026-11-10');
+  await picker.getByLabel('日程标题或基金代码').fill('无匹配');
+  await picker.getByRole('searchbox').press('Enter');
+  await expect(picker.getByText('此范围没有匹配日程，请调整日期或关键词。')).toBeVisible();
+  await picker.getByLabel('日程标题或基金代码').fill('CPI');
+  await picker.getByRole('searchbox').press('Enter');
+  await picker.getByRole('button', { name: /测试日程：美国 CPI 发布/ }).focus();
   await page.keyboard.press('Enter');
-  await expect(panel.getByLabel('关联依据')).toBeFocused();
-  await expect(panel.getByRole('button', { name: '确认关联', exact: true })).toBeDisabled();
-  await panel.getByLabel('关联依据').fill('报道中的国家、指标与本次发布月份一致，已核对原文。');
-  await panel.getByLabel('关联依据').press('Tab');
-  await expect(panel.getByRole('button', { name: '确认关联', exact: true })).toBeFocused();
+  await expect(picker.getByLabel('关联依据')).toBeFocused();
+  await page.goBack();
+  await expect(picker.getByLabel('日程标题或基金代码')).toHaveValue('CPI');
+  const candidate = picker.getByRole('button', { name: /测试日程：美国 CPI 发布/ });
+  await expect(candidate).toBeFocused();
+  await candidate.press('Enter');
+  await expect(picker.getByRole('button', { name: '确认关联', exact: true })).toBeDisabled();
+  await picker.getByLabel('关联依据').fill('报道中的国家、指标与本次发布月份一致，已核对原文。');
+  await picker.getByLabel('关联依据').press('Tab');
+  await expect(picker.getByRole('button', { name: '取消核对' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(picker.getByRole('button', { name: '确认关联', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(panel.getByRole('heading', { name: '关联日程', exact: true })).toBeFocused();
-  await panel.getByText(/确认依据 ·/).click();
-  await expect(panel.getByText('测试日程依据：11 月 5 日发布 CPI。')).toBeVisible();
+  await expect(picker).toBeHidden();
+  await linkAction(page, '编辑关联');
+  await expect(picker.getByRole('link', { name: '确认时的日程原文' })).toHaveAttribute(
+    'href',
+    state.event.url,
+  );
+  await page.goBack();
   await panel.screenshot({ path: testInfo.outputPath('calendar-links-desktop.png') });
-  await panel.getByRole('link', { name: state.event.title }).click();
+  const metadata = page.getByRole('link', { name: '查看详情' });
+  await metadata.click();
+  await expect(page.getByRole('heading', { name: '规则依据' })).toBeVisible();
+  await page.goBack();
+  await expect(metadata).toBeFocused();
+  const linkedEvent = panel.getByRole('link', { name: state.event.title });
+  await linkedEvent.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const eventTop = await linkedEvent.evaluate((el) => el.getBoundingClientRect().top);
+  await linkedEvent.click();
   await expect(page.getByRole('heading', { name: state.event.title, exact: true })).toBeFocused();
   await page
     .getByRole('region', { name: '相关报道', exact: true })
     .getByRole('link', { name: state.news.title })
     .click();
-  await expect(page.getByRole('heading', { name: state.news.title, exact: true })).toBeFocused();
-  await page.getByRole('button', { name: '返回报道列表' }).click();
-  await expect(page.getByLabel('标题或正文')).toHaveValue('CPI');
+  await expect(linkedEvent).toBeFocused();
+  await expect(panel.getByText('报道中的国家、指标与本次发布月份一致，已核对原文。')).toBeVisible();
+  expect(
+    Math.abs((await linkedEvent.evaluate((el) => el.getBoundingClientRect().top)) - eventTop),
+  ).toBeLessThanOrEqual(1);
+  await returnFromDetail(page, '返回搜索结果');
+  await expect(page.getByRole('button', { name: '修改搜索' })).toHaveText('CPI');
   expect(state.queries.at(-1)?.get('q')).toBe('CPI');
   await page.getByRole('button', { name: state.news.title, exact: true }).click();
   await page.setViewportSize({ width: 393, height: 852 });
-  await panel.getByRole('button', { name: '重新核对关联' }).click();
-  await expect(panel.getByLabel('关联依据')).toBeFocused();
+  await linkAction(page, '编辑关联');
+  await expect(picker.getByLabel('关联依据')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
-  await panel.screenshot({ path: testInfo.outputPath('calendar-links-mobile.png') });
-  await panel.getByRole('button', { name: '取消核对' }).click();
-  await panel.getByRole('button', { name: '解除关联', exact: true }).click();
-  await panel.getByRole('button', { name: '保留关联' }).click();
+  await picker.screenshot({ path: testInfo.outputPath('calendar-links-mobile.png') });
+  await picker.getByRole('button', { name: '取消核对' }).click();
+  await linkAction(page, '解除关联');
+  const confirm = page.getByRole('alertdialog', { name: '解除关联？' });
+  await expect(confirm.getByRole('button', { name: '保留关联' })).toBeVisible();
+  await page.goBack();
+  await expect(panel.getByRole('button', { name: /更多关联操作/ })).toBeFocused();
   await expect(panel.getByRole('link', { name: state.event.title })).toBeVisible();
-  await panel.getByRole('button', { name: '解除关联', exact: true }).click();
-  await panel.getByRole('button', { name: '确认解除', exact: true }).click();
-  await expect(panel.getByText('尚无已确认关联。可查找日程并填写依据。')).toBeVisible();
+  await linkAction(page, '解除关联');
+  await confirm.getByRole('button', { name: '确认解除', exact: true }).click();
+  await expect(panel.getByRole('link')).toHaveCount(0);
+  await expect(add).toBeVisible();
 });
 
 test('日程关联：修订提示、冲突保留输入、刷新失败与恢复', async ({ page }) => {
@@ -216,22 +270,26 @@ test('日程关联：修订提示、冲突保留输入、刷新失败与恢复',
       changed: true,
     },
   ];
-  await panel.getByRole('button', { name: '刷新关联' }).click();
+  await expect(panel.getByRole('heading', { name: '关联日程' })).toBeVisible();
+  await page.reload();
   await expect(panel.getByText('报道或日程已有修订，关联待重新核对。')).toBeVisible();
   await expect(panel.getByText(/手工补录 · 已取消/)).toBeVisible();
-  await panel.getByRole('button', { name: '重新核对关联' }).click();
-  await panel.getByLabel('关联依据').fill('测试：这份输入在冲突后应保留。');
+  await linkAction(page, '编辑关联');
+  const picker = page.getByRole('dialog');
+  await picker.getByLabel('关联依据').fill('测试：这份输入在冲突后应保留。');
   state.conflict = true;
-  await panel.getByRole('button', { name: '确认关联', exact: true }).click();
-  await expect(panel.getByRole('alert')).toContainText('已变更');
-  await expect(panel.getByLabel('关联依据')).toHaveValue('测试：这份输入在冲突后应保留。');
-  await panel.getByRole('button', { name: '取消核对' }).click();
+  await picker.getByRole('button', { name: '确认关联', exact: true }).click();
+  await expect(picker.getByRole('alert')).toContainText('已变更');
+  await expect(picker.getByLabel('关联依据')).toHaveValue('测试：这份输入在冲突后应保留。');
+  await picker.getByRole('button', { name: '取消核对' }).click();
   state.fail = true;
-  await panel.getByRole('button', { name: '刷新关联' }).click();
+  await panel.getByRole('button', { name: '关联已有事件' }).click();
+  await expect(picker.getByRole('alert')).toContainText('暂时不可用');
+  await picker.getByRole('button', { name: '返回上一步', exact: true }).click();
   await expect(panel.getByRole('alert')).toContainText('暂时不可用');
   await expect(panel.getByRole('link', { name: state.event.title })).toBeVisible();
   state.fail = false;
-  await panel.getByRole('button', { name: '刷新关联' }).click();
+  await panel.getByRole('button', { name: '重试读取关联' }).click();
   await expect(panel.getByRole('alert')).toHaveCount(0);
 });
 
@@ -305,19 +363,18 @@ async function calendarReadingFlow(page: Page, testInfo: TestInfo, mobile: boole
   const row = page.locator('#calendar-event-link-event');
   await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const top = await row.evaluate((el) => el.getBoundingClientRect().top);
-  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  expect(await page.locator('#workspace-scroll').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await activate(row);
   const title = page.getByRole('heading', { name: event.title, exact: true });
   await expect(title).toBeFocused();
   const linked = page.getByRole('link', { name: news.title });
   await activate(linked);
   await expect(page.locator('#news-detail-heading')).toBeFocused();
-  await expect(page.getByRole('button', { name: /返回事件详情/ })).toBeVisible();
+  if (mobile) await expect(page.getByRole('button', { name: '返回事件详情' })).toBeVisible();
   await page.reload();
-  const back = page.getByRole('button', { name: /返回事件详情/ });
-  await activate(back);
+  await returnFromDetail(page, '返回事件详情');
   await expect(title).toBeFocused();
-  await page.getByRole('button', { name: '返回财经日历', exact: true }).click();
+  await returnFromDetail(page, '返回财经日历');
   await expect(row).toBeFocused();
   await expect(page.getByLabel('事件类别')).toHaveValue('macro');
   await expect(page.getByRole('heading', { name: '2026 年 11 月' })).toBeVisible();
@@ -356,6 +413,57 @@ test.describe('桌面月历', () => {
 
 test.describe('触屏议程', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('关联日程的长结果在底部面板内滚动，逐层返回保留条件与焦点', async ({ page }) => {
+    const state = await setup(page);
+    const events = Array.from({ length: 30 }, (_, i) => ({
+      ...state.event,
+      id: 'candidate-' + i,
+      title: '日程 ' + i,
+    }));
+    let searches = 0;
+    await page.route('**/api/v1/calendar-link-search?**', (route) => {
+      searches++;
+      return route.fulfill({ json: { items: events, more: true } });
+    });
+    const add = page.getByRole('button', { name: '关联已有事件' });
+    await add.tap();
+    const sheet = page.locator('.reader-link-sheet:visible');
+    const input = sheet.getByLabel('日程标题或基金代码');
+    await expect(input).toBeFocused();
+    const fields = sheet.locator('form .v-field--variant-outlined');
+    await expect(fields).toHaveCount(3);
+    const searchButton = sheet.getByRole('button', { name: '搜索日程' });
+    const startDay = sheet.getByRole('textbox', { name: '日程开始范围', exact: true });
+    await expect(startDay).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+    await expect(sheet.locator('.date-picker-trigger svg')).toHaveCount(2);
+    await expect(fields.first()).toHaveCSS('height', '48px');
+    await expect(sheet.locator('.picker-result-scroll')).toBeHidden();
+    expect(searches).toBe(0);
+    await input.fill('日程');
+    await searchButton.tap();
+    const last = sheet.locator('#pick-candidate-29');
+    await last.scrollIntoViewIfNeeded();
+    await expect(input).toBeInViewport();
+    const position = await sheet.locator('.picker-result-scroll').evaluate((el) => el.scrollTop);
+    expect(position).toBeGreaterThan(0);
+    const bounds = await sheet.boundingBox();
+    expect(bounds!.height).toBeLessThanOrEqual(844 * 0.75 + 1);
+    await last.tap();
+    await expect(sheet.getByLabel('关联依据')).toBeFocused();
+    await expect(sheet.getByLabel('关联依据')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(sheet.getByLabel('关联依据')).toHaveCSS('border-top-width', '0px');
+    await page.goBack();
+    await expect(last).toBeFocused();
+    await expect(input).toHaveValue('日程');
+    expect(await sheet.locator('.picker-result-scroll').evaluate((el) => el.scrollTop)).toBe(
+      position,
+    );
+    expect(searches).toBe(1);
+    await page.goBack();
+    await expect(add).toBeFocused();
+    await expect(page).toHaveURL(/news\/501$/);
+  });
 
   test('下月宏观事件 → 关联报道 → 原事件和日历阅读位置', async ({ page }, testInfo) => {
     await calendarReadingFlow(page, testInfo, true);

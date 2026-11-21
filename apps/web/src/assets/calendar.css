@@ -243,7 +243,7 @@
   accent-color: var(--accent);
 }
 
-textarea {
+:where(.calendar-workspace, .event-editor, .trend-settings) textarea {
   width: 100%;
   min-width: 0;
   resize: vertical;

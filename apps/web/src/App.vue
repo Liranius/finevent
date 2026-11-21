@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { outlinedArrowBack } from '@quasar/extras/material-icons-outlined';
-import { QBtn } from 'quasar';
+import { mdiArrowLeft, mdiEyeOutline, mdiEyeOffOutline, mdiLogout } from '@mdi/js';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { RouterView, useRoute, useRouter } from 'vue-router';
+import { useDisplay } from 'vuetify';
+import { VApp, VBtn, VTextField } from 'vuetify/components';
 
 import { api, ApiError, vapidBytes, type Status } from './api';
-import ReaderNav from './components/ReaderNav.vue';
+import InlineAction from './components/InlineAction.vue';
+import WorkspaceNav from './components/WorkspaceNav.vue';
 import { pushDeadline } from './push-timeout';
-import { returnToList } from './workspace-navigation';
+import { sectionBack } from './workspace-navigation';
 import type { NewsNavigation, CalendarNavigation } from './workspace-navigation';
 
 const authenticated = ref(false);
@@ -21,6 +23,10 @@ const refreshError = ref('');
 let refreshing = false;
 let pendingSubscription: Promise<PushSubscription> | null = null;
 const busy = ref(false);
+function noteInputMethod(event: Event) {
+  const shell = event.currentTarget as HTMLElement;
+  shell.toggleAttribute('data-keyboard-navigation', event.type === 'keydown');
+}
 const route = useRoute();
 const router = useRouter();
 const workspace = computed(() => route.meta.workspace);
@@ -64,9 +70,11 @@ async function refresh() {
     deviceID.value = null;
 }
 async function login() {
+  if (busy.value) return;
   await action(async () => {
     await api('login', 'POST', { password: password.value });
     password.value = '';
+    showPassword.value = false;
     newsNavigation.value = undefined;
     calendarNavigation.value = undefined;
     authenticated.value = true;
@@ -182,29 +190,44 @@ function reload() {
 function openDevices() {
   void router.push({ name: 'verification', params: { tab: 'push' } });
 }
-function returnToSection(event: Event, name: 'news' | 'calendar' | 'settings') {
-  if (
-    event instanceof MouseEvent &&
-    event.button === 0 &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.shiftKey &&
-    !event.altKey
-  ) {
-    event.preventDefault();
-    returnToList(router, name);
-  }
+const { width } = useDisplay();
+const desktop = computed(() => width.value >= 850);
+const showPassword = ref(false);
+const back = computed(() => sectionBack(router, route));
+
+async function openSearch() {
+  if (route.name === 'news-search') document.getElementById('report-query')?.focus();
+  else if (route.name === 'news-results')
+    await router.replace({
+      name: 'news-search',
+      query: route.query,
+      state: { editingResults: route.fullPath },
+    });
+  else await router.push({ name: 'news-search' });
 }
-function navigate(event: Event, name: string) {
+function searchShortcut(event: KeyboardEvent) {
   if (
-    (name === 'news' && route.name === 'news-detail') ||
-    (name === 'calendar' && route.name === 'calendar-event')
-  ) {
-    returnToSection(event, name);
-  }
+    !authenticated.value ||
+    !desktop.value ||
+    event.key !== '/' ||
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.metaKey ||
+    (event.target instanceof Element &&
+      event.target.closest(
+        'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
+      )) ||
+    document.querySelector('.v-overlay--active, .q-dialog, .q-menu, dialog[open]')
+  )
+    return;
+  event.preventDefault();
+  void openSearch();
 }
 
 onMounted(async () => {
+  window.addEventListener('keydown', searchShortcut);
   if (pushSupported && import.meta.env.PROD) {
     try {
       const worker = await navigator.serviceWorker.register('/finevent/sw.js', {
@@ -238,6 +261,7 @@ onMounted(async () => {
   window.addEventListener('online', onVisible);
 });
 onUnmounted(() => {
+  window.removeEventListener('keydown', searchShortcut);
   clearInterval(timer);
   document.removeEventListener('visibilitychange', onVisible);
   window.removeEventListener('online', onVisible);
@@ -247,105 +271,179 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="workspace" :class="{ signed: authenticated }">
-    <header class="masthead">
-      <a class="brand" href="/finevent/"
-        ><img :src="'/finevent/icon.svg'" width="32" height="32" alt="" />finevent<span
-          >财经事件</span
-        ></a
-      >
-      <ReaderNav
+  <VApp>
+    <div
+      class="app-shell"
+      :class="{ 'login-shell': !authenticated }"
+      @keydown="noteInputMethod"
+      @pointerdown="noteInputMethod"
+    >
+      <WorkspaceNav
         v-if="authenticated"
-        :active="route.meta.settings ? 'settings' : workspace"
-        @navigate="navigate"
+        :desktop="desktop"
+        :busy="busy"
+        @logout="logout"
+        @search="openSearch"
       />
-      <div class="header-actions">
-        <button v-if="authenticated" class="quiet" :disabled="busy" @click="logout">退出</button>
-      </div>
-    </header>
-    <main>
-      <div v-if="error" class="message error" role="alert">{{ error }}</div>
-      <div v-if="refreshError" class="message error" role="alert">
-        自动刷新失败：{{ refreshError }} <button @click="backgroundRefresh">重试状态刷新</button>
-      </div>
-      <div v-if="notice" class="message" role="status">{{ notice }}</div>
-      <div v-if="updateReady" class="message">
-        新版本已准备好。<button class="quiet" @click="applyUpdate">更新应用</button>
-      </div>
-      <p v-if="!initialized" class="empty" role="status">正在连接工作台…</p>
-      <section v-else-if="!authenticated" class="login-panel" aria-labelledby="login-title">
-        <span class="eyebrow">PERSONAL EVENT DESK</span>
-        <h1 id="login-title">你的财经事件工作台</h1>
-        <p class="intro">将重要公告与开放窗口，<br />提前安排进你的日程。</p>
-        <form @submit.prevent="login">
-          <label for="password">访问密码</label
-          ><input
-            id="password"
-            v-model="password"
-            type="password"
-            autocomplete="current-password"
-            required
-            maxlength="72"
-          /><button class="primary" :disabled="busy">
-            {{ busy ? '正在登录…' : '进入工作台' }}
-          </button>
-        </form>
-        <p class="caption">使用服务器初始化时设置的密码。</p>
-      </section>
-      <template v-else>
-        <QBtn
-          v-if="route.meta.settings && route.name !== 'settings'"
-          class="settings-back"
-          flat
-          no-caps
-          :icon="outlinedArrowBack"
-          label="返回设置"
-          :to="{ name: 'settings' }"
-          @click="returnToSection($event, 'settings')"
+      <header
+        v-if="authenticated && !desktop && route.name === 'news-detail'"
+        class="reader-app-bar"
+      >
+        <VBtn
+          :icon="mdiArrowLeft"
+          :aria-label="'返回' + back.label"
+          variant="text"
+          size="48"
+          color="var(--muted)"
+          class="mobile-back"
+          @click="back.go()"
         />
-        <RouterView v-slot="{ Component }">
-          <component
-            :is="Component"
-            v-if="workspace === 'calendar'"
-            :navigation="calendarNavigation"
-            @remember="calendarNavigation = $event"
-            @expired="authenticated = false"
-            @devices="openDevices()"
-          />
-          <component
-            :is="Component"
-            v-else-if="workspace === 'news'"
-            :navigation="newsNavigation"
-            @remember="newsNavigation = $event"
-            @expired="authenticated = false"
-          />
-          <component
-            :is="Component"
-            v-else-if="workspace === 'ai' || workspace === 'preferences'"
-            :key="workspace === 'ai' ? route.path : undefined"
-            @devices="openDevices"
-            @expired="authenticated = false"
-          />
-          <component
-            :is="Component"
-            v-else-if="workspace === 'verification'"
-            v-model:device-label="deviceLabel"
-            v-model:device-id="deviceID"
-            v-model:scenario="scenario"
-            v-model:delay="delay"
-            :status="status"
-            :busy="busy"
-            :push-supported="pushSupported"
-            :push-phase="pushPhase"
-            @refresh="action(refresh)"
-            @enable-push="enablePush"
-            @queue-test="queueTest"
-            @record="record"
-            @disable-device="disableDevice"
-          />
-          <component :is="Component" v-else />
-        </RouterView>
-      </template>
-    </main>
-  </div>
+      </header>
+      <main id="workspace-scroll">
+        <div class="shell-column shell-content">
+          <div
+            v-if="error && (authenticated || !initialized)"
+            id="app-error"
+            class="message error"
+            role="alert"
+          >
+            {{ error }}
+          </div>
+          <div v-if="refreshError" class="message error" role="alert">
+            自动刷新失败：{{ refreshError }}
+            <VBtn variant="text" @click="backgroundRefresh">重试状态刷新</VBtn>
+          </div>
+          <div v-if="notice" class="message" role="status">{{ notice }}</div>
+          <div v-if="updateReady" class="message">
+            新版本已准备好。<InlineAction @activate="applyUpdate">更新应用</InlineAction>
+          </div>
+          <p v-if="!initialized" class="empty" role="status">正在连接工作台…</p>
+          <section v-else-if="!authenticated" class="login-page" aria-labelledby="login-title">
+            <form class="login-form" @submit.prevent="login">
+              <div class="product-brand">
+                <img :src="'/finevent/icon.svg'" width="30" height="30" alt="" />Finevent（财事）
+              </div>
+              <h1 id="login-title">登录</h1>
+              <label for="password">访问密码</label>
+              <VTextField
+                id="password"
+                v-model="password"
+                :type="showPassword ? 'text' : 'password'"
+                autocomplete="current-password"
+                enterkeyhint="go"
+                variant="solo-filled"
+                flat
+                hide-details
+                required
+                maxlength="72"
+                :aria-invalid="!!error"
+                :aria-describedby="error ? 'app-error' : undefined"
+              >
+                <template #append-inner
+                  ><VBtn
+                    :icon="showPassword ? mdiEyeOffOutline : mdiEyeOutline"
+                    variant="text"
+                    size="44"
+                    type="button"
+                    :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                    :aria-pressed="showPassword"
+                    @click="showPassword = !showPassword"
+                /></template>
+              </VTextField>
+              <p v-if="error" id="app-error" class="login-error" role="alert">{{ error }}</p>
+              <VBtn type="submit" size="large" rounded="pill" color="primary" :disabled="busy">{{
+                busy ? '正在登录…' : '登录'
+              }}</VBtn>
+            </form>
+          </section>
+          <template v-else>
+            <nav
+              v-if="route.meta.settings && !route.meta.primary && desktop"
+              class="settings-crumb"
+              aria-label="面包屑"
+            >
+              <a
+                :href="router.resolve({ name: 'settings' }).href"
+                aria-label="返回设置"
+                @click.exact.prevent="back.go()"
+                >设置</a
+              >
+              <span aria-hidden="true"> / </span
+              ><span aria-current="page">{{ route.meta.title }}</span>
+            </nav>
+            <VBtn
+              v-else-if="
+                !desktop &&
+                !route.meta.primary &&
+                workspace &&
+                route.name !== 'news-detail' &&
+                route.name !== 'news-search' &&
+                route.name !== 'news-results'
+              "
+              :icon="mdiArrowLeft"
+              :aria-label="'返回' + back.label"
+              variant="text"
+              size="44"
+              class="mobile-back"
+              @click="back.go()"
+            />
+            <div :class="{ 'legacy-page': workspace !== 'news' }">
+              <RouterView v-slot="{ Component }">
+                <component
+                  :is="Component"
+                  v-if="workspace === 'calendar'"
+                  :navigation="calendarNavigation"
+                  @remember="calendarNavigation = $event"
+                  @expired="authenticated = false"
+                  @devices="openDevices()"
+                />
+                <component
+                  :is="Component"
+                  v-else-if="workspace === 'news'"
+                  :navigation="newsNavigation"
+                  @remember="newsNavigation = $event"
+                  @expired="authenticated = false"
+                />
+                <component
+                  :is="Component"
+                  v-else-if="workspace === 'ai' || workspace === 'preferences'"
+                  :key="workspace === 'ai' ? route.path : undefined"
+                  @devices="openDevices"
+                  @expired="authenticated = false"
+                />
+                <component
+                  :is="Component"
+                  v-else-if="workspace === 'verification'"
+                  v-model:device-label="deviceLabel"
+                  v-model:device-id="deviceID"
+                  v-model:scenario="scenario"
+                  v-model:delay="delay"
+                  :status="status"
+                  :busy="busy"
+                  :push-supported="pushSupported"
+                  :push-phase="pushPhase"
+                  @refresh="action(refresh)"
+                  @enable-push="enablePush"
+                  @queue-test="queueTest"
+                  @record="record"
+                  @disable-device="disableDevice"
+                />
+                <component :is="Component" v-else />
+              </RouterView>
+            </div>
+            <div v-if="!desktop && route.name === 'settings'" class="logout-group">
+              <VBtn
+                variant="text"
+                :prepend-icon="mdiLogout"
+                color="error"
+                :disabled="busy"
+                @click="logout"
+                >退出登录</VBtn
+              >
+            </div>
+          </template>
+        </div>
+      </main>
+    </div>
+  </VApp>
 </template>

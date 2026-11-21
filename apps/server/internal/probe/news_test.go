@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -86,6 +87,19 @@ func TestNewsPaginationFiltersAndChanges(t *testing.T) {
 	if err != nil || len(second.Items) != 5 || second.Next != "" {
 		t.Fatalf("%+v %v", second, err)
 	}
+	// Wire format emitted before date upper bounds and ascending sort were added.
+	legacy, err := json.Marshal(map[string]any{
+		"Time": first.Items[29].PublishedAt, "ID": first.Items[29].ID, "MaxID": 35,
+		"Filter": digest(`["","monetary","finance","","published",0,3]`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.Cursor = base64.RawURLEncoding.EncodeToString(legacy)
+	oldPage, err := s.NewsFeed(ctx, q)
+	if err != nil || oldPage.Total != 35 || len(oldPage.Items) != 5 || oldPage.Items[0].ID != second.Items[0].ID {
+		t.Fatal(oldPage, err)
+	}
 	q.Category = "company"
 	if _, err = s.NewsFeed(ctx, q); err != ErrNewsFilter {
 		t.Fatal("cursor accepted with other filter", err)
@@ -97,7 +111,7 @@ func TestNewsPaginationFiltersAndChanges(t *testing.T) {
 	if w := perform(a, httptest.NewRequest("GET", prefix+"news", nil)); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
-	for _, path := range []string{"news?order=oops", "news?importance=4", "news?category=unknown", "news?cursor=broken", "news/changes?after=-1"} {
+	for _, path := range []string{"news?until=bad", "news?since=10&until=10", "news?order=oops", "news?importance=4", "news?category=unknown", "news?cursor=broken", "news/changes?after=-1"} {
 		if w := perform(a, authed(t, a, "GET", path, "")); w.Code != 400 {
 			t.Fatal(path, w.Code, w.Body.String())
 		}
@@ -111,6 +125,43 @@ func TestNewsPaginationFiltersAndChanges(t *testing.T) {
 		t.Fatal(response.Body.String())
 	}
 }
+func TestReaderExcerptsAndAscendingDateRange(t *testing.T) {
+	for _, tc := range []struct{ title, body, display, excerpt string }{
+		{"独立标题", " 原文\n第二段 ", "独立标题", "原文 第二段"},
+		{"涨幅1.5%。第二句。", "涨幅1.5%。第二句。", "涨幅1.5%。", "第二句。"},
+		{"只有一句。", "只有一句。", "只有一句。", ""},
+		{"只提供标题", "", "只提供标题", ""},
+	} {
+		got := listEntry(NewsEntry{Item: Item{Title: tc.title, Content: tc.body}})
+		if got.Title != tc.title || got.Content != "" || got.DisplayTitle != tc.display || got.Excerpt != tc.excerpt {
+			t.Fatalf("%+v", got)
+		}
+	}
+	a := testApp(t)
+	until := time.Date(2026, 11, 20, 0, 0, 0, 0, time.FixedZone("CST", 8*3600)).Unix()
+	var items []Item
+	for i := range 31 {
+		items = append(items, Item{Source: "test", SourceID: fmt.Sprint(i), Title: "快讯"})
+	}
+	saveNews(t, a.Store, items, until-1)
+	saveNews(t, a.Store, []Item{{Source: "test", SourceID: "midnight", Title: "次日"}}, until)
+	q := NewsFilter{Order: "discovered_asc", Since: until - 86400, Until: until}
+	first, err := a.Store.NewsFeed(context.Background(), q)
+	if err != nil || first.Total != 31 || len(first.Items) != 30 || first.Next == "" {
+		t.Fatal(first, err)
+	}
+	saveNews(t, a.Store, []Item{{Source: "test", SourceID: "late", Title: "后来入库"}}, until-1)
+	q.Cursor = first.Next
+	last, err := a.Store.NewsFeed(context.Background(), q)
+	if err != nil || last.Total != 31 || len(last.Items) != 1 || last.Items[0].ID <= first.Items[29].ID || last.Next != "" {
+		t.Fatal(last, err)
+	}
+	q.Until++
+	if _, err := a.Store.NewsFeed(context.Background(), q); err != ErrNewsFilter {
+		t.Fatal("cursor accepted with changed end date", err)
+	}
+}
+
 func TestNewsLegacyBackfillAndPrune(t *testing.T) {
 	dir := t.TempDir()
 	s, err := OpenStore(dir)

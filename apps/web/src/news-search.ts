@@ -1,6 +1,13 @@
-import type { NewsNavigation } from './workspace-navigation';
+import type { LocationQuery } from 'vue-router';
 
-export type ReaderFilters = Omit<NewsNavigation['filters'], 'q'>;
+export interface ReaderFilters {
+  category: string;
+  industry: string;
+  source: string;
+  importance: string;
+  order: string;
+  range: string;
+}
 export type FilterKey = keyof ReaderFilters;
 interface Choice {
   value: string;
@@ -20,6 +27,54 @@ export const defaults: ReaderFilters = {
   range: '0',
   order: 'discovered',
 };
+
+export const searchDefaults = {
+  q: '',
+  category: '',
+  industry: '',
+  importance: '0',
+  source: '',
+  from: '',
+  to: '',
+  order: 'discovered',
+};
+export type ReportQuery = typeof searchDefaults;
+
+export function readSearch(query: LocationQuery): ReportQuery {
+  const values = { ...searchDefaults };
+  for (const key of Object.keys(values) as (keyof ReportQuery)[]) {
+    if (typeof query[key] === 'string') values[key] = query[key];
+  }
+  return values;
+}
+export function searchLocation(values: ReportQuery) {
+  return Object.fromEntries(
+    Object.entries(values).filter(
+      ([key, value]) => value !== searchDefaults[key as keyof ReportQuery],
+    ),
+  );
+}
+function midnight(day: string) {
+  const ms = Date.parse(day + 'T00:00:00+08:00');
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+    Number.isFinite(ms) &&
+    new Date(ms + 8 * 3600000).toISOString().slice(0, 10) === day
+    ? ms / 1000
+    : NaN;
+}
+export function dateError({ from, to }: ReportQuery) {
+  if (!from && !to) return;
+  if (!Number.isFinite(midnight(from))) return { field: 'from', message: '请填写有效的开始日期。' };
+  if (!Number.isFinite(midnight(to)) || to < from)
+    return { field: 'to', message: '请填写有效的结束日期，且不早于开始日期。' };
+}
+export function feedQuery(values: ReportQuery) {
+  const { from, to, ...filters } = values;
+  const query = new URLSearchParams({ ...filters, q: filters.q.trim() });
+  if (from) query.set('since', String(midnight(from)));
+  if (to) query.set('until', String(midnight(to) + 86400));
+  return query;
+}
 
 export function searchFields(
   categories: Choice[],

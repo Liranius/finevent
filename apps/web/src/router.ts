@@ -14,6 +14,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     workspace?: Workspace;
     settings?: boolean;
+    primary?: boolean;
+    title?: string;
   }
 }
 
@@ -28,7 +30,7 @@ export function createAppRouter(
         path: '/settings',
         name: 'settings',
         component: SettingsIndex,
-        meta: { workspace: 'settings', settings: true },
+        meta: { workspace: 'settings', settings: true, primary: true },
       },
       ...[
         { path: '/calendar', name: 'calendar' },
@@ -36,63 +38,72 @@ export function createAppRouter(
         { path: '/calendar/fund', name: 'fund' },
         { path: '/calendar/fund/:id', name: 'fund-draft' },
         { path: '/calendar/new', name: 'calendar-new' },
-        { path: '/settings/calendar-sources', name: 'calendar-sources' },
-        { path: '/calendar/reminders', name: 'reminders' },
-        { path: '/settings/reminder-history', name: 'reminder-history' },
+        { path: '/settings/calendar-sources', name: 'calendar-sources', title: '日历官方来源' },
+        { path: '/calendar/reminders', name: 'reminders', title: '日历提醒设置' },
+        { path: '/settings/reminder-history', name: 'reminder-history', title: '提醒记录' },
       ].map((route) => ({
         ...route,
         component: CalendarWorkspace,
         meta: {
           workspace: 'calendar' as const,
+          primary: route.name === 'calendar',
+          title: route.title,
           settings: ['reminders', 'reminder-history', 'calendar-sources'].includes(route.name),
         },
       })),
       ...[
         { path: '/news', name: 'news' },
+        { path: '/news/search', name: 'news-search' },
+        { path: '/news/results', name: 'news-results' },
         { path: '/news/:id([1-9][0-9]*)', name: 'news-detail' },
       ].map((route) => ({
         ...route,
         component: NewsWorkspace,
-        meta: { workspace: 'news' as const },
+        meta: { workspace: 'news' as const, primary: route.name === 'news' },
       })),
       {
         path: '/news/push',
         name: 'news-push',
         component: NewsPreferences,
-        meta: { workspace: 'preferences', settings: true },
+        meta: { workspace: 'preferences', settings: true, title: '报道关注与推送' },
       },
       {
         path: '/settings/news-notifications',
         name: 'news-notifications',
         component: NewsPreferences,
-        meta: { workspace: 'preferences', settings: true },
+        meta: { workspace: 'preferences', settings: true, title: '报道通知记录' },
       },
       {
         path: '/settings/trendradar',
         name: 'trendradar-settings',
         component: NewsPreferences,
-        meta: { workspace: 'preferences', settings: true },
+        meta: { workspace: 'preferences', settings: true, title: 'TrendRadar 设置' },
       },
       {
         path: '/settings/news-channels',
         name: 'news-channels',
         component: NewsPreferences,
-        meta: { workspace: 'preferences', settings: true },
+        meta: { workspace: 'preferences', settings: true, title: '采集通道状态' },
       },
-      { path: '/ai', name: 'ai', component: AISettings, meta: { workspace: 'ai', settings: true } },
+      {
+        path: '/ai',
+        name: 'ai',
+        component: AISettings,
+        meta: { workspace: 'ai', settings: true, title: 'AI 设置与预算' },
+      },
       {
         path: '/settings/ai-history',
         name: 'ai-history',
         component: AISettings,
         props: { recordsOnly: true },
-        meta: { workspace: 'ai', settings: true },
+        meta: { workspace: 'ai', settings: true, title: 'AI 解读记录' },
       },
       { path: '/verification', redirect: { name: 'verification', params: { tab: 'push' } } },
       {
         path: '/verification/:tab(push|sources|resources)',
         name: 'verification',
         component: VerificationWorkspace,
-        meta: { workspace: 'verification', settings: true },
+        meta: { workspace: 'verification', settings: true, title: '开发者功能' },
       },
       { path: '/not-found', name: 'not-found', component: NotFound },
       {

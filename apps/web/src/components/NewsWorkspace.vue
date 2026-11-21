@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { mdiRefresh, mdiMagnify, mdiArrowLeft, mdiChevronLeft, mdiChevronRight } from '@mdi/js';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchPostEffect } from 'vue';
+import { onBeforeRouteUpdate, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
+import { useDisplay } from 'vuetify';
+import { VBtn, VIcon, VTab, VTabs } from 'vuetify/components';
 
 import { api, ApiError } from '../api';
 import {
-  importanceName,
   firstSeenName,
+  newsDayHeading,
+  newsDetailTimes,
   newsRowTimes,
-  newsTime,
-  relationName,
   safeNewsURL,
   sourceName,
   topicNames,
@@ -17,11 +19,15 @@ import {
   type NewsPage,
   type NewsEntry,
 } from '../news';
-import { defaults, searchFields, type ReaderFilters } from '../news-search';
-import { linkedOrigin, returnToList, type NewsNavigation } from '../workspace-navigation';
+import { useNewsPull } from '../news-pull';
+import { readSearch, feedQuery, dateError } from '../news-search';
+import { workspaceScroll, type NewsNavigation, type ReaderPosition } from '../workspace-navigation';
 import CalendarLinks from './CalendarLinks.vue';
 import NewsAnalysis from './NewsAnalysis.vue';
-import ReaderSearch from './ReaderSearch.vue';
+import QuotedText from './QuotedText.vue';
+import ReportMetadata from './ReportMetadata.vue';
+import ReportSearch from './ReportSearch.vue';
+import SourceLink from './SourceLink.vue';
 
 const props = defineProps<{ navigation?: NewsNavigation }>();
 const emit = defineEmits<{ expired: []; remember: [state: NewsNavigation] }>();
@@ -30,62 +36,146 @@ const router = useRouter();
 const meta = ref<NewsMeta | null>(null);
 const feed = ref<NewsPage | null>(null);
 const detail = ref<NewsDetail | null>(null);
+const detailCategories = computed(() =>
+  meta.value
+    ? topicNames(detail.value?.item.classification?.categories, meta.value.categories)
+    : '',
+);
+const sourceUrl = computed(() => safeNewsURL(detail.value?.item.url ?? null));
+const detailTimes = computed(() => detail.value && newsDetailTimes(detail.value.item));
 const selected = computed(() => (route.name === 'news-detail' ? Number(route.params.id) : 0));
 const busy = ref(false);
 const detailBusy = ref(false);
 const error = ref('');
 const pollError = ref('');
 const changed = ref(false);
-const search = ref('');
-const filters = ref<ReaderFilters>({ ...defaults, range: '7' });
-const fields = computed(() =>
-  searchFields(
-    [
-      { value: 'unclassified', label: '未分类' },
-      ...(meta.value?.categories ?? []).map((t) => ({ value: t.id, label: t.name })),
-    ],
-    (meta.value?.industries ?? []).map((t) => ({ value: t.id, label: t.name })),
-    (meta.value?.sources ?? []).map((source) => ({ value: source, label: sourceName(source) })),
-  ),
-);
-const lastSelected = ref(0);
+const listing = computed(() => route.name === 'news' || route.name === 'news-results');
+const results = computed(() => route.name === 'news-results');
+const important = computed(() => route.name === 'news' && route.query.tab === 'important');
+const { width } = useDisplay();
+const desktop = computed(() => width.value >= 850);
+const searchEntry = ref<HTMLButtonElement>();
+const searchHidden = ref(0);
+const lastRead = ref(0);
+let anchorId = 0;
+const now = ref(Date.now());
 let rowTop: number | undefined;
 let pages = 0;
 let anchorTime: number | undefined;
-function queryForFilters() {
-  const { range, ...values } = filters.value;
-  return new URLSearchParams({
-    ...values,
-    q: search.value.trim(),
-    since: range === '0' ? '0' : String(Math.floor(Date.now() / 1000) - Number(range) * 86400),
-  });
+let applied = new URLSearchParams();
+let feedOwner = '';
+const lastFocused = ref(0);
+const tabFeeds = new Map<string, { page: NewsPage; pages: number }>();
+let restoredInDetail = false;
+const positions: NewsNavigation = { ...props.navigation };
+const canTurn = ref(false);
+const currentIndex = computed(
+  () => feed.value?.items.findIndex((item) => item.id === selected.value) ?? -1,
+);
+const byPublication = ref(false);
+function queryForPath(path: string) {
+  const target = router.resolve(path);
+  const filters = readSearch(target.name === 'news-results' ? target.query : {});
+  if (target.name === 'news' && target.query.tab === 'important') filters.importance = '3';
+  return filters;
 }
-let applied = queryForFilters();
-function snapshot(): NewsNavigation {
+function snapshot(): ReaderPosition {
   return {
-    filters: { ...filters.value, q: search.value },
-    applied: applied.toString(),
-    lastSelected: lastSelected.value,
+    lastSelected: anchorId,
+    lastRead: lastRead.value,
+    focusRow: !!anchorId && (anchorId === lastRead.value || anchorId === lastFocused.value),
     pages,
     rowTop,
     anchorTime,
+    scrollTop: workspaceScroll().scrollTop,
   };
 }
 function rememberList() {
-  if (route.name !== 'news') return;
-  router.options.history.replace(route.fullPath, { newsReader: { ...snapshot() } });
+  if (!listing.value || feedOwner !== route.fullPath) return;
+  const state = snapshot();
+  positions[feedOwner] = state;
+  if (router.options.history.state.current === route.fullPath)
+    router.options.history.replace(route.fullPath, { newsReader: { ...state } });
 }
-function restore(state: NewsNavigation) {
-  const { q, ...values } = state.filters;
-  filters.value = { ...defaults, ...values };
-  search.value = q;
-  applied = new URLSearchParams(state.applied);
-  lastSelected.value = state.lastSelected ?? 0;
-  rowTop = state.rowTop;
-  anchorTime = state.anchorTime;
+function rememberViewport() {
+  if (!listing.value || feedOwner !== route.fullPath) return;
+  const scroll = workspaceScroll();
+  const active = document.activeElement;
+  const rows = [...scroll.querySelectorAll<HTMLButtonElement>('.news-title')];
+  const top =
+    scroll.getBoundingClientRect().top + (document.querySelector('.feed-dock')?.clientHeight ?? 0);
+  const focused = rows.find((el) => el === active && el.getBoundingClientRect().bottom > top);
+  const inView = (el: Element) =>
+    el.getBoundingClientRect().bottom > top &&
+    el.getBoundingClientRect().top < scroll.getBoundingClientRect().bottom;
+  const previous = rows.find((el) => el.id === 'news-item-' + lastFocused.value && inView(el));
+  const visible = focused ?? previous ?? rows.find(inView);
+  const item = feed.value?.items.find((i) => visible?.id === 'news-item-' + i.id);
+  if (visible && item) {
+    anchorId = item.id;
+    anchorTime = listTime(item);
+    rowTop = visible.getBoundingClientRect().top;
+  }
+  rememberList();
 }
-if (props.navigation) restore(props.navigation);
-const byPublication = computed(() => filters.value.order === 'published');
+onBeforeRouteUpdate((to) => {
+  if (to.name !== 'news-detail') rememberViewport();
+});
+onBeforeRouteLeave((to) => {
+  if (
+    to.name === 'calendar-event' &&
+    selected.value &&
+    router.options.history.state.current === route.fullPath
+  ) {
+    const link = document.getElementById('reader-event-' + String(to.params.id));
+    if (link && article.value?.contains(link)) {
+      const sections = Array.from(
+        article.value.querySelectorAll<HTMLDetailsElement>('details[open][data-disclosure]'),
+        (el) => el.dataset.disclosure!,
+      );
+      router.options.history.replace(route.fullPath, {
+        calendarReturn: {
+          news: selected.value,
+          target: link.id,
+          top: link.getBoundingClientRect().top,
+          sections,
+        },
+      });
+    }
+  }
+  if (to.name !== 'news-detail') rememberViewport();
+});
+function switchTab(tab: string) {
+  if (important.value === (tab === 'important')) return;
+  void router.replace({
+    name: 'news',
+    query: tab === 'important' ? { tab } : {},
+    state: { newsReader: null },
+  });
+}
+function searchPage() {
+  if (results.value)
+    void router.replace({
+      name: 'news-search',
+      query: route.query,
+      state: { editingResults: route.fullPath },
+    });
+  else void router.push({ name: 'news-search' });
+}
+function backFromResults() {
+  if (router.options.history.state.back) router.back();
+  else void router.replace({ name: 'news' });
+}
+function onScroll() {
+  const bar = searchEntry.value?.getBoundingClientRect();
+  searchHidden.value = bar?.height
+    ? Math.min(
+        1,
+        Math.max(0, (workspaceScroll().getBoundingClientRect().top - bar.top) / bar.height),
+      )
+    : 0;
+}
+watchPostEffect(onScroll);
 const groups = computed(() => {
   const days = new Map<string, { item: NewsEntry; times: ReturnType<typeof newsRowTimes> }[]>();
   for (const item of feed.value?.items ?? []) {
@@ -107,23 +197,35 @@ let disposed = false;
 let timer: ReturnType<typeof setInterval> | undefined;
 let checking = false;
 let detailWatermark: number | undefined;
-let retryMore = false;
+const restoring = ref(false);
+const failure = ref<'initial' | 'more' | 'refresh' | 'restore' | ''>('');
+const refreshing = ref(false);
+const refreshed = ref(false);
+let dismissRefresh: ReturnType<typeof setTimeout> | undefined;
+function clearRefreshNotice() {
+  clearTimeout(dismissRefresh);
+  refreshed.value = false;
+}
+const sentinel = ref<HTMLElement>();
 let navigationRequest = 0;
 function handleError(cause: unknown) {
   if (cause instanceof ApiError && cause.status === 401) emit('expired');
   return cause instanceof Error ? cause.message : '新闻暂时无法读取，请重试。';
 }
-async function load(more = false) {
+async function load(operation: 'initial' | 'more' | 'refresh' | 'restore' = 'initial') {
+  const more = operation === 'more' || operation === 'restore';
+  if (more && (!feed.value?.next || busy.value)) return;
   const request = ++feedRequest;
-  retryMore = more;
   busy.value = true;
+  refreshing.value = operation === 'refresh';
+  failure.value = '';
   error.value = '';
   const query = new URLSearchParams(applied);
   if (more && feed.value?.next) query.set('cursor', feed.value.next);
   try {
     const [next, info] = await Promise.all([
       api<NewsPage>(`news?${query}`),
-      api<NewsMeta>('news/meta'),
+      more && meta.value ? meta.value : api<NewsMeta>('news/meta'),
     ]);
     if (disposed || request !== feedRequest) return;
     if (more && feed.value) {
@@ -144,30 +246,58 @@ async function load(more = false) {
     return true;
   } catch (cause) {
     if (!disposed && request === feedRequest) {
-      if (!more) feed.value = null;
+      failure.value = operation;
       error.value = handleError(cause);
     }
   } finally {
-    if (!disposed && request === feedRequest) busy.value = false;
+    if (!disposed && request === feedRequest) {
+      busy.value = false;
+      refreshing.value = false;
+    }
   }
 }
-function clearFilters() {
-  search.value = '';
-  void apply({ ...defaults });
+const quote = ref('');
+const article = ref<HTMLElement>();
+async function cite(text: string) {
+  quote.value = text;
+  await nextTick();
+  const el =
+    article.value?.querySelector<HTMLElement>('.news-copy mark, h1 mark') ??
+    document.getElementById('news-detail-heading');
+  el?.focus({ preventScroll: true });
+  el?.scrollIntoView({ block: 'center' });
 }
-async function apply(next = filters.value) {
-  ++navigationRequest;
-  filters.value = next;
-  lastSelected.value = 0;
-  rowTop = undefined;
-  anchorTime = undefined;
-  feed.value = null;
-  applied = queryForFilters();
-  pages = 0;
-  rememberList();
-  await load();
+// Both panels fetch independently. Restore the event row after their final heights are known.
+const footerReady = new Set<'analysis' | 'links'>();
+async function footerLoaded(part: 'analysis' | 'links') {
+  footerReady.add(part);
+  if (footerReady.size < 2) return;
+  const saved = router.options.history.state.calendarReturn as
+    | { news: number; target: string; top: number; sections: string[] }
+    | undefined;
+  if (!saved || saved.news !== selected.value) return;
+  await nextTick();
+  if (!article.value || saved.news !== selected.value) return;
+  router.options.history.replace(route.fullPath, { calendarReturn: null });
+  const target = document.getElementById(saved.target);
+  if (
+    !target ||
+    !article.value.contains(target) ||
+    (document.activeElement !== document.body &&
+      document.activeElement?.id !== 'news-detail-heading')
+  )
+    return;
+  for (const fold of article.value.querySelectorAll<HTMLDetailsElement>(
+    'details[data-disclosure]',
+  )) {
+    fold.open = saved.sections.includes(fold.dataset.disclosure!);
+  }
+  workspaceScroll().scrollBy(0, target.getBoundingClientRect().top - saved.top);
+  target.focus({ preventScroll: true });
 }
 async function loadDetail(id: number) {
+  footerReady.clear();
+  quote.value = '';
   const request = ++detailRequest;
   detailBusy.value = true;
   detail.value = null;
@@ -178,7 +308,7 @@ async function loadDetail(id: number) {
     detail.value = next;
     await nextTick();
     if (!disposed && request === detailRequest) {
-      window.scrollTo(0, 0);
+      workspaceScroll().scrollTo(0, 0);
       document.getElementById('news-detail-heading')?.focus({ preventScroll: true });
     }
   } catch (cause) {
@@ -189,89 +319,275 @@ async function loadDetail(id: number) {
 }
 function open(item: NewsEntry) {
   const id = item.id;
-  if (route.name === 'news') {
-    lastSelected.value = id;
+  if (listing.value) {
+    anchorId = id;
+    lastRead.value = id;
     anchorTime = listTime(item);
     rowTop = document.getElementById('news-item-' + id)?.getBoundingClientRect().top;
     rememberList();
   }
-  void router.push({ name: 'news-detail', params: { id } });
+  void router.push({
+    name: 'news-detail',
+    params: { id },
+    state: { readerOrigin: listing.value ? route.fullPath : null, turnPages: pages },
+  });
 }
-// New records may move the anchor beyond its old page on a reload. Stop once the
-// server's descending (timestamp, id) order has passed its former position.
-function anchorIsBeyondPage() {
+// On reload new records can move the saved article past its old page.
+function anchorIsBeyondPage(id: number, time: number | undefined) {
   const last = feed.value?.items.at(-1);
-  if (!last || anchorTime === undefined || !lastSelected.value) return false;
-  if (feed.value?.items.some((item) => item.id === lastSelected.value)) return false;
-  const time = listTime(last);
-  return time > anchorTime || (time === anchorTime && last.id > lastSelected.value);
+  if (!last || time === undefined || !id || feed.value?.items.some((item) => item.id === id))
+    return false;
+  const difference = listTime(last) - time || last.id - id;
+  return applied.get('order') === 'discovered_asc' ? difference < 0 : difference > 0;
+}
+async function turn(offset: number) {
+  if (!canTurn.value || busy.value || detailBusy.value || currentIndex.value < 0) return;
+  const index = currentIndex.value + offset;
+  const path = route.fullPath;
+  if (index === feed.value?.items.length && feed.value.next) {
+    if (!(await load('more')) || route.fullPath !== path) return;
+  }
+  const item = feed.value?.items[index];
+  if (item)
+    await router.replace({
+      name: 'news-detail',
+      params: { id: item.id },
+      state: { readerOrigin: feedOwner, turnPages: pages },
+    });
+}
+function turnKey(event: KeyboardEvent) {
+  if (
+    !desktop.value ||
+    !selected.value ||
+    event.isComposing ||
+    event.repeat ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.metaKey ||
+    (event.target instanceof Element &&
+      event.target.closest('input,textarea,select,[contenteditable="true"]')) ||
+    document.querySelector('.v-overlay--active,.q-dialog,.q-menu,dialog[open]')
+  )
+    return;
+  const key = event.key.toLowerCase();
+  if ((key === 'j' || key === 'k') && canTurn.value) {
+    event.preventDefault();
+    void turn(key === 'j' ? 1 : -1);
+  }
+}
+function selectFeed(path: string) {
+  if (feedOwner !== path) {
+    if (feedOwner && feed.value && router.resolve(feedOwner).name === 'news')
+      tabFeeds.set(feedOwner, { page: feed.value, pages });
+    const cached = tabFeeds.get(path);
+    feed.value = cached?.page ?? null;
+    pages = cached?.pages ?? 0;
+    changed.value = false;
+    pollError.value = '';
+  }
+  feedOwner = path;
+  const filters = queryForPath(path);
+  applied = feedQuery(filters);
+  byPublication.value = filters.order === 'published';
 }
 async function syncRoute() {
   if (route.meta.workspace !== 'news') return;
   const request = ++navigationRequest;
-  const path = route.fullPath;
-  if (selected.value) {
-    await loadDetail(selected.value);
+  pull.cancel();
+  clearRefreshNotice();
+  ++feedRequest;
+  busy.value = false;
+  refreshing.value = false;
+  failure.value = '';
+  restoring.value = listing.value;
+  canTurn.value = false;
+  ++detailRequest;
+  detailBusy.value = false;
+  error.value = '';
+  if (route.name === 'news-search') {
+    workspaceScroll().scrollTo(0, 0);
+    if (!meta.value) {
+      try {
+        const info = await api<NewsMeta>('news/meta');
+        if (request === navigationRequest) meta.value = info;
+      } catch (cause) {
+        if (request === navigationRequest) error.value = handleError(cause);
+      }
+    }
     return;
   }
+  if (selected.value) {
+    if (!meta.value) void checkChanges();
+    await loadDetail(selected.value);
+    if (request !== navigationRequest || !detail.value) return;
+    const origin = router.options.history.state.readerOrigin;
+    if (
+      typeof origin === 'string' &&
+      origin === router.options.history.state.back &&
+      ['news', 'news-results'].includes(String(router.resolve(origin).name))
+    ) {
+      selectFeed(origin);
+      if (!feed.value) {
+        if (!(await load())) return;
+        restoredInDetail = true;
+      }
+      while (
+        request === navigationRequest &&
+        currentIndex.value < 0 &&
+        feed.value?.next &&
+        (pages < Number(router.options.history.state.turnPages ?? 1) ||
+          anchorIsBeyondPage(selected.value, listTime(detail.value.item)))
+      ) {
+        if (!(await load('restore'))) return;
+      }
+      canTurn.value = request === navigationRequest && currentIndex.value >= 0;
+    }
+    return;
+  }
+  try {
+    await restoreList(request);
+  } finally {
+    if (request === navigationRequest) restoring.value = false;
+  }
+}
+async function restoreList(request: number) {
+  const initialFocus = document.activeElement;
+  const path = route.fullPath;
   ++detailRequest;
   detail.value = null;
   detailBusy.value = false;
   error.value = '';
-  const saved = router.options.history.state.newsReader as NewsNavigation | undefined;
-  const previousQuery = applied.toString();
-  if (saved) restore(saved);
-  if (!feed.value || previousQuery !== applied.toString()) {
+  const fresh = results.value && router.options.history.state.freshResults === true;
+  const saved = fresh
+    ? undefined
+    : ((router.options.history.state.newsReader as ReaderPosition | null) ?? positions[path]);
+  selectFeed(path);
+  if (fresh) {
+    feed.value = null;
+    pages = 0;
+    router.options.history.replace(path, { freshResults: false, newsReader: null });
+  }
+  if (restoredInDetail) {
+    feed.value = null;
+    pages = 0;
+    restoredInDetail = false;
+  }
+  if (results.value && dateError(queryForPath(path))) {
+    error.value = '首次记录日期范围无效，请修改搜索。';
+    return;
+  }
+  anchorId = saved?.lastSelected ?? 0;
+  lastRead.value = saved?.lastRead ?? 0;
+  rowTop = saved?.rowTop;
+  anchorTime = saved?.anchorTime;
+  if (!feed.value) {
     if (!(await load())) return;
   }
   const current = () => !disposed && request === navigationRequest && route.fullPath === path;
-  const targetPages = saved?.pages ?? props.navigation?.pages ?? 1;
-  while (current() && feed.value?.next && (pages < targetPages || anchorIsBeyondPage())) {
-    if (!(await load(true))) return;
+  const targetPages = saved?.pages ?? 1;
+  while (
+    current() &&
+    feed.value?.next &&
+    (pages < targetPages || anchorIsBeyondPage(anchorId, anchorTime))
+  ) {
+    if (!(await load('restore'))) return;
   }
   await nextTick();
   if (!current()) return;
-  const anchor = document.getElementById('news-item-' + lastSelected.value);
+  const anchor = document.getElementById('news-item-' + anchorId);
+  let target = document.getElementById('news-heading');
   if (anchor && typeof rowTop === 'number') {
-    window.scrollBy(0, anchor.getBoundingClientRect().top - rowTop);
+    workspaceScroll().scrollBy(0, anchor.getBoundingClientRect().top - rowTop);
     // The anchor may now be at a page boundary. Load enough rows below it to
     // reach the original offset without being clamped to the document bottom.
     while (current() && feed.value?.next && anchor.getBoundingClientRect().top > rowTop + 1) {
-      if (!(await load(true))) return;
+      if (!(await load('restore'))) return;
       await nextTick();
       if (!current()) return;
-      window.scrollBy(0, anchor.getBoundingClientRect().top - rowTop);
+      workspaceScroll().scrollBy(0, anchor.getBoundingClientRect().top - rowTop);
     }
-    anchor.focus({ preventScroll: true });
+    if (saved?.focusRow !== false) target = anchor;
   } else {
-    window.scrollTo(0, 0);
-    document.getElementById('news-heading')?.focus({ preventScroll: true });
+    workspaceScroll().scrollTo(0, anchorId ? 0 : (saved?.scrollTop ?? 0));
   }
+  const focus = document.activeElement;
+  if (focus?.getAttribute('role') !== 'tab' && (focus === initialFocus || focus === document.body))
+    target?.focus({ preventScroll: true });
 }
 async function retry() {
+  if (selected.value && failure.value === 'more') return turn(1);
+  if (selected.value && (failure.value === 'restore' || failure.value === 'initial'))
+    return syncRoute();
+  if (failure.value === 'refresh') return refresh();
   if (selected.value) return loadDetail(selected.value);
-  if (retryMore && !(await load(true))) return;
+  if (failure.value === 'more') return load('more');
   await syncRoute();
 }
-function relatedOriginLabel() {
-  if (linkedOrigin(router, 'news-notifications')) return '报道通知记录';
-  if (linkedOrigin(router, 'calendar-event')) return '事件详情';
-}
-function back() {
-  if (relatedOriginLabel()) router.back();
-  else returnToList(router, 'news');
-}
-watch(() => route.fullPath, syncRoute);
+watch(() => (selected.value ? route.path : route.fullPath), syncRoute);
 async function refresh() {
+  if (busy.value || detailBusy.value || restoring.value) return;
+  clearRefreshNotice();
   const id = selected.value;
-  await load();
-  if (!disposed && id && selected.value === id) await loadDetail(id);
+  if (id) {
+    const path = route.fullPath;
+    const version = ++feedRequest;
+    try {
+      const { watermark } = await api<{ watermark: number }>('news/changes?after=0');
+      if (disposed || route.fullPath !== path || version !== feedRequest) return;
+      detailWatermark = watermark;
+      changed.value = false;
+      await loadDetail(id);
+    } catch (cause) {
+      if (!disposed && route.fullPath === path) error.value = handleError(cause);
+    }
+  } else if (await load('refresh')) {
+    if (!selected.value) {
+      anchorId = 0;
+      lastRead.value = 0;
+      rowTop = undefined;
+      anchorTime = undefined;
+      rememberList();
+      workspaceScroll().scrollTo(0, 0);
+      refreshed.value = true;
+      dismissRefresh = setTimeout(clearRefreshNotice, 1800);
+    }
+  }
 }
+const pull = useNewsPull(() => listing.value && !busy.value && !restoring.value, refresh);
+const pullHint = pull.hint;
+watchPostEffect((cleanup) => {
+  const end = sentinel.value;
+  if (!end || !feed.value?.next || selected.value || busy.value || restoring.value || failure.value)
+    return;
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (
+        entries.some((entry) => entry.isIntersecting) &&
+        end === sentinel.value &&
+        !busy.value &&
+        !restoring.value &&
+        !failure.value &&
+        listing.value
+      )
+        void load('more');
+    },
+    { root: workspaceScroll() },
+  );
+  observer.observe(end);
+  cleanup(() => observer.disconnect());
+});
 async function checkChanges() {
-  if (disposed || busy.value || checking || (!feed.value && !selected.value)) return;
+  if (
+    (!listing.value && !selected.value) ||
+    disposed ||
+    busy.value ||
+    checking ||
+    (!feed.value && !selected.value)
+  )
+    return;
   checking = true;
   const request = feedRequest;
-  const after = feed.value?.watermark ?? detailWatermark;
+  const after = selected.value ? (detailWatermark ?? feed.value?.watermark) : feed.value?.watermark;
   try {
     const [changes, info] = await Promise.allSettled([
       api<{ watermark: number; changed: number; reset: boolean }>(
@@ -293,7 +609,10 @@ async function checkChanges() {
   }
 }
 function onVisible() {
-  if (document.visibilityState === 'visible') void checkChanges();
+  if (document.visibilityState === 'visible') {
+    now.value = Date.now();
+    void checkChanges();
+  }
 }
 function labels(entry: NewsPage['items'][number]) {
   return entry.classification
@@ -301,239 +620,292 @@ function labels(entry: NewsPage['items'][number]) {
     : '分类处理中';
 }
 onMounted(async () => {
-  if (selected.value) void checkChanges();
+  workspaceScroll().addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('keydown', turnKey);
   await syncRoute();
   if (disposed) return;
   timer = setInterval(onVisible, 30000);
   document.addEventListener('visibilitychange', onVisible);
 });
 onUnmounted(() => {
-  emit('remember', snapshot());
+  emit('remember', { ...positions });
+  document.getElementById('workspace-scroll')?.removeEventListener('scroll', onScroll);
+  window.removeEventListener('keydown', turnKey);
   disposed = true;
   ++feedRequest;
   ++detailRequest;
   clearInterval(timer);
+  clearTimeout(dismissRefresh);
   document.removeEventListener('visibilitychange', onVisible);
 });
 </script>
 
 <template>
-  <section class="news-workspace" aria-label="报道工作区">
-    <div v-if="!selected" class="news-reader-heading">
-      <h1 id="news-heading" tabindex="-1">报道记录</h1>
-      <ReaderSearch
-        v-model:search="search"
-        :model-value="filters"
-        :fields="fields"
-        placeholder="搜索标题或正文"
-        @update:model-value="apply"
-        @submit="apply()"
-      />
+  <section class="news-workspace" :class="{ 'news-feed': !selected }" aria-label="报道工作区">
+    <ReportSearch
+      v-if="route.name === 'news-search'"
+      :key="route.fullPath"
+      :meta="meta"
+      @expired="emit('expired')"
+    />
+    <template v-if="listing">
+      <h1 id="news-heading" class="reader-visually-hidden" tabindex="-1">
+        {{ results ? '搜索结果' : '报道记录' }}
+      </h1>
+      <template v-if="!results">
+        <button
+          v-if="!desktop"
+          id="feed-search"
+          ref="searchEntry"
+          type="button"
+          :inert="searchHidden === 1"
+          class="feed-search-entry"
+          @click="searchPage"
+        >
+          <VIcon :icon="mdiMagnify" size="24" />
+          搜索报道
+        </button>
+        <div class="feed-dock">
+          <VTabs
+            class="report-tabs"
+            aria-label="报道栏目"
+            :model-value="important ? 'important' : 'all'"
+            color=""
+            slider-color="primary"
+            slider-variant="secondary"
+            @update:model-value="switchTab"
+          >
+            <VTab id="tab-all" value="all" aria-controls="feed-panel">全部</VTab>
+            <VTab id="tab-important" value="important" aria-controls="feed-panel">重要</VTab>
+          </VTabs>
+          <span class="report-count" role="status">{{
+            feed?.total != null ? feed.total + ' 篇' : ''
+          }}</span>
+          <VBtn
+            v-if="!desktop"
+            class="feed-search-icon"
+            :style="{ '--search-progress': searchHidden }"
+            :inert="searchHidden === 0"
+            :tabindex="searchHidden === 1 ? 0 : -1"
+            color=""
+            :icon="mdiMagnify"
+            variant="text"
+            aria-label="搜索报道"
+            @click="searchPage"
+          />
+        </div>
+      </template>
+      <Teleport v-else defer to="#news-toolbar" :disabled="!desktop">
+        <div class="report-search-bar result-bar">
+          <VBtn
+            :icon="mdiArrowLeft"
+            size="44"
+            variant="text"
+            aria-label="返回"
+            @click="backFromResults"
+          />
+          <VBtn
+            variant="tonal"
+            rounded="pill"
+            :prepend-icon="mdiMagnify"
+            aria-label="修改搜索"
+            @click="searchPage"
+            ><span class="result-query">{{ readSearch(route.query).q || '全部报道' }}</span></VBtn
+          >
+        </div>
+      </Teleport>
+    </template>
+    <div
+      v-if="listing && (pullHint || refreshing || refreshed)"
+      class="news-pull-hint"
+      role="status"
+    >
+      {{ refreshing ? '正在刷新报道…' : pullHint || '报道已刷新' }}
     </div>
-    <p v-if="error" class="message error" role="alert">
+    <p
+      v-if="error && (failure !== 'more' || selected)"
+      class="message error"
+      :class="{ 'news-refresh-error': failure === 'refresh' && feed }"
+      role="alert"
+    >
       {{ error }}
-      <button :disabled="busy || detailBusy" @click="retry">重试新闻</button>
+      <VBtn variant="text" :disabled="busy || detailBusy" @click="retry">重试新闻</VBtn>
     </p>
-    <p v-if="pollError" class="message error" role="alert">
-      自动检查更新失败：{{ pollError }} <button @click="checkChanges">重试更新检查</button>
+    <p v-if="pollError && (listing || selected)" class="message error" role="alert">
+      自动检查更新失败：{{ pollError }}
+      <VBtn variant="text" @click="checkChanges">重试更新检查</VBtn>
     </p>
-    <p v-if="changed" class="message" role="status">
-      有新增报道或修订。<button :disabled="busy || detailBusy" @click="refresh">
+    <p v-if="changed && (listing || selected)" class="message" role="status">
+      有新增报道或修订。<VBtn
+        variant="text"
+        :disabled="busy || detailBusy || restoring"
+        @click="refresh"
+      >
         更新当前内容
-      </button>
+      </VBtn>
     </p>
-    <p v-if="!selected && feed?.backlog" class="caption" role="status">
+    <p v-if="listing && feed?.backlog" class="caption" role="status">
       {{ feed.backlog }} 条历史报道正在补齐分类，筛选结果可能暂不完整。
     </p>
-    <template v-if="!selected">
+    <div
+      v-if="listing"
+      id="feed-panel"
+      :role="results ? undefined : 'tabpanel'"
+      :aria-labelledby="results ? 'news-heading' : important ? 'tab-important' : 'tab-all'"
+    >
       <div class="news-stream-meta">
-        <span role="status">{{ feed ? '已加载 ' + feed.items.length + ' 篇报道' : '' }}</span>
-        <span>按{{ byPublication ? '来源发布' : '首次记录' }} · 北京时间</span>
-        <button class="quiet" :disabled="busy" @click="refresh">刷新新闻</button>
+        <template v-if="results"
+          ><span>搜索结果</span
+          ><span role="status">{{
+            feed?.total != null ? '共 ' + feed.total + ' 篇报道' : ''
+          }}</span></template
+        >
+        <span class="reader-visually-hidden"
+          >按{{ byPublication ? '来源发布' : '首次记录' }} · 北京时间</span
+        >
+        <VBtn
+          class="news-refresh"
+          :icon="mdiRefresh"
+          aria-label="刷新新闻"
+          title="刷新新闻"
+          variant="text"
+          color="primary"
+          size="large"
+          :disabled="busy || restoring"
+          @click="refresh"
+        />
       </div>
       <p v-if="!feed && busy" role="status" class="empty">正在读取已采集报道…</p>
       <p v-else-if="feed && !feed.items.length" class="empty">
-        没有符合筛选的报道。<button
-          v-if="search || fields.some((field) => filters[field.key] !== defaults[field.key])"
-          @click="clearFilters"
-        >
-          清除筛选
-        </button>
+        {{ results ? '没有符合搜索条件的报道。' : '暂无报道。' }}
+        <VBtn v-if="results" variant="text" @click="searchPage">调整条件</VBtn>
       </p>
       <section v-for="[day, items] in groups" :key="day" class="news-day">
-        <h2>{{ day }}</h2>
+        <h2>{{ newsDayHeading(listTime(items[0]!.item), now) || day }}</h2>
         <ol class="news-list" aria-label="报道列表">
           <li
             v-for="{ item, times } in items"
             :key="item.id"
             class="news-row"
-            :class="{ 'news-just-read': item.id === lastSelected }"
+            :class="{ 'news-just-read': item.id === lastRead }"
           >
             <button
               :id="'news-item-' + item.id"
-              class="news-title"
-              :aria-label="item.title"
-              :aria-describedby="`news-clock-${item.id} news-meta-${item.id}`"
+              class="news-title news-record"
+              :aria-label="item.display_title || item.title"
+              :aria-describedby="`news-meta-${item.id} news-tags-${item.id}`"
+              @focus="lastFocused = item.id"
               @click="open(item)"
             >
-              <span :id="'news-clock-' + item.id" class="news-clock">{{ times.clock }}</span>
-              <span class="news-record"
-                ><strong>{{ item.title }}</strong>
-                <span :id="'news-meta-' + item.id" class="news-row-meta">
-                  <span>{{ sourceName(item.source) }}</span>
-                  <span class="news-secondary-time">{{ times.secondary }}</span>
-                  <span v-if="times.earlierPublication" class="news-earlier-publication">{{
-                    times.earlierPublication
-                  }}</span>
-                  <span>{{ labels(item) }}</span>
-                  <span v-if="item.classification?.industries.length" class="news-industries"
-                    >提及：{{
-                      topicNames(item.classification.industries.slice(0, 2), meta?.industries, '、')
-                    }}</span
-                  >
-                  <span v-if="item.classification?.importance === 3" class="news-rule-important"
-                    >重要 · 规则</span
-                  >
-                  <span v-if="item.version > 1">修订 {{ item.version }}</span>
-                  <span v-if="item.id === lastSelected" class="news-read-marker">刚读到这里</span>
-                </span></span
-              >
-              <span class="news-chevron" aria-hidden="true">›</span>
+              <span :id="'news-meta-' + item.id" class="news-row-meta">
+                <span v-if="item.classification?.importance === 3" class="news-rule-important"
+                  >重要 · 规则</span
+                >
+                <span>{{ sourceName(item.source) }}</span>
+                <span class="news-secondary-time">{{ times.secondary }}</span>
+                <span v-if="times.earlierPublication" class="news-earlier-publication">{{
+                  times.earlierPublication
+                }}</span>
+                <span v-if="item.version > 1">修订 {{ item.version }}</span>
+                <span v-if="item.id === lastRead" class="news-read-marker">刚读到这里</span>
+                <span class="news-clock">{{ times.clock }}</span>
+              </span>
+              <strong>{{ item.display_title || item.title }}</strong>
+              <span v-if="item.excerpt" class="news-excerpt">{{ item.excerpt }}</span>
+              <span :id="'news-tags-' + item.id" class="news-tags">
+                <span>{{ labels(item) }}</span>
+                <span v-if="item.classification?.industries.length" class="news-industries"
+                  >提及：{{
+                    topicNames(item.classification.industries.slice(0, 2), meta?.industries, '、')
+                  }}</span
+                >
+              </span>
             </button>
           </li>
         </ol>
       </section>
-      <button v-if="feed?.next" :disabled="busy" @click="load(true)">加载更多报道</button>
-    </template>
-    <template v-else>
-      <div class="news-detail-actions">
-        <button class="quiet news-back" @click="back">
-          ← 返回{{ relatedOriginLabel() || '报道列表' }}
-        </button>
-        <button class="quiet" :disabled="busy || detailBusy" @click="refresh">刷新报道</button>
+      <div v-if="feed?.next" ref="sentinel" class="news-page-end">
+        <p v-if="failure === 'more'" class="error" role="alert">{{ error }}</p>
+        <span v-if="busy && !refreshing" role="status">正在加载更多报道…</span>
+        <VBtn variant="text" :disabled="busy || restoring" @click="load('more')">
+          {{ failure === 'more' ? '重试加载更多报道' : '加载更多报道' }}
+        </VBtn>
       </div>
+    </div>
+    <template v-else-if="selected">
       <p v-if="detailBusy" class="empty" role="status">正在读取报道证据…</p>
       <div v-if="detail" class="news-detail-grid">
-        <article class="news-body">
-          <span class="eyebrow">报道原文 · 第 {{ detail.item.version }} 版</span>
-          <h1 id="news-detail-heading" tabindex="-1">{{ detail.item.title }}</h1>
-          <p>
-            {{ sourceName(detail.item.source) }} · 来源发布
-            {{ newsTime(detail.item.published_at) }}
-          </p>
-          <a
-            v-if="safeNewsURL(detail.item.url)"
-            :href="safeNewsURL(detail.item.url)"
-            target="_blank"
-            rel="noopener noreferrer"
-            >查看新闻原文 ↗</a
-          >
+        <article ref="article" class="news-body">
+          <header class="report-heading">
+            <div v-if="detailCategories" class="report-category">{{ detailCategories }}</div>
+            <h1 id="news-detail-heading" tabindex="-1">
+              <QuotedText
+                :text="detail.item.title"
+                :quote="detail.item.content?.includes(quote) ? '' : quote"
+              />
+            </h1>
+            <div class="report-byline">
+              <strong>{{ sourceName(detail.item.source) }}</strong>
+              <span v-if="sourceUrl" class="report-origin">
+                <span aria-hidden="true">/</span>
+                <SourceLink :url="sourceUrl">来源原文</SourceLink>
+              </span>
+            </div>
+            <div v-if="detailTimes" class="report-timestamps">
+              <span>{{ detailTimes.published }}</span>
+              <span :title="firstSeenName(detail.item.source)">{{ detailTimes.recorded }}</span>
+              <ReportMetadata
+                :detail="detail"
+                :meta="meta"
+                :categories="labels(detail.item)"
+                @open="open"
+              />
+            </div>
+          </header>
           <p class="news-copy">
-            {{ detail.item.content || '来源未提供正文，仅保留标题。' }}
+            <QuotedText
+              :text="detail.item.content || '来源未提供正文，仅保留标题。'"
+              :quote="quote"
+            />
           </p>
-          <p class="caption">以上为来源文本；下方解读单独标明事实引用和模型推断。</p>
           <NewsAnalysis
             :key="detail.item.id"
             :news-id="detail.item.id"
+            :article="detail.item"
+            @ready="footerLoaded('analysis')"
+            @cite="cite"
             @expired="emit('expired')"
           />
           <CalendarLinks
             :key="`links-${detail.item.id}-${detail.item.version}`"
             :news="detail.item"
+            @ready="footerLoaded('links')"
             @expired="emit('expired')"
             @reload="loadDetail(selected)"
           />
-          <section class="news-related" aria-labelledby="news-related-heading">
-            <h3 id="news-related-heading">跨来源证据</h3>
-            <p class="caption">{{ detail.relation_scope }}</p>
-            <p v-if="!detail.related.length">当前范围未找到关联报道。</p>
-            <ul class="plain-list">
-              <li v-for="relation in detail.related" :key="relation.item.id">
-                <span class="step"
-                  >{{ relationName[relation.kind] }} · {{ sourceName(relation.item.source) }}</span
-                ><button class="news-related-link" @click="open(relation.item)">
-                  {{ relation.item.title }}</button
-                ><span class="caption">来源发布 {{ newsTime(relation.item.published_at) }}</span>
-              </li>
-            </ul>
-          </section>
-          <details class="news-revisions">
-            <summary>
-              历史修订 · {{ detail.revisions.length
-              }}{{ detail.revision_more ? '（仅列最近 30 版）' : '' }}
-            </summary>
-            <p v-if="!detail.revisions.length">尚无历史修订。</p>
-            <article v-for="revision in detail.revisions" :key="revision.version">
-              <h4>第 {{ revision.version }} 版 · {{ revision.title }}</h4>
-              <p class="caption">
-                归档 {{ newsTime(revision.saved_at) }} · 当时的来源发布时间
-                {{ newsTime(revision.published_at) }}
-              </p>
-              <p class="news-copy">{{ revision.content || '未提供正文' }}</p>
-              <a
-                v-if="safeNewsURL(revision.url)"
-                :href="safeNewsURL(revision.url)"
-                target="_blank"
-                rel="noopener noreferrer"
-                >当时的原文链接 ↗</a
-              >
-              <p v-else class="caption">旧版本未记录有效原文链接。</p>
-            </article>
-          </details>
         </article>
-        <aside class="news-evidence" aria-label="分类与时间证据">
-          <h3>规则分类</h3>
-          <p>{{ labels(detail.item) }}</p>
-          <p>
-            {{
-              detail.item.classification
-                ? topicNames(detail.item.classification.industries, meta?.industries) ||
-                  '未匹配提及行业'
-                : '行业分类处理中'
-            }}
-          </p>
-          <p v-if="detail.item.classification">
-            {{ importanceName[detail.item.classification.importance] }} · 规则重要性
-          </p>
-          <p class="caption">主题与行业为文本匹配，不作为事实确认或投资方向判断。</p>
-          <details v-if="detail.item.classification">
-            <summary>查看分类依据</summary>
-            <ul>
-              <li v-for="reason in detail.item.classification.reasons" :key="reason">
-                {{ reason }}
-              </li>
-            </ul>
-            <p v-if="!detail.item.classification.reasons.length">尚未匹配规则。</p>
-            <p class="caption">规则版本 {{ detail.item.classification.rule_version }}</p>
-          </details>
-          <h3>时间记录</h3>
-          <dl class="news-times">
-            <dt>来源发布时间</dt>
-            <dd>{{ newsTime(detail.item.published_at) }}</dd>
-            <dt>{{ firstSeenName(detail.item.source) }}</dt>
-            <dd>{{ newsTime(detail.item.first_seen) }}</dd>
-            <dt>入库时间</dt>
-            <dd>
-              {{ newsTime(detail.item.ingested_at)
-              }}{{ !detail.item.ingested_at ? ' · 旧数据未记录' : '' }}
-            </dd>
-            <dt>内容最近更新</dt>
-            <dd>{{ newsTime(detail.item.updated_at) }}</dd>
-            <dt>最近采集到</dt>
-            <dd>{{ newsTime(detail.item.last_seen) }}</dd>
-            <template v-if="detail.item.source.startsWith('trendradar:')">
-              <dt>上游最近记录</dt>
-              <dd>{{ newsTime(detail.item.source_observed_at) }}</dd>
-            </template>
-          </dl>
-          <p v-if="detail.item.baseline" class="caption">
-            首次接入时的历史条目，不计入采集延迟样本。
-          </p>
-          <p v-if="detail.item.source.startsWith('trendradar:')" class="caption">
-            TrendRadar 上游约 30 分钟采集；首次记录沿用其数据库时间，finevent
-            实际入库时间另列。来源发布时间未知时，不以采集时刻替代。
-          </p>
-        </aside>
+        <nav class="report-turn" aria-label="报道换篇">
+          <VBtn
+            variant="text"
+            aria-keyshortcuts="K"
+            title="上一篇（K）"
+            :prepend-icon="mdiChevronLeft"
+            :disabled="!canTurn || currentIndex <= 0 || busy"
+            @click="turn(-1)"
+            >上一篇</VBtn
+          >
+          <VBtn
+            variant="text"
+            aria-keyshortcuts="J"
+            title="下一篇（J）"
+            :append-icon="mdiChevronRight"
+            :disabled="
+              !canTurn || busy || (!feed?.next && currentIndex >= (feed?.items.length ?? 0) - 1)
+            "
+            @click="turn(1)"
+            >下一篇</VBtn
+          >
+        </nav>
       </div>
     </template>
   </section>

@@ -14,6 +14,8 @@ export interface NewsEntry {
   source: string;
   source_id: string;
   title: string;
+  display_title?: string;
+  excerpt?: string;
   content: string;
   url: string;
   published_at: number;
@@ -27,6 +29,7 @@ export interface NewsEntry {
   classification: Classification | null;
 }
 export interface NewsPage {
+  total: number;
   items: NewsEntry[];
   next: string;
   watermark: number;
@@ -112,6 +115,29 @@ const listClock = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
   hourCycle: 'h23',
 });
+
+export function newsDetailTimes(item: Pick<NewsEntry, 'published_at' | 'first_seen'>) {
+  const published = item.published_at * 1000;
+  const recorded = item.first_seen * 1000;
+  const publishedDay = published ? listDay.format(published).replaceAll('/', '-') : '';
+  const recordedDay = recorded ? listDay.format(recorded).replaceAll('/', '-') : '';
+  const recordDate = recordedDay === publishedDay ? '' : recordedDay + ' ';
+  return {
+    published: published ? `${publishedDay} ${listClock.format(published)} 发布` : '发布时间未知',
+    recorded: recorded ? `${recordDate}${listClock.format(recorded)} 首次记录` : '首次记录时间未知',
+  };
+}
+
+export function newsDayHeading(timestamp: number, now: number) {
+  if (!timestamp) return '';
+  const time = timestamp * 1000;
+  const day = listDay.format(time);
+  const today = listDay.format(now);
+  if (day === today) return '今天';
+  if (day === listDay.format(now - 86_400_000)) return '昨天';
+  const year = day.slice(0, 4);
+  return (year === today.slice(0, 4) ? '' : year + '年') + listMonthDay.format(time);
+}
 
 export function newsRowTimes(
   item: Pick<NewsEntry, 'first_seen' | 'published_at'>,

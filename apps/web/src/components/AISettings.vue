@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 
 import { aiState, yuan, type AIJob, type AIOverview } from '../ai';
 import { api, ApiError } from '../api';
 import { newsTime } from '../news';
 import AnalysisResult from './AnalysisResult.vue';
-defineProps<{ recordsOnly?: boolean }>();
+const props = defineProps<{ recordsOnly?: boolean }>();
+const route = useRoute();
+const router = useRouter();
 const emit = defineEmits<{ expired: [] }>();
 const info = ref<AIOverview | null>(null),
   selected = ref<AIJob | null>(null);
@@ -33,6 +36,14 @@ async function refresh(force = false) {
     if (!disposed && request === refreshRequest) {
       info.value = next;
       if (!dirty.value) Object.assign(form, next.settings);
+      const record = selected.value;
+      if (
+        record &&
+        ['queued', 'running'].includes(record.status) &&
+        next.recent.find((entry) => entry.id === record.id)?.status !== record.status
+      ) {
+        await open(record.id, true);
+      }
     }
   } catch (cause) {
     if (!disposed && request === refreshRequest) error.value = failure(cause);
@@ -59,16 +70,20 @@ async function save() {
     if (!disposed) busy.value = false;
   }
 }
-async function open(id: string) {
+async function open(id: string, background = false) {
   const request = ++selectionRequest;
-  error.value = '';
-  selected.value = null;
+  if (!background) {
+    error.value = '';
+    selected.value = null;
+  }
   try {
-    const next = await api<AIJob>(`ai/analyses/${id}`);
+    const next = await api<AIJob>(`ai/analyses/${encodeURIComponent(id)}`);
     if (!disposed && request === selectionRequest) {
       selected.value = next;
-      await nextTick();
-      document.getElementById('ai-history-heading')?.focus();
+      if (!background) {
+        await nextTick();
+        document.getElementById('ai-history-heading')?.focus();
+      }
     }
   } catch (cause) {
     if (!disposed && request === selectionRequest) error.value = failure(cause);
@@ -77,6 +92,21 @@ async function open(id: string) {
 function visible() {
   if (!busy.value && document.visibilityState === 'visible') void refresh();
 }
+function selectRecord(id: string) {
+  if (route.query.record === id) void open(id);
+  else void router.replace({ query: { ...route.query, record: id } });
+}
+watch(
+  () => (props.recordsOnly ? route.query.record : undefined),
+  (id) => {
+    if (typeof id === 'string' && id) void open(id);
+    else {
+      ++selectionRequest;
+      selected.value = null;
+    }
+  },
+  { immediate: true },
+);
 onMounted(() => {
   document.getElementById('ai-heading')?.focus();
   void refresh();
@@ -166,7 +196,7 @@ onUnmounted(() => {
         <li v-for="item in info.recent" :key="item.id">
           <span class="caption"
             >{{ newsTime(item.created) }} · {{ aiState[item.status] ?? item.status }}</span
-          ><button class="news-related-link" @click="open(item.id)">
+          ><button class="news-related-link" @click="selectRecord(item.id)">
             {{ item.title || '查看解读记录' }}
           </button>
           <p v-if="item.error" class="caption">{{ item.error }}</p>

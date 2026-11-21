@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import type { NewsMeta } from '../apps/web/src/news.js';
 import type { TrendHealth, TrendFailurePage } from '../apps/web/src/source-health.js';
-import { readerDevices } from './reader-devices.js';
+import { readerDevices, openSettings } from './reader-devices.js';
 
 async function sourceFixtures(page: Page) {
   const now = Math.floor(Date.now() / 1000);
@@ -100,8 +100,8 @@ async function sourceFixtures(page: Page) {
 async function loginSources(page: Page) {
   await page.goto('./');
   await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-  await page.getByRole('button', { name: '进入工作台' }).click();
-  await page.getByRole('link', { name: '设置', exact: true }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('link', { name: '设备、测试通知与诊断', exact: true }).click();
   await page.getByRole('button', { name: '02 采集时效' }).click();
   await expect(page.getByRole('heading', { name: '消息多久抵达？' })).toBeVisible();
@@ -128,7 +128,7 @@ for (const device of readerDevices) {
       });
       await page.goto('./#/settings/news-channels');
       await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-      await page.getByRole('button', { name: '进入工作台' }).click();
+      await page.getByRole('button', { name: '登录', exact: true }).click();
       await expect(page.getByText(channelError, { exact: true })).toBeVisible();
       const button = page.getByRole('button', { name: '刷新来源状态' });
       channelError = '手动刷新后的通道故障';
@@ -251,7 +251,7 @@ test('来源健康：加载失败重试、后台保留错误、缺数据与新�
   await expect(panel.getByText('尚无来源状态记录', { exact: true })).toBeVisible();
   await expect(panel.getByText('来源状态采样未启用', { exact: false })).toBeVisible();
   await expect(panel.getByText('测试：状态表缺失', { exact: false })).toBeVisible();
-  await page.getByRole('link', { name: '设置', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('link', { name: '采集通道状态', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'TrendRadar 来源健康' })).toBeVisible();
   await expect(page.getByText('数据库导入成功不代表新闻源正常', { exact: false })).toBeVisible();

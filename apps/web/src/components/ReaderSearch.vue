@@ -17,6 +17,8 @@ const applied = defineModel<ReaderFilters>({ required: true });
 const search = defineModel<string>('search', { required: true });
 const draft = ref<ReaderFilters>({ ...applied.value });
 const open = ref(false);
+const input = ref<InstanceType<typeof QInput>>();
+defineExpose({ focus: () => input.value?.focus() });
 const $q = useQuasar();
 const narrow = computed(() => $q.screen.width <= 700);
 const active = computed(() =>
@@ -54,6 +56,7 @@ function submitSearch(event: KeyboardEvent) {
 <template>
   <div class="reader-search-area">
     <QInput
+      ref="input"
       v-model="search"
       type="search"
       outlined

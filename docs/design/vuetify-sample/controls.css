@@ -1,0 +1,25 @@
+@import url('../varlet-sample/sample.css') layer(vuetify-core.base);
+
+.nav-indicator {
+  display: inline-grid;
+  place-items: center;
+  width: 56px;
+  height: 28px;
+  border-radius: 100px;
+}
+
+[aria-current='page'] .nav-indicator {
+  background: var(--tint);
+  color: var(--blue);
+}
+
+.bottom-bar {
+  min-height: calc(64px + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.nav-label {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}

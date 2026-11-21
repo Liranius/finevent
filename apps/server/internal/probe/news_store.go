@@ -173,7 +173,7 @@ func scanNews(row scanner) (NewsEntry, error) {
 
 type NewsFilter struct {
 	Source, Category, Industry, Query, Order, Cursor string
-	Since                                            int64
+	Since, Until                                     int64
 	Importance                                       int
 }
 type newsCursor struct {
@@ -181,10 +181,40 @@ type newsCursor struct {
 	Filter          string
 }
 type NewsPage struct {
-	Items     []NewsEntry `json:"items"`
-	Next      string      `json:"next"`
-	Watermark int64       `json:"watermark"`
-	Backlog   int         `json:"backlog"`
+	Items     []NewsListEntry `json:"items"`
+	Total     int             `json:"total"`
+	Next      string          `json:"next"`
+	Watermark int64           `json:"watermark"`
+	Backlog   int             `json:"backlog"`
+}
+
+type NewsListEntry struct {
+	NewsEntry
+	DisplayTitle string `json:"display_title"`
+	Excerpt      string `json:"excerpt"`
+}
+
+func listEntry(n NewsEntry) NewsListEntry {
+	title, body := strings.TrimSpace(n.Title), strings.TrimSpace(n.Content)
+	if title == body {
+		body = ""
+		for i, ch := range title {
+			if strings.ContainsRune("。！？!?\n", ch) || (ch == '.' && strings.HasPrefix(title[i+1:], " ")) {
+				end := i + len(string(ch))
+				for _, closing := range title[end:] {
+					if !strings.ContainsRune("。！？!?”’」』", closing) {
+						break
+					}
+					end += len(string(closing))
+				}
+				body, title = strings.TrimSpace(title[end:]), strings.TrimSpace(title[:end])
+				break
+			}
+		}
+	}
+	excerpt := []rune(strings.Join(strings.Fields(body), " "))
+	n.Content = ""
+	return NewsListEntry{NewsEntry: n, DisplayTitle: title, Excerpt: string(excerpt[:min(240, len(excerpt))])}
 }
 
 var ErrNewsFilter = errors.New("新闻筛选或分页参数无效，请刷新列表")
@@ -193,11 +223,16 @@ func validLabel(code string, labels []topics.Label) bool {
 	return code == "" || slices.ContainsFunc(labels, func(l topics.Label) bool { return l.ID == code })
 }
 func (s *Store) NewsFeed(ctx context.Context, q NewsFilter) (NewsPage, error) {
-	out := NewsPage{Items: []NewsEntry{}}
-	if (q.Order != "discovered" && q.Order != "published") || q.Since < 0 || q.Importance < 0 || q.Importance > 3 || len([]rune(q.Query)) > 100 || len(q.Source) > 100 || (q.Category != "unclassified" && !validLabel(q.Category, topics.Categories())) || !validLabel(q.Industry, topics.Industries()) {
+	out := NewsPage{Items: []NewsListEntry{}}
+	if (q.Order != "discovered" && q.Order != "published" && q.Order != "discovered_asc") || q.Since < 0 || q.Until < 0 || (q.Until > 0 && q.Until <= q.Since) || q.Importance < 0 || q.Importance > 3 || len([]rune(q.Query)) > 100 || len(q.Source) > 100 || (q.Category != "unclassified" && !validLabel(q.Category, topics.Categories())) || !validLabel(q.Industry, topics.Industries()) {
 		return out, ErrNewsFilter
 	}
-	filterJSON, _ := json.Marshal([]any{q.Source, q.Category, q.Industry, q.Query, q.Order, q.Since, q.Importance})
+	identity := []any{q.Source, q.Category, q.Industry, q.Query, q.Order, q.Since, q.Importance}
+	// Keep the original signature for clients with an existing unbounded cursor.
+	if q.Until > 0 {
+		identity = append(identity, q.Until)
+	}
+	filterJSON, _ := json.Marshal(identity)
 	key := digest(string(filterJSON))
 	cursor := newsCursor{Filter: key}
 	if q.Cursor != "" {
@@ -231,6 +266,10 @@ func (s *Store) NewsFeed(ctx context.Context, q NewsFilter) (NewsPage, error) {
 	}
 	where := `n.id<=? AND n.first_seen>=?`
 	args := []any{cursor.MaxID, q.Since}
+	if q.Until > 0 {
+		where += " AND n.first_seen<?"
+		args = append(args, q.Until)
+	}
 	if q.Source != "" {
 		where += ` AND n.source=?`
 		args = append(args, q.Source)
@@ -255,11 +294,19 @@ func (s *Store) NewsFeed(ctx context.Context, q NewsFilter) (NewsPage, error) {
 		where += ` AND f.importance>=?`
 		args = append(args, q.Importance)
 	}
-	if q.Cursor != "" {
-		where += ` AND (` + order + `<? OR (` + order + `=? AND n.id<?))`
-		args = append(args, cursor.Time, cursor.Time, cursor.ID)
+	const from = " FROM news n LEFT JOIN news_features f ON f.news_id=n.id WHERE "
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*)"+from+where, args...).Scan(&out.Total); err != nil {
+		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT `+newsListColumns+` FROM news n LEFT JOIN news_features f ON f.news_id=n.id WHERE `+where+` ORDER BY `+order+` DESC,n.id DESC LIMIT 31`, args...)
+	direction, comparison := " DESC", "<"
+	if q.Order == "discovered_asc" {
+		direction, comparison = " ASC", ">"
+	}
+	if q.Cursor != "" {
+		where += " AND (" + order + ",n.id)" + comparison + "(?,?)"
+		args = append(args, cursor.Time, cursor.ID)
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT "+newsColumns+from+where+" ORDER BY "+order+direction+",n.id"+direction+" LIMIT 31", args...)
 	if err != nil {
 		return out, err
 	}
@@ -269,8 +316,7 @@ func (s *Store) NewsFeed(ctx context.Context, q NewsFilter) (NewsPage, error) {
 			rows.Close()
 			return out, e
 		}
-		n.Content = ""
-		out.Items = append(out.Items, n)
+		out.Items = append(out.Items, listEntry(n))
 	}
 	err = rows.Err()
 	rows.Close()

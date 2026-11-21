@@ -14,7 +14,15 @@ function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'finevent-precache-'));
   directories.push(directory);
   mkdirSync(join(directory, 'dist/assets'), { recursive: true });
-  for (const file of ['index.html', 'icon.svg', 'manifest.webmanifest'])
+  for (const file of [
+    'index.html',
+    'icon.svg',
+    'icon-192.png',
+    'icon-512.png',
+    'icon-maskable-512.png',
+    'apple-touch-icon.png',
+    'manifest.webmanifest',
+  ])
     writeFileSync(join(directory, 'dist', file), 'fixture');
   writeFileSync(join(directory, 'dist/sw.js'), worker);
   writeFileSync(join(directory, 'dist/assets/app.js'), 'const version = 1;');
@@ -43,6 +51,21 @@ describe('PWA release updates', () => {
     expect(second.manifest).not.toBe(first.manifest);
     expect(second.worker).not.toBe(first.worker);
     expect(second.worker).toContain(worker);
+  });
+
+  it('includes install icons in the offline manifest and versions changes to them', () => {
+    const directory = fixture();
+    const first = build(directory);
+    const urls = JSON.parse(first.manifest).urls;
+    for (const icon of [
+      'icon-192.png',
+      'icon-512.png',
+      'icon-maskable-512.png',
+      'apple-touch-icon.png',
+    ])
+      expect(urls).toContain('/finevent/' + icon);
+    writeFileSync(join(directory, 'dist/icon-maskable-512.png'), 'new icon');
+    expect(build(directory).worker).not.toBe(first.worker);
   });
 
   it('keeps repeated builds of identical content deterministic', () => {

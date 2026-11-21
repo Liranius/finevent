@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import type { AIJob, AIOverview } from '../apps/web/src/ai.js';
 import type { NewsEntry } from '../apps/web/src/news.js';
+import { openSettings } from './reader-devices.js';
 
 // Explicit UI fixtures: paid network requests and persistence are exercised separately by Go tests.
 async function fixtures(page: Page) {
@@ -172,7 +173,7 @@ async function fixtures(page: Page) {
 async function login(page: Page, hash = 'ai') {
   await page.goto(`./#${hash}`);
   await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-  await page.getByRole('button', { name: '进入工作台' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
 }
 
 test('AI：开关、预算、错误和刷新不覆盖未保存设置，桌面与窄屏', async ({ page }, testInfo) => {
@@ -223,32 +224,90 @@ test('AI：手动排队、引用快照、缺失数值、修订和有意重试', 
   await page.clock.install();
   await login(page, 'news=51');
   await expect(page.getByRole('heading', { name: item.title, exact: true })).toBeFocused();
-  await expect(page.getByText('这条报道尚无解读。可根据来源请求一次分析。')).toBeVisible();
-  const request = page.getByRole('button', { name: '请求事件解读' });
+  await expect(page.getByText('这篇报道尚无 AI 解读。', { exact: false })).toBeVisible();
+  const request = page.getByRole('button', { name: '请求解读' });
+  expect(await request.evaluate((el) => el.tagName)).toBe('A');
   await request.focus();
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
   await expect(page.getByText(/等待解读 · deepseek-flash/)).toBeVisible();
   expect(state.posts).toEqual([{ retry: false }]);
+  const progress = page.locator('.analysis-progress');
+  await expect(progress).toHaveCount(0);
+  state.job = { ...completed, status: 'running', result: null, completed: 0 };
+  await page.clock.fastForward(5100);
+  await expect(page.getByRole('status').filter({ hasText: '正在解读' })).toBeVisible();
+  await expect(progress).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(progress).toBeHidden();
+  await expect(page.getByText(/正在解读 · deepseek-flash/)).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  completed.calls.push({
+    ...completed.calls[0],
+    started: completed.created,
+    estimated_nano: null,
+  });
   state.job = completed;
-  await page.getByRole('button', { name: '刷新解读' }).click();
+  await page.clock.fastForward(5100);
+  await page.locator('summary').filter({ hasText: 'AI 解读与引用' }).click();
+  await expect(progress).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '潜在影响 · 模型推断' })).toBeVisible();
   await expect(page.getByText('来源未提供', { exact: true })).toHaveCount(2);
-  const snapshot = page.getByText('引用快照 · 1 份', { exact: true });
+  await expect(page.locator('.ai-facts blockquote')).toHaveCount(0);
+  await expect(page.locator('.ai-metric')).not.toContainText('央行宣布降准');
+  await expect(page.locator('.ai-details')).toHaveCSS('border-top-width', '0px');
+  await expect(page.locator('.ai-impact').first()).toHaveCSS('border-bottom-width', '0px');
+  const firstCitation = page.locator('.ai-facts .citation');
+  await firstCitation.hover();
+  await expect(firstCitation).toHaveRole('button');
+  await firstCitation.press('Enter');
+  await expect(page.locator('.news-body > .news-copy mark')).toBeFocused();
+  const snapshot = page.getByRole('link', { name: '引用快照 · 1 份' });
+  await expect(snapshot).toHaveAttribute('href', /panel=ai-sources/);
   await snapshot.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('link', { name: '查看引用原文 ↗' })).toHaveAttribute(
-    'href',
-    item.url,
-  );
-  await expect(page.locator('.ai-snapshots img')).toHaveCount(0);
-  await page.getByText('调用与费用记录', { exact: true }).click();
+  await expect(page.getByRole('link', { name: '查看引用原文' })).toHaveAttribute('href', item.url);
+  const excerpts = page.locator('.ai-snapshots');
+  await expect(excerpts.locator('article').first()).toHaveCSS('padding-top', '16px');
+  await expect(excerpts.locator('article').first()).toHaveCSS('padding-bottom', '16px');
+  await expect(excerpts.locator('.snapshot-quote')).toHaveText(['央行宣布降准0.5个百分点']);
+  await expect(excerpts).not.toContainText('实施细则待公布');
+  await expect(excerpts.locator('img')).toHaveCount(0);
+  await page.goBack();
+  await expect(snapshot).toBeFocused();
+  await page.getByRole('link', { name: '调用与费用记录' }).click();
   await expect(page.getByText('用量估算 ¥0.0010')).toBeVisible();
+  const calls = page.locator('.ai-call-records li');
+  await expect(calls).toHaveCount(2);
+  await expect(calls.first()).toHaveCSS('border-top-width', '0px');
+  await expect(calls.nth(1)).toHaveCSS('border-top-width', '1px');
   await page.screenshot({ path: testInfo.outputPath('ai-result-desktop.png'), fullPage: true });
+  await page.keyboard.press('Escape');
+  state.job = {
+    ...completed,
+    evidence: completed.evidence.map((source) => ({
+      ...source,
+      news_id: 99,
+      source: 'trendradar:cls-telegraph',
+    })),
+  };
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith('/news/51/analysis')),
+    page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
+  ]);
+  await page.locator('.ai-facts .citation').click();
+  await expect(page.locator('.ai-snapshots mark')).toBeFocused();
+  await page.goBack();
+  await expect(page.getByRole('dialog')).toBeHidden();
   state.job = { ...completed, stale: true };
-  await page.getByRole('button', { name: '刷新解读' }).click();
+  await page.clock.fastForward(31000);
   await expect(page.getByText(/来源已修订。这份解读基于旧版本/)).toBeVisible();
+  await page.locator('.ai-facts .citation').click();
+  await expect(page.locator('.ai-snapshots mark')).toBeFocused();
+  await page.goBack();
+  await expect(page.getByRole('dialog')).toBeHidden();
   await page.getByRole('button', { name: '解读最新版本' }).click();
   expect(state.posts.at(-1)).toEqual({ retry: false });
+  await expect(page.getByText(/等待解读 · deepseek-flash/)).toBeVisible();
   state.job = {
     ...completed,
     status: 'uncertain',
@@ -256,14 +315,15 @@ test('AI：手动排队、引用快照、缺失数值、修订和有意重试', 
     error: '测试：上次调用中断',
     attempts: 1,
   };
-  await page.getByRole('button', { name: '刷新解读' }).click();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByText(/重试可能产生新费用/)).toBeVisible();
   await page.clock.fastForward(31000);
   expect(state.posts).toHaveLength(2);
   await page.getByRole('button', { name: '重试解读', exact: true }).click();
   expect(state.posts.at(-1)).toEqual({ retry: true });
+  await expect(page.getByText(/等待解读 · deepseek-flash/)).toBeVisible();
   state.job = { ...completed, stale: true };
-  await page.getByRole('button', { name: '刷新解读' }).click();
+  await page.clock.fastForward(31000);
   await page.setViewportSize({ width: 393, height: 852 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('ai-result-mobile.png'), fullPage: true });
@@ -277,7 +337,7 @@ test('AI：手动排队、引用快照、缺失数值、修订和有意重试', 
       title: item.title,
     },
   ];
-  await page.getByRole('link', { name: '设置', exact: true }).click();
+  await openSettings(page);
   await page.getByRole('link', { name: 'AI 解读记录', exact: true }).click();
   await page.getByRole('button', { name: item.title, exact: true }).click();
   await expect(page.locator('#ai-history-heading')).toBeFocused();
@@ -287,10 +347,11 @@ test('AI：手动排队、引用快照、缺失数值、修订和有意重试', 
 test('AI：预算等待和无效输出不显示为成功解读', async ({ page }) => {
   const { state, completed } = await fixtures(page);
   state.info.settings.enabled = true;
+  await page.clock.install();
   state.job = { ...completed, status: 'budget_wait', result: null, error: '本月预算不足' };
   await login(page, 'news=51');
   await expect(page.getByText(/预算不足，等待下月/)).toBeVisible();
-  await expect(page.getByRole('button', { name: '请求事件解读' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '请求解读' })).toHaveCount(0);
   state.job = {
     ...completed,
     status: 'invalid_output',
@@ -298,7 +359,7 @@ test('AI：预算等待和无效输出不显示为成功解读', async ({ page }
     error: '引用未通过校验',
     attempts: 3,
   };
-  await page.getByRole('button', { name: '刷新解读' }).click();
+  await page.clock.fastForward(31000);
   await expect(page.getByText('引用未通过校验', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '潜在影响 · 模型推断' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '重试解读', exact: true })).toHaveCount(0);

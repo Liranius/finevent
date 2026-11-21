@@ -1,0 +1,5 @@
+packages:
+  - '.'
+strictPeerDependencies: true
+engineStrict: true
+saveExact: true

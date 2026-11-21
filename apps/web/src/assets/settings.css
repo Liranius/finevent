@@ -1,7 +1,3 @@
-.workspace:has(.settings-index, .settings-back) {
-  min-height: 100dvh;
-}
-
 .settings-index h1 {
   margin: 0 0 24px;
   width: fit-content;
@@ -55,7 +51,11 @@
   outline-offset: -2px;
 }
 
-.settings-entries .q-item {
+.settings-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   min-height: 60px;
   padding: 10px 12px;
   color: var(--ink);
@@ -63,14 +63,23 @@
   border-radius: 4px;
 }
 
-.settings-entries .q-item + .q-item {
+.settings-entry + .settings-entry {
   border-top: 1px solid var(--rule);
 }
 
-.settings-entries .q-item:focus-visible {
+.settings-entry:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
   background: var(--highlight);
+}
+
+.settings-entry:hover {
+  background: var(--highlight);
+}
+
+.settings-entry-text {
+  display: grid;
+  gap: 4px;
 }
 
 .settings-label {
@@ -79,7 +88,7 @@
 }
 
 .settings-hint {
-  line-height: 1.4 !important;
+  line-height: 1.4;
   color: var(--muted);
   font-size: 13px;
 }
@@ -88,22 +97,11 @@
   color: var(--muted);
 }
 
-.settings-back.q-btn {
-  margin-bottom: 12px;
-  padding: 4px 8px;
-  min-height: 44px;
-  color: var(--accent);
-}
-
 .news-notification-history {
   margin-top: 24px;
 }
 
 @media (width <= 700px) {
-  :root:has(.settings-index) {
-    scroll-padding-bottom: calc(70px + env(safe-area-inset-bottom));
-  }
-
   .settings-index h1 {
     margin-bottom: 16px;
   }
@@ -124,7 +122,7 @@
     font-size: 18px;
   }
 
-  .settings-entries .q-item {
+  .settings-entry {
     padding-inline: 4px;
   }
 }
