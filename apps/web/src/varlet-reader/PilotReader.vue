@@ -25,6 +25,7 @@ import {
 } from '../news';
 import { dateError, feedQuery, readSearch } from '../news-search';
 import type { ReaderPosition } from '../workspace-navigation';
+import PilotArticlePager, { type ArticleSequence } from './PilotArticlePager.vue';
 import PilotSearch from './PilotSearch.vue';
 
 const emit = defineEmits<{ expired: []; back: [] }>();
@@ -96,14 +97,17 @@ function errorText(cause: unknown) {
 function sortTime(item: NewsEntry) {
   return byPublication.value ? item.published_at : item.first_seen;
 }
+function listParams(name: Section) {
+  if (name === 'results') return feedQuery(query.value);
+  return new URLSearchParams(name === 'important' ? { importance: '3' } : undefined);
+}
 async function fetchPage(name: Section, operation: Operation) {
   const target = feeds[name];
   const more = operation === 'more';
   target.loading = operation;
   target.failed = '';
   try {
-    const params = name === 'results' ? feedQuery(query.value) : new URLSearchParams();
-    if (name === 'important') params.set('importance', '3');
+    const params = listParams(name);
     if (more) params.set('cursor', target.cursor);
     const page = await api<NewsPage>('news?' + params.toString());
     if (disposed) return false;
@@ -221,7 +225,12 @@ function enter(event: MouseEvent, item: NewsEntry) {
   event.preventDefault();
   keyboardArticle = event.detail === 0 ? item.id : undefined;
   remember(section.value, event.currentTarget as HTMLElement);
-  void router.push({ name: 'news-detail', params: { id: item.id } });
+  const articleSequence: ArticleSequence = {
+    ids: feed.value.items.map((row) => row.id),
+    cursor: feed.value.cursor,
+    query: listParams(section.value).toString(),
+  };
+  void router.push({ name: 'news-detail', params: { id: item.id }, state: { articleSequence } });
 }
 async function showRoute(returning = false) {
   const current = ++navigation;
@@ -466,26 +475,33 @@ onUnmounted(() => {
       </div>
     </div>
   </main>
-  <main v-if="route.name === 'news-detail'" :key="route.fullPath" class="reader-scroll">
-    <article class="reading-column report-body">
-      <h1 ref="articleHeading" tabindex="-1">{{ articleTitle }}</h1>
-      <template v-if="article">
-        <p class="byline">
-          {{ sourceName(article.item.source) }} · {{ newsDetailTimes(article.item).published }}
-        </p>
-        <p class="story-text">{{ article.item.content }}</p>
-        <a
-          v-if="safeNewsURL(article.item.url)"
-          :href="safeNewsURL(article.item.url)"
-          target="_blank"
-          rel="noopener noreferrer"
-          >来源原文</a
-        >
-      </template>
-      <div v-else-if="detailError" role="alert">
-        {{ detailError }} <VarButton text @click="retryDetail">重试</VarButton>
-      </div>
-      <VarLoading v-else class="reader-status" aria-label="读取报道" />
-    </article>
+  <main v-if="route.name === 'news-detail'" :key="route.fullPath" class="reader-detail">
+    <div class="reader-scroll">
+      <article class="reading-column report-body">
+        <h1 ref="articleHeading" tabindex="-1">{{ articleTitle }}</h1>
+        <template v-if="article">
+          <p class="byline">
+            {{ sourceName(article.item.source) }} · {{ newsDetailTimes(article.item).published }}
+          </p>
+          <p class="story-text">{{ article.item.content }}</p>
+          <a
+            v-if="safeNewsURL(article.item.url)"
+            :href="safeNewsURL(article.item.url)"
+            target="_blank"
+            rel="noopener noreferrer"
+            >来源原文</a
+          >
+        </template>
+        <div v-else-if="detailError" role="alert">
+          {{ detailError }} <VarButton text @click="retryDetail">重试</VarButton>
+        </div>
+        <VarLoading v-else class="reader-status" aria-label="读取报道" />
+      </article>
+    </div>
+    <PilotArticlePager
+      :ready="!!article || !!detailError"
+      @keyboard-turn="keyboardArticle = $event"
+      @expired="emit('expired')"
+    />
   </main>
 </template>

@@ -28,6 +28,37 @@ body {
   grid-template-rows: auto minmax(0, 1fr);
 }
 
+.reader-detail {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.reader-detail > .reader-scroll {
+  flex: 1;
+}
+
+.article-pager {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: min(100%, 52rem);
+  margin-inline: auto;
+  padding: 0.5rem 1rem max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.article-pager p {
+  width: 100%;
+  margin: 0;
+}
+
+@media (pointer: fine) {
+  .article-pager {
+    justify-content: flex-end;
+  }
+}
+
 .reading-column {
   max-width: 52rem;
   margin-inline: auto;
