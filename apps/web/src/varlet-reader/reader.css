@@ -47,7 +47,12 @@ h1 {
   line-height: 1.35;
 }
 
-.feed-heading span,
+@media (pointer: coarse) {
+  .feed-refresh {
+    display: none;
+  }
+}
+
 .byline {
   color: var(--color-on-surface-variant);
   font-size: 0.875rem;

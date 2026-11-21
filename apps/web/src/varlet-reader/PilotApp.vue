@@ -5,10 +5,8 @@ import {
   Icon as VarIcon,
   Input as VarInput,
   Loading as VarLoading,
-  MenuSelect as VarMenuSelect,
-  MenuOption as VarMenuOption,
 } from '@varlet/ui';
-import { onMounted, onUnmounted, ref, watchEffect } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { api } from '../api';
@@ -22,46 +20,19 @@ const sessionFailed = ref(false);
 const busy = ref(false);
 const password = ref('');
 const error = ref('');
-const options = [
-  { label: '跟随系统', value: 'auto' },
-  { label: '日间', value: 'light' },
-  { label: '夜间', value: 'dark' },
-];
-const appearanceKey = 'finevent.appearance';
 const system = matchMedia('(prefers-color-scheme: dark)');
-const systemDark = ref(system.matches);
-const readSystem = () => {
-  systemDark.value = system.matches;
-};
-const mode = ref('auto');
-try {
-  mode.value = localStorage.getItem(appearanceKey) ?? 'auto';
-} catch {
-  /* Restricted storage. */
-}
-watchEffect(() => {
-  const dark = mode.value === 'dark' || (mode.value === 'auto' && systemDark.value);
+function applyAppearance() {
+  let dark = system.matches;
+  try {
+    const saved = localStorage.getItem('finevent.appearance');
+    if (saved === 'dark' || saved === 'light') dark = saved === 'dark';
+  } catch {
+    /* Use the system appearance when storage is unavailable. */
+  }
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document
     .querySelector('meta[name="theme-color"]')
     ?.setAttribute('content', getComputedStyle(document.body).backgroundColor);
-});
-const menuOpen = ref(false);
-const themeMenu = ref<{ $el: HTMLElement }>();
-const themeButton = ref<{ $el: HTMLButtonElement }>();
-function finishMenuClose() {
-  // Varlet returns focus to the menu wrapper on Escape or selection.
-  if (document.activeElement === themeMenu.value?.$el)
-    themeButton.value?.$el.focus({ preventScroll: true });
-}
-function choose(value: string) {
-  mode.value = value;
-  try {
-    if (value === 'auto') localStorage.removeItem(appearanceKey);
-    else localStorage.setItem(appearanceKey, value);
-  } catch {
-    /* Continue using the selection for this session. */
-  }
 }
 async function session() {
   checking.value = true;
@@ -91,10 +62,11 @@ async function login() {
   }
 }
 onMounted(() => {
-  system.addEventListener('change', readSystem);
+  applyAppearance();
+  system.addEventListener('change', applyAppearance);
   void session();
 });
-onUnmounted(() => system.removeEventListener('change', readSystem));
+onUnmounted(() => system.removeEventListener('change', applyAppearance));
 </script>
 
 <template>
@@ -103,38 +75,6 @@ onUnmounted(() => system.removeEventListener('change', readSystem));
       <VarButton text round aria-label="返回报道列表" @click="returnToList(router, 'news')"
         ><VarIcon name="arrow-left"
       /></VarButton>
-    </template>
-    <template #right>
-      <VarMenuSelect
-        ref="themeMenu"
-        v-model:show="menuOpen"
-        :model-value="mode"
-        placement="bottom-end"
-        @select="choose"
-        @close="finishMenuClose"
-      >
-        <VarButton
-          ref="themeButton"
-          text
-          round
-          aria-label="阅读外观"
-          aria-haspopup="menu"
-          :aria-expanded="menuOpen"
-          ><VarIcon name="palette"
-        /></VarButton>
-        <template #options>
-          <div role="menu" aria-label="阅读外观">
-            <VarMenuOption
-              v-for="option in options"
-              :key="option.value"
-              role="menuitemradio"
-              :aria-checked="option.value === mode"
-              :label="option.label"
-              :value="option.value"
-            />
-          </div>
-        </template>
-      </VarMenuSelect>
     </template>
   </VarAppBar>
   <RouterView v-if="signedIn" @expired="signedIn = false" />
