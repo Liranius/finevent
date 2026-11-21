@@ -28,7 +28,7 @@ import {
   type NewsPage,
   type Topic,
 } from '../news';
-import { addRecentSearch, dateError, feedQuery, readSearch, recentSearches } from '../news-search';
+import { dateError, feedQuery, readSearch } from '../news-search';
 import type { ReaderPosition } from '../workspace-navigation';
 import PilotArticlePager, { type ArticleSequence } from './PilotArticlePager.vue';
 import PilotSearch from './PilotSearch.vue';
@@ -42,8 +42,8 @@ const listing = computed(() => route.name === 'news' || results.value);
 const query = computed(() => readSearch(route.query));
 const byPublication = computed(() => results.value && query.value.order === 'published');
 const scrollport = ref<HTMLElement>();
-const keyword = ref('');
 const searchEntry = ref<HTMLElement>();
+const searchTrigger = ref<HTMLButtonElement>();
 const feedHeading = ref<HTMLElement>();
 const searchCollapse = ref(0);
 const compactSearch = computed(() => searchCollapse.value >= 0.5);
@@ -207,9 +207,7 @@ function remember(next: Section, selected?: HTMLElement, searchFocus = false) {
 }
 function visibleSearchControl() {
   if (results.value) return document.getElementById('reader-edit-search');
-  return compactSearch.value
-    ? document.getElementById('reader-search-icon')
-    : searchEntry.value?.querySelector('input');
+  return compactSearch.value ? document.getElementById('reader-search-icon') : searchTrigger.value;
 }
 function syncSearchEntry() {
   const rect = searchEntry.value?.getBoundingClientRect();
@@ -245,17 +243,7 @@ function openSearch() {
       query: route.query,
       state: { editingResults: route.fullPath },
     });
-  else
-    void router.push({
-      name: 'news-search',
-      query: keyword.value.trim() ? { q: keyword.value.trim() } : {},
-    });
-}
-function searchFromList(word: string) {
-  if (!word) return openSearch();
-  remember(section.value, undefined, true);
-  addRecentSearch(recentSearches(), word);
-  void router.push({ name: 'news-results', query: { q: word }, state: { freshResults: true } });
+  else void router.push({ name: 'news-search' });
 }
 function shortcut(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey)
@@ -503,12 +491,14 @@ onUnmounted(() => {
         :inert="compactSearch"
         :aria-hidden="compactSearch"
       >
-        <ReportSearchField
-          v-model="keyword"
-          maxlength="100"
-          :is-show-form-details="false"
-          @search="searchFromList"
-        />
+        <ReportSearchField model-value="" inert aria-hidden="true" />
+        <button
+          ref="searchTrigger"
+          type="button"
+          class="feed-search-trigger"
+          aria-label="搜索报道标题或正文"
+          @click="openSearch"
+        ></button>
       </div>
       <div ref="feedHeading" class="feed-heading">
         <VarTabs

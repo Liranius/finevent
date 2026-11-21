@@ -18,7 +18,7 @@
 
 从栏目或搜索结果打开详情后，可用「上一篇」「下一篇」沿进入时的顺序阅读，键盘可用 K、J。刷新详情后仍可换篇。维护者已在小米真机验收换篇版本（`382b1fc`）。连续读过几篇后，按一次系统返回即可回到最初点开的报道，并从原来的屏幕位置接着读。[详情换篇](../apps/web/src/varlet-reader/PilotArticlePager.vue)
 
-维护者已在小米真机验收「全部／重要」改用 Varlet Tabs 的版本（`a348760`）。当前预览使用 [ReportSearchField.vue](../apps/web/src/varlet-reader/ReportSearchField.vue)。在列表输入关键词并提交即可查看结果，空框提交可进入独立搜索页。手机向下阅读时，吸顶栏目右侧的放大镜可带着已输入的关键词打开独立搜索页，返回后接着读。此次调整待小米复验。
+维护者已在小米真机验收「全部／重要」改用 Varlet Tabs 的版本（`a348760`）。当前预览的列表入口和搜索页共用小尺寸 [ReportSearchField.vue](../apps/web/src/varlet-reader/ReportSearchField.vue)。点列表顶部搜索框或吸顶栏目右侧的放大镜，会进入搜索页并聚焦关键词框。系统返回后可在原栏目接着读。此次调整待小米复验。
 
 报道条目已接入规则分类与重要性。手机读者可以在详情查看完整提及行业，桌面列表另显示前两个行业。手机预览在 60 篇留存快讯前加入了 7 篇署名「演示编辑部」的样例。「全部」首屏可对照重要、多分类、未分类和分类中的条目，「重要」可连续换篇。在现有预览库上运行 `go -C apps/server run ./testdata/varlet-preview` 可重放这批样例，API 重启并补齐分类后也可用它恢复待分类示例。条目标记待小米验收。[演示数据](../apps/server/testdata/varlet-preview/main.go)
 

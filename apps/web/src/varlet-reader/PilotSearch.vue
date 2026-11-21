@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button as VarButton, Input as VarInput } from '@varlet/ui';
+import { Button as VarButton } from '@varlet/ui';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -17,12 +17,13 @@ import {
   writeRecentSearches,
 } from '../news-search';
 import PilotSearchSelect from './PilotSearchSelect.vue';
+import ReportSearchField from './ReportSearchField.vue';
 
 const emit = defineEmits<{ expired: []; back: [] }>();
 const route = useRoute();
 const router = useRouter();
 const draft = ref(readSearch(route.query));
-const keyword = ref<InstanceType<typeof VarInput>>();
+const keyword = ref<InstanceType<typeof ReportSearchField>>();
 const recent = ref(recentSearches());
 const hasFilters = computed(() =>
   Object.keys(searchLocation(draft.value)).some((key) => key !== 'q'),
@@ -103,18 +104,14 @@ onUnmounted(() => {
   <main class="reader-scroll" aria-label="搜索报道">
     <div class="reading-column search-page">
       <form role="search" novalidate @submit.prevent="submit()">
-        <VarInput
+        <ReportSearchField
           ref="keyword"
           v-model="draft.q"
-          placeholder="搜索标题或正文"
-          aria-label="标题或正文"
           maxlength="100"
-          enterkeyhint="search"
-          autocomplete="off"
+          @search="submit"
           @compositionstart="composing = true"
           @compositionend="composing = false"
           @keydown.esc="!$event.isComposing && !composing && emit('back')"
-          @keydown.enter="($event.isComposing || composing) && $event.preventDefault()"
         />
         <VarButton
           class="search-disclosure"
