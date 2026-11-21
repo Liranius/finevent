@@ -15,6 +15,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import { useRoute, useRouter } from 'vue-router';
 
 import { api, ApiError } from '../api';
+import QuotedText from '../components/QuotedText.vue';
 import {
   newsDayHeading,
   importanceName,
@@ -32,6 +33,8 @@ import { dateError, feedQuery, readSearch } from '../news-search';
 import type { ReaderPosition } from '../workspace-navigation';
 import PilotArticlePager, { type ArticleSequence } from './PilotArticlePager.vue';
 import PilotSearch from './PilotSearch.vue';
+import ReportAnalysis from './ReportAnalysis.vue';
+import ReportCalendarLinks from './ReportCalendarLinks.vue';
 import ReportCollectionRecord from './ReportCollectionRecord.vue';
 import ReportSearchField from './ReportSearchField.vue';
 
@@ -49,6 +52,28 @@ const feedHeading = ref<HTMLElement>();
 const searchCollapse = ref(0);
 const compactSearch = computed(() => searchCollapse.value >= 0.5);
 const articleHeading = ref<HTMLElement>();
+const story = ref<HTMLElement>();
+const citation = ref('');
+async function locateQuote(quote: string) {
+  citation.value = quote;
+  await nextTick();
+  const target = story.value?.querySelector('mark') ?? articleHeading.value?.querySelector('mark');
+  target?.focus();
+  target?.scrollIntoView({ block: 'center' });
+}
+const eventReturn = ref<{ id: string; top?: number; sections: string[]; collection: boolean }>();
+let footerReady = 0;
+async function sectionReady() {
+  if (++footerReady !== 2 || !eventReturn.value) return;
+  await nextTick();
+  const saved = eventReturn.value;
+  if (!saved || document.activeElement !== document.body) return;
+  const link = document.getElementById('linked-event-' + saved.id);
+  const port = link?.closest('.reader-scroll');
+  if (!link || !port) return;
+  link.focus({ preventScroll: true });
+  if (saved.top !== undefined) port.scrollTop += link.getBoundingClientRect().top - saved.top;
+}
 const sections = { all: '全部', important: '重要' } as const;
 type Section = keyof typeof sections | 'results';
 type Operation = 'refresh' | 'more';
@@ -324,6 +349,28 @@ async function showRoute(returning = false) {
   interruptedRestore = undefined;
   if (route.name === 'news-search') return;
   if (!listing.value) {
+    footerReady = 0;
+    citation.value = '';
+    const state = router.options.history.state;
+    eventReturn.value =
+      state.linkedReport === Number(route.params.id) && typeof state.linkedEvent === 'string'
+        ? {
+            id: state.linkedEvent,
+            top: typeof state.linkRowTop === 'number' ? state.linkRowTop : undefined,
+            sections: Array.isArray(state.expanded)
+              ? state.expanded.filter((v): v is string => typeof v === 'string')
+              : [],
+            collection: state.collectionExpanded === true,
+          }
+        : undefined;
+    if (eventReturn.value)
+      router.options.history.replace(route.fullPath, {
+        linkedReport: null,
+        linkedEvent: null,
+        expanded: null,
+        collectionExpanded: null,
+        linkRowTop: null,
+      });
     restoring.value = false;
     article.value = undefined;
     detailError.value = '';
@@ -654,7 +701,12 @@ onUnmounted(() => {
             }}</VarChip
           >
         </p>
-        <h1 ref="articleHeading" tabindex="-1">{{ articleTitle }}</h1>
+        <h1 ref="articleHeading" tabindex="-1">
+          <QuotedText
+            :text="articleTitle"
+            :quote="article?.item.content?.includes(citation) ? '' : citation"
+          />
+        </h1>
         <template v-if="article">
           <p class="byline report-source">
             {{ sourceName(article.item.source) }}
@@ -671,8 +723,32 @@ onUnmounted(() => {
               topicText(article.item.classification.industries, topics?.industries, '、')
             }}
           </p>
-          <ReportCollectionRecord :detail="article" @keyboard-open="keyboardArticle = $event" />
-          <p class="story-text">{{ article.item.content || '来源未提供正文，仅保留标题。' }}</p>
+          <ReportCollectionRecord
+            :detail="article"
+            :initially-open="eventReturn?.collection"
+            :open-sections="eventReturn?.sections"
+            @keyboard-open="keyboardArticle = $event"
+          />
+          <p ref="story" class="story-text">
+            <QuotedText
+              :text="article.item.content || '来源未提供正文，仅保留标题。'"
+              :quote="citation"
+            />
+          </p>
+          <div class="report-followup">
+            <ReportAnalysis
+              :article="article.item"
+              :open-sections="eventReturn?.sections"
+              @ready="sectionReady"
+              @expired="emit('expired')"
+              @cite="locateQuote"
+            />
+            <ReportCalendarLinks
+              :article="article.item"
+              @ready="sectionReady"
+              @expired="emit('expired')"
+            />
+          </div>
         </template>
         <div v-else-if="detailError" role="alert">
           {{ detailError }} <VarButton text @click="retryDetail">重试</VarButton>

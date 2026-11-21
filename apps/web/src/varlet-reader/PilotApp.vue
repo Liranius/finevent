@@ -15,7 +15,8 @@ import { returnToList, sectionBack } from '../workspace-navigation';
 const router = useRouter();
 const route = useRoute();
 const back = computed(() => {
-  if (route.name === 'news-detail') return sectionBack(router, route);
+  if (route.name === 'news-detail' || route.name === 'calendar-event')
+    return sectionBack(router, route);
   if (
     route.name === 'news-search' &&
     typeof router.options.history.state.editingResults === 'string'
@@ -26,7 +27,13 @@ const back = computed(() => {
   return { label: '报道列表', go: () => returnToList(router, 'news') };
 });
 const title = computed(() =>
-  route.name === 'news-search' ? '搜索报道' : route.name === 'news-results' ? '搜索结果' : '报道',
+  route.name === 'news-search'
+    ? '搜索报道'
+    : route.name === 'news-results'
+      ? '搜索结果'
+      : route.name === 'calendar-event'
+        ? '关联日程'
+        : '报道',
 );
 const signedIn = ref(false);
 const checking = ref(true);
@@ -96,7 +103,12 @@ onUnmounted(() => system.removeEventListener('change', applyAppearance));
       /></VarButton>
     </template>
   </VarAppBar>
-  <RouterView v-if="signedIn" @expired="signedIn = false" @back="back.go()" />
+  <RouterView
+    v-if="signedIn"
+    :key="route.name === 'calendar-event' ? route.fullPath : 'reports'"
+    @expired="signedIn = false"
+    @back="back.go()"
+  />
   <main v-else class="login">
     <VarLoading v-if="checking" aria-label="检查登录状态" />
     <div v-else-if="sessionFailed" role="alert">

@@ -22,7 +22,9 @@
 
 报道条目已接入规则分类与重要性。手机读者可以在详情查看完整提及行业，桌面列表另显示前两个行业。手机预览在 60 篇留存快讯前加入了 7 篇署名「演示编辑部」的样例。「全部」首屏可对照重要、多分类、未分类和分类中的条目，「重要」可连续换篇。在现有预览库上运行 `go -C apps/server run ./testdata/varlet-preview` 可重放这批样例，API 重启并补齐分类后也可用它恢复待分类示例。条目标记待小米验收。[演示数据](../apps/server/testdata/varlet-preview/main.go)
 
-详情页已补齐规则类别与重要性、来源原文和首次记录时间。时间旁的「收录记录」可核对秒级时间、命中规则、跨来源报道及历史版本。直接来源与 TrendRadar 的首次记录分别标明；缺少发布时间或正文时就地说明。预览中，「降准观察」的跨来源报道关联到「演示资料室」的摘录，打开后可核对上游首次记录、入库时间和第 1 版正文。此版详情待小米验收。[收录记录](../apps/web/src/varlet-reader/ReportCollectionRecord.vue)
+详情页已补齐规则类别与重要性、来源原文和首次记录时间。时间旁的「收录记录」可核对秒级时间、命中规则、跨来源报道及历史版本。直接来源与 TrendRadar 的首次记录分别标明；缺少发布时间或正文时就地说明。预览中，「降准观察」的跨来源报道关联到「演示资料室」的摘录，打开后可核对上游首次记录、入库时间和第 1 版正文。维护者在小米验收确认此版（`814696d`）详情信息完整。[收录记录](../apps/web/src/varlet-reader/ReportCollectionRecord.vue)
+
+报道文末已接入 [AI 解读与引用](../apps/web/src/varlet-reader/ReportAnalysis.vue) 和[关联日程](../apps/web/src/varlet-reader/ReportCalendarLinks.vue)。当前版本的本文引文可定位原句，跨来源或旧版本引文读取冻结快照。日程由读者查找、填写依据后确认，版本冲突时可保留草稿并重新核对。小米预览的「降准观察」附一份标明演示的解读和两项可核对的日程，样例不调用模型。生成数据时通过 `-origin` 传入手机所用的预览源地址，使演示日程的原文链接可从手机打开。文末两项功能待真机验收。TODO: 文末内容补齐后，按维护者的真机反馈统一调整详情交互，具体问题待汇总。
 
 从仓库根目录运行 `pnpm test:e2e:pilot` 构建并验证试点。手工预览先运行 `pnpm --filter @finevent/web build:pilot`，再运行 `pnpm --filter @finevent/web preview:pilot`，默认访问本机 4194 端口的 `/finevent/news`。通过 `FINEVENT_API_TARGET` 指定 Go API。手机 HTTPS 使用 `FINEVENT_PILOT_HOST`、`FINEVENT_PILOT_PORT`、`FINEVENT_PILOT_CERT`、`FINEVENT_PILOT_KEY`，后端所配 Origin 须匹配。预览响应头读取正式 Nginx 配置，明暗主题和图标字体在构建时输出为同源文件。[试点构建](../apps/web/vite.pilot.config.ts) · [阅读交互](../apps/web/src/varlet-reader/PilotReader.vue)
 
