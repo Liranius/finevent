@@ -293,6 +293,41 @@ for (const mobile of [false, true]) {
         .poll(() => selected.evaluate((el) => el.getBoundingClientRect().top))
         .toBeCloseTo(top, 0);
     });
+    test('栏目右侧始终能打开搜索，返回后保留原阅读位置', async ({ page }) => {
+      await feed(page, false);
+      await page.goto('./news');
+      const list = page.getByRole('main', { name: '报道列表' });
+      const search = list.getByRole('button', { name: '搜索报道', exact: true });
+      const tabs = list.getByRole('tablist');
+      const rows = list.getByRole('link');
+
+      async function searchAndReturn() {
+        await expect(search).toHaveCount(1);
+        await expect(search).toBeInViewport();
+        await expect(tabs).toBeInViewport();
+        const button = (await search.boundingBox())!;
+        const bar = (await tabs.boundingBox())!;
+        expect(button.x).toBeGreaterThanOrEqual(bar.x + bar.width);
+        expect(button.y + button.height / 2).toBeGreaterThanOrEqual(bar.y);
+        expect(button.y + button.height / 2).toBeLessThanOrEqual(bar.y + bar.height);
+        if (mobile) await search.tap();
+        else await search.press('Enter');
+        await expect(page.getByRole('textbox', { name: '标题或正文' })).toBeFocused();
+        await page.goBack();
+        await expect(search).toBeFocused();
+      }
+
+      await expect(rows.first()).toBeInViewport();
+      await searchAndReturn();
+      await rows.last().scrollIntoViewIfNeeded();
+      await expect(rows).toHaveCount(60);
+      const row = rows.nth(40);
+      await row.scrollIntoViewIfNeeded();
+      const top = () => row.evaluate((el) => el.getBoundingClientRect().top);
+      const before = await top();
+      await searchAndReturn();
+      await expect.poll(top).toBeCloseTo(before, 0);
+    });
     test('从重要第二页搜索全部，读完详情再修改搜索并回到原栏目', async ({ page }) => {
       await feed(page, false);
       await page.route('**/api/v1/news/meta', (route) =>
@@ -650,41 +685,6 @@ test.describe('触摸登录', () => {
 
 test.describe('手机列表手势', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test('顶部搜索随内容滚出，深读时可从吸顶栏目右侧搜索，回到顶部恢复宽入口', async ({ page }) => {
-    await feed(page, false);
-    await page.route('**/api/v1/news/meta', (route) =>
-      route.fulfill({ json: { categories: [], industries: [], sources: [] } }),
-    );
-    await page.goto('./news');
-    const list = page.getByRole('main', { name: '报道列表' });
-    const search = list.getByRole('button', { name: '搜索报道' });
-    const tabs = list.getByRole('tablist');
-    const keyword = page.getByRole('textbox', { name: '标题或正文' });
-    await expect(search).toHaveText('搜索报道');
-    await search.tap();
-    await expect(keyword).toBeFocused();
-    await page.goBack();
-    await expect(search).toBeFocused();
-    await list.getByRole('link').nth(16).scrollIntoViewIfNeeded();
-    const offset = await list.evaluate((el) => el.scrollTop);
-    await expect(search).toHaveCount(1);
-    await expect(search).toHaveText('');
-    await expect(tabs).toBeInViewport();
-    const compact = await search.boundingBox();
-    const bar = await tabs.boundingBox();
-    expect(compact!.x).toBeGreaterThanOrEqual(bar!.x + bar!.width);
-    await search.tap();
-    await expect(keyword).toBeFocused();
-    await page.goBack();
-    await expect(search).toBeFocused();
-    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeCloseTo(offset, 0);
-    await list.evaluate((el) => el.scrollBy(0, -60));
-    await expect(search).toHaveText('');
-    await list.evaluate((el) => el.scrollTo(0, 0));
-    await expect(search).toHaveText('搜索报道');
-    await expect(search).toBeFocused();
-  });
-
   test('短拉和斜滑不刷新，顶部完整下拉只发一次请求', async ({ page }) => {
     const requests = await feed(page);
     await page.goto('./');

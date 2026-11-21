@@ -41,10 +41,6 @@ const listing = computed(() => route.name === 'news' || results.value);
 const query = computed(() => readSearch(route.query));
 const byPublication = computed(() => results.value && query.value.order === 'published');
 const scrollport = ref<HTMLElement>();
-const searchEntry = ref<HTMLElement>();
-const feedHeading = ref<HTMLElement>();
-const searchCollapse = ref(0);
-const compactSearch = computed(() => searchCollapse.value >= 0.5);
 const articleHeading = ref<HTMLElement>();
 const sections = { all: '全部', important: '重要' } as const;
 type Section = keyof typeof sections | 'results';
@@ -179,7 +175,7 @@ function positionKey(name: Section) {
 }
 function remember(next: Section, selected?: HTMLElement, searchFocus = false) {
   const port = scrollport.value!;
-  const top = feedHeading.value?.getBoundingClientRect().bottom ?? port.getBoundingClientRect().top;
+  const top = port.getBoundingClientRect().top;
   const anchor =
     selected ??
     Array.from(port.querySelectorAll<HTMLElement>('[data-report-id]')).find(
@@ -202,37 +198,6 @@ function remember(next: Section, selected?: HTMLElement, searchFocus = false) {
       scrollTop: port.scrollTop,
     },
   });
-}
-function visibleSearchButton() {
-  return document.getElementById(
-    compactSearch.value ? 'reader-search-icon' : 'reader-search-button',
-  );
-}
-function syncSearchEntry() {
-  const rect = searchEntry.value?.getBoundingClientRect();
-  const port = scrollport.value;
-  const top = port?.getBoundingClientRect().top ?? 0;
-  if (port && feedHeading.value) {
-    // Keep keyboard-scrolled reports below the visible toolbar.
-    port.style.setProperty(
-      '--feed-header-height',
-      feedHeading.value.getBoundingClientRect().bottom - top + 'px',
-    );
-  }
-  const previous = compactSearch.value;
-  const focused = document.activeElement;
-  searchCollapse.value = rect?.height
-    ? Math.min(1, Math.max(0, (top - rect.top) / rect.height))
-    : 0;
-  if (
-    previous !== compactSearch.value &&
-    (focused?.id === 'reader-search-button' || focused?.id === 'reader-search-icon')
-  ) {
-    void nextTick(() => {
-      if (document.activeElement === focused || document.activeElement === document.body)
-        visibleSearchButton()?.focus({ preventScroll: true });
-    });
-  }
 }
 function openSearch() {
   remember(section.value, undefined, true);
@@ -393,11 +358,8 @@ async function showRoute(returning = false) {
       }
     } else if (saved?.lastSelected) scrollport.value.scrollTop = 0;
   }
-  syncSearchEntry();
-  await nextTick();
-  if (current !== navigation) return;
   if (returning && document.activeElement === document.body) {
-    const searchControl = visibleSearchButton();
+    const searchControl = document.getElementById('reader-search-button');
     if (state.searchFocus) searchControl?.focus({ preventScroll: true });
     else if (saved?.lastSelected)
       (row ?? document.getElementById('reader-tab-' + section.value) ?? searchControl)?.focus({
@@ -450,7 +412,6 @@ function rememberOnExit() {
   if (listing.value) remember(section.value);
 }
 onMounted(() => {
-  window.addEventListener('resize', syncSearchEntry);
   window.addEventListener('pagehide', rememberOnExit);
   window.addEventListener('keydown', shortcut);
   const entry = performance.getEntriesByType('navigation')[0] as
@@ -459,7 +420,6 @@ onMounted(() => {
   void showRoute(entry?.type === 'back_forward');
 });
 onUnmounted(() => {
-  window.removeEventListener('resize', syncSearchEntry);
   window.removeEventListener('pagehide', rememberOnExit);
   window.removeEventListener('keydown', shortcut);
   navigation++;
@@ -476,162 +436,141 @@ onUnmounted(() => {
   />
   <main
     v-show="listing"
-    ref="scrollport"
-    class="reader-list reader-scroll"
+    class="reader-list"
     :class="{ 'feed-home': route.name === 'news' }"
     :aria-label="results ? '搜索结果' : '报道列表'"
-    @scroll.passive="syncSearchEntry"
   >
-    <div class="feed-toolbar">
-      <div v-if="route.name === 'news'" ref="searchEntry" class="feed-search-entry">
-        <VarButton
-          id="reader-search-button"
-          class="feed-search-field"
-          block
-          size="large"
-          :elevation="false"
-          :inert="searchCollapse === 1"
-          :tabindex="compactSearch ? -1 : 0"
-          @click="openSearch"
-          ><VarIcon name="magnify" aria-hidden="true" />搜索报道</VarButton
+    <div class="feed-heading">
+      <VarTabs
+        v-if="route.name === 'news'"
+        role="tablist"
+        aria-label="报道栏目"
+        :active="section"
+        @update:active="changeSection"
+      >
+        <VarTab
+          v-for="(label, name) in sections"
+          :id="'reader-tab-' + name"
+          :key="name"
+          :name="name"
+          role="tab"
+          :aria-selected="section === name"
+          aria-controls="reader-feed-panel"
+          :tabindex="section === name ? 0 : -1"
+          @keydown="tabKey($event, name)"
+          >{{ label }}</VarTab
         >
-      </div>
-      <div ref="feedHeading" class="feed-heading">
-        <VarTabs
-          v-if="route.name === 'news'"
-          role="tablist"
-          aria-label="报道栏目"
-          :active="section"
-          @update:active="changeSection"
-        >
-          <VarTab
-            v-for="(label, name) in sections"
-            :id="'reader-tab-' + name"
-            :key="name"
-            :name="name"
-            role="tab"
-            :aria-selected="section === name"
-            aria-controls="reader-feed-panel"
-            :tabindex="section === name ? 0 : -1"
-            @keydown="tabKey($event, name)"
-            >{{ label }}</VarTab
-          >
-        </VarTabs>
-        <strong v-else-if="results" class="result-query">{{ query.q || '全部匹配报道' }}</strong>
-        <VarButton v-if="results" id="reader-search-button" text @click="openSearch">
-          <VarIcon name="magnify" aria-hidden="true" />修改搜索
-        </VarButton>
-        <VarButton
-          v-else
-          id="reader-search-icon"
-          class="feed-search-icon"
-          text
-          round
-          aria-label="搜索报道"
-          :inert="searchCollapse === 0"
-          :tabindex="compactSearch ? 0 : -1"
-          :style="{ '--search-collapse': searchCollapse }"
-          @click="openSearch"
-          ><VarIcon name="magnify" />
-        </VarButton>
-        <VarButton
-          class="feed-refresh"
-          text
-          round
-          aria-label="刷新报道"
-          :disabled="!!feed.loading || restoring"
-          @click="load('refresh')"
-          ><VarIcon name="refresh"
-        /></VarButton>
-      </div>
+      </VarTabs>
+      <strong v-else-if="results" class="result-query">{{ query.q || '全部匹配报道' }}</strong>
+      <VarButton
+        id="reader-search-button"
+        text
+        :round="!results"
+        :class="{ 'feed-search-icon': !results }"
+        :aria-label="results ? '修改搜索' : '搜索报道'"
+        @click="openSearch"
+        ><VarIcon name="magnify" aria-hidden="true" /><template v-if="results">修改搜索</template>
+      </VarButton>
+      <VarButton
+        class="feed-refresh"
+        text
+        round
+        aria-label="刷新报道"
+        :disabled="!!feed.loading || restoring"
+        @click="load('refresh')"
+        ><VarIcon name="refresh"
+      /></VarButton>
     </div>
     <div
       id="reader-feed-panel"
+      ref="scrollport"
       :role="route.name === 'news' ? 'tabpanel' : undefined"
       :aria-labelledby="route.name === 'news' ? 'reader-tab-' + section : undefined"
-      class="reading-column"
+      class="reader-scroll"
       @touchstart.capture.passive="startPull"
       @touchmove.capture.passive="movePull"
     >
-      <VarPullRefresh
-        :model-value="feed.loading === 'refresh' && feed.pages > 0"
-        :disabled="!!feed.loading || pullBlocked || restoring"
-        @refresh="refresh"
-      >
-        <VarList
-          :loading="!!feed.loading"
-          :finished="!feed.cursor || !listing || restoring"
-          :finished-text="
-            feed.items.length ? '已读到列表末尾' : results ? '没有匹配的报道' : '暂无报道'
-          "
-          :error="!!feed.failed"
-          :immediate-check="false"
-          :offset="80"
-          @load="load('more')"
+      <div class="reading-column">
+        <VarPullRefresh
+          :model-value="feed.loading === 'refresh' && feed.pages > 0"
+          :disabled="!!feed.loading || pullBlocked || restoring"
+          @refresh="refresh"
         >
-          <section v-for="[day, rows] in groups" :key="day">
-            <h2 class="feed-day">{{ day }}</h2>
-            <a
-              v-for="{ item, clock } in rows"
-              :id="rowId(item.id)"
-              :key="item.id"
-              :data-report-id="item.id"
-              class="report-link"
-              :href="router.resolve({ name: 'news-detail', params: { id: item.id } }).href"
-              @click="enter($event, item)"
-            >
-              <VarCell border ripple>
-                <VarChip
-                  v-if="item.classification?.importance === 3"
-                  class="report-importance"
-                  type="primary"
-                  size="small"
-                  title="规则判定为重要"
-                  >重要</VarChip
-                >
-                <strong>{{ item.display_title || item.title }}</strong>
-                <VarEllipsis
-                  v-if="item.excerpt"
-                  class="report-excerpt"
-                  :line-clamp="2"
-                  :tooltip="false"
-                  >{{ item.excerpt }}</VarEllipsis
-                >
-                <template #description>
-                  <div class="report-metadata">
-                    <div>{{ sourceName(item.source) }} · {{ clock }}</div>
-                    <div>
-                      {{ categoryText(item) }}
-                      <span
-                        v-if="item.classification?.industries?.length"
-                        class="report-industries"
-                      >
-                        提及：{{
-                          topicText(
-                            item.classification.industries.slice(0, 2),
-                            topics?.industries,
-                            '、',
-                          )
-                        }}
-                      </span>
-                    </div>
-                  </div>
-                </template>
-              </VarCell>
-            </a>
-          </section>
-          <template #error
-            ><div role="alert">
-              {{ feed.message }}
-              <VarButton text @click.stop="retryList">重试</VarButton>
-            </div></template
+          <VarList
+            :loading="!!feed.loading"
+            :finished="!feed.cursor || !listing || restoring"
+            :finished-text="
+              feed.items.length ? '已读到列表末尾' : results ? '没有匹配的报道' : '暂无报道'
+            "
+            :error="!!feed.failed"
+            :immediate-check="false"
+            :offset="80"
+            @load="load('more')"
           >
-          <template
-            v-if="feed.failed || feed.loading || !listing || restoring"
-            #finished
-          ></template>
-        </VarList>
-      </VarPullRefresh>
+            <section v-for="[day, rows] in groups" :key="day">
+              <h2 class="feed-day">{{ day }}</h2>
+              <a
+                v-for="{ item, clock } in rows"
+                :id="rowId(item.id)"
+                :key="item.id"
+                :data-report-id="item.id"
+                class="report-link"
+                :href="router.resolve({ name: 'news-detail', params: { id: item.id } }).href"
+                @click="enter($event, item)"
+              >
+                <VarCell border ripple>
+                  <VarChip
+                    v-if="item.classification?.importance === 3"
+                    class="report-importance"
+                    type="primary"
+                    size="small"
+                    title="规则判定为重要"
+                    >重要</VarChip
+                  >
+                  <strong>{{ item.display_title || item.title }}</strong>
+                  <VarEllipsis
+                    v-if="item.excerpt"
+                    class="report-excerpt"
+                    :line-clamp="2"
+                    :tooltip="false"
+                    >{{ item.excerpt }}</VarEllipsis
+                  >
+                  <template #description>
+                    <div class="report-metadata">
+                      <div>{{ sourceName(item.source) }} · {{ clock }}</div>
+                      <div>
+                        {{ categoryText(item) }}
+                        <span
+                          v-if="item.classification?.industries?.length"
+                          class="report-industries"
+                        >
+                          提及：{{
+                            topicText(
+                              item.classification.industries.slice(0, 2),
+                              topics?.industries,
+                              '、',
+                            )
+                          }}
+                        </span>
+                      </div>
+                    </div>
+                  </template>
+                </VarCell>
+              </a>
+            </section>
+            <template #error
+              ><div role="alert">
+                {{ feed.message }}
+                <VarButton text @click.stop="retryList">重试</VarButton>
+              </div></template
+            >
+            <template
+              v-if="feed.failed || feed.loading || !listing || restoring"
+              #finished
+            ></template>
+          </VarList>
+        </VarPullRefresh>
+      </div>
     </div>
   </main>
   <main v-if="route.name === 'news-detail'" :key="route.fullPath" class="reader-detail">
