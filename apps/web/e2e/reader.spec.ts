@@ -5,31 +5,34 @@ function report(id: number) {
     id,
     source: 'wallstreetcn',
     title: '报道 ' + id,
+    excerpt: id % 2 ? '来源摘要 ' + id : '',
     content: '第 ' + id + ' 篇的完整正文。',
-    first_seen: 1795000000,
+    first_seen:
+      Date.parse(id <= 15 ? '2026-11-21T00:01:00+08:00' : '2026-11-20T23:59:00+08:00') / 1000,
     published_at: 1795000000,
     url: '',
   };
 }
-async function feed(page: Page) {
-  let failMore = true;
+async function feed(page: Page, failMore = true) {
   let refreshCount = 0;
   await page.route('**/api/v1/session', (route) =>
     route.fulfill({ json: { authenticated: true } }),
   );
   await page.route(/\/api\/v1\/news(?:\?.*)?$/, (route) => {
-    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    const query = new URL(route.request().url()).searchParams;
+    const cursor = query.get('cursor');
+    const important = query.get('importance') === '3';
     if (cursor && failMore) {
       failMore = false;
       return route.fulfill({ status: 503, json: { error: '续载失败' } });
     }
     if (!cursor) refreshCount++;
-    const start = cursor ? 31 : 1;
+    const start = (cursor ? 31 : 1) + (important ? 15 : 0);
     return route.fulfill({
       json: {
         // A report can arrive ahead of the cursor between the two requests.
-        total: cursor ? 61 : 60,
-        items: Array.from({ length: 30 }, (_, i) => report(start + i)),
+        total: (important ? 40 : 60) + (cursor ? 1 : 0),
+        items: Array.from({ length: important && cursor ? 10 : 30 }, (_, i) => report(start + i)),
         next: cursor ? '' : 'second',
       },
     });
@@ -45,6 +48,64 @@ for (const mobile of [false, true]) {
     test.use({
       viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 900 },
       hasTouch: mobile,
+    });
+    test('两个栏目各自恢复分页和位置，从重要详情返回仍能接着读', async ({ page }) => {
+      await feed(page, false);
+      await page.clock.install({ time: new Date('2026-11-21T12:00:00+08:00') });
+      await page.goto('./');
+      const all = page.getByRole('button', { name: '全部', exact: true });
+      const important = page.getByRole('button', { name: '重要', exact: true });
+      const activate = (control: typeof all) => (mobile ? control.tap() : control.press('Enter'));
+      const rows = page.getByRole('main').getByRole('link');
+      await expect(all).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('heading', { name: '今天' })).toHaveCount(1);
+      await expect(page.getByRole('heading', { name: '昨天' })).toHaveCount(1);
+      await expect(rows.first()).toContainText('来源摘要 1');
+      await expect(rows.nth(1)).not.toContainText('来源摘要');
+      await rows.last().scrollIntoViewIfNeeded();
+      await expect(rows).toHaveCount(60);
+      const allRow = page.getByRole('link', { name: /^报道 41\b/ });
+      const top = (row: typeof allRow) => row.evaluate((el) => el.getBoundingClientRect().top);
+      await allRow.scrollIntoViewIfNeeded();
+      const allTop = await top(allRow);
+      // Switching must be possible from page two without first scrolling to the top.
+      await expect(important).toBeInViewport();
+      await activate(important);
+      await expect(important).toHaveAttribute('aria-pressed', 'true');
+      await expect(rows.first()).toContainText('报道 16');
+      await expect(page.getByRole('heading', { name: '今天' })).toHaveCount(0);
+      await rows.last().scrollIntoViewIfNeeded();
+      await expect(rows).toHaveCount(40);
+      const importantRow = page.getByRole('link', { name: /^报道 49\b/ });
+      await importantRow.scrollIntoViewIfNeeded();
+      const importantTop = await top(importantRow);
+      await activate(importantRow);
+      await expect(page.getByText(report(49).content)).toBeVisible();
+      // Reloading the detail discards both in-memory feeds.
+      await page.reload();
+      await expect(page.getByText(report(49).content)).toBeVisible();
+      if (mobile) await page.goBack();
+      else await page.getByRole('button', { name: '返回报道列表' }).press('Enter');
+      await expect(important).toHaveAttribute('aria-pressed', 'true');
+      await expect(importantRow).toBeFocused();
+      await expect.poll(() => top(importantRow)).toBeCloseTo(importantTop, 0);
+      if (!mobile) {
+        await page.route(
+          '**/api/v1/news?cursor=second',
+          (route) => route.fulfill({ status: 503, json: { error: '恢复第二页失败' } }),
+          { times: 1 },
+        );
+      }
+      await activate(all);
+      if (!mobile) {
+        await expect(page.getByRole('alert')).toContainText('恢复第二页失败');
+        await page.getByRole('button', { name: '重试' }).press('Enter');
+      }
+      await expect(rows).toHaveCount(60);
+      await expect.poll(() => top(allRow)).toBeCloseTo(allTop, 0);
+      await activate(important);
+      await expect(rows).toHaveCount(40);
+      await expect.poll(() => top(importantRow)).toBeCloseTo(importantTop, 0);
     });
     test('第二页失败后重试，详情刷新返回到原报道', async ({ page }) => {
       const requests = await feed(page);
@@ -91,6 +152,52 @@ for (const mobile of [false, true]) {
     });
   });
 }
+test('恢复栏目时，新到的报道把原条目挤到下一页仍可续读', async ({ page }) => {
+  await feed(page, false);
+  let latest = 60;
+  await page.route(/\/api\/v1\/news\?(?:cursor=\d+)?$/, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const start = Number(query.get('cursor') ?? latest);
+    const items = Array.from({ length: Math.min(start, 30) }, (_, i) => ({
+      ...report(start - i),
+      first_seen: 1795000000,
+    }));
+    return route.fulfill({
+      json: { items, total: latest, next: start > 30 ? String(start - 30) : '' },
+    });
+  });
+  await page.goto('./');
+  const row = page.getByRole('link', { name: /^报道 44\b/ });
+  await row.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  const top = () => row.evaluate((el) => el.getBoundingClientRect().top);
+  const before = await top();
+  await page.getByRole('button', { name: '重要', exact: true }).click();
+  await expect(page.getByRole('link', { name: /^报道 16\b/ })).toBeVisible();
+  latest = 85;
+  await page.reload();
+  await page.getByRole('button', { name: '全部', exact: true }).click();
+  await expect.poll(top).toBeCloseTo(before, 0);
+});
+test('快速切回全部时，迟到的重要栏目响应只更新自己的列表', async ({ page }) => {
+  await feed(page, false);
+  const waiting = Promise.withResolvers<void>();
+  await page.route('**/api/v1/news?importance=3', async (route) => {
+    await waiting.promise;
+    await route.fulfill({ json: { items: [], next: '', total: 0 } });
+  });
+  await page.goto('./');
+  const first = page.getByRole('link', { name: /^报道 1\b/ });
+  await expect(first).toBeVisible();
+  await page.getByRole('button', { name: '重要', exact: true }).click();
+  await expect(first).toHaveCount(0);
+  await page.getByRole('button', { name: '全部', exact: true }).click();
+  const done = page.waitForResponse('**/api/v1/news?importance=3');
+  waiting.resolve();
+  await done;
+  await expect(first).toBeVisible();
+  await page.getByRole('button', { name: '重要', exact: true }).click();
+  await expect(page.getByText('暂无报道')).toBeVisible();
+});
 test('正式策略下使用同源字体，颜色跟随系统并尊重已保存的外观', async ({ page }) => {
   await feed(page);
   await page.addInitScript(() => {

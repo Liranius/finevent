@@ -1,19 +1,22 @@
 <script setup lang="ts">
 import {
   Button as VarButton,
+  ButtonGroup as VarButtonGroup,
   Cell as VarCell,
+  Ellipsis as VarEllipsis,
   Icon as VarIcon,
   List as VarList,
   Loading as VarLoading,
   PullRefresh as VarPullRefresh,
 } from '@varlet/ui';
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { api, ApiError } from '../api';
 import {
+  newsDayHeading,
   newsDetailTimes,
-  newsTime,
+  newsRowTimes,
   safeNewsURL,
   sourceName,
   type NewsDetail,
@@ -27,64 +30,147 @@ const router = useRouter();
 const route = useRoute();
 const listing = computed(() => route.name === 'news');
 const scrollport = ref<HTMLElement>();
-const heading = ref<HTMLElement>();
+const sectionControls = ref<HTMLElement>();
 const articleHeading = ref<HTMLElement>();
-const items = ref<NewsEntry[]>([]);
-const cursor = ref('');
-const pending = ref(false);
-const refreshing = ref(false);
+const sections = { all: '全部', important: '重要' } as const;
+type Section = keyof typeof sections;
+type Operation = 'refresh' | 'more';
+interface Feed {
+  items: NewsEntry[];
+  cursor: string;
+  pages: number;
+  loading: Operation | '';
+  failed: Operation | '';
+  message: string;
+}
+function newFeed() {
+  return reactive<Feed>({
+    items: [],
+    cursor: '',
+    pages: 0,
+    loading: '',
+    failed: '',
+    message: '',
+  });
+}
+const feeds = { all: newFeed(), important: newFeed() };
+const section = ref<Section>('all');
+const feed = computed(() => feeds[section.value]);
+const groups = computed(() => {
+  const days = new Map<string, { item: NewsEntry; clock: string }[]>();
+  const now = Date.now();
+  for (const item of feed.value.items) {
+    const times = newsRowTimes(item, false);
+    const day = newsDayHeading(item.first_seen, now) || times.day;
+    const row = { item, clock: times.clock };
+    const group = days.get(day);
+    if (group) group.push(row);
+    else days.set(day, [row]);
+  }
+  return days;
+});
 const restoring = ref(false);
-const failed = ref<'refresh' | 'more' | ''>('');
-const message = ref('');
 const article = ref<NewsDetail>();
 const articleTitle = computed(
   () =>
     article.value?.item.title ??
-    items.value.find((item) => item.id === Number(route.params.id))?.title ??
+    feed.value.items.find((item) => item.id === Number(route.params.id))?.title ??
     '报道详情',
 );
 const detailError = ref('');
-let pages = 0;
-let request = 0;
+const inFlight: Partial<Record<Section, Promise<boolean>>> = {};
+let disposed = false;
 let navigation = 0;
+let interruptedRestore: { returning: boolean } | undefined;
 let keyboardArticle: number | undefined;
 function errorText(cause: unknown) {
   if (cause instanceof ApiError && cause.status === 401) emit('expired');
   return cause instanceof Error ? cause.message : '暂时无法读取报道。';
 }
-async function load(operation: 'refresh' | 'more') {
+async function fetchPage(name: Section, operation: Operation) {
+  const target = feeds[name];
   const more = operation === 'more';
-  if (pending.value || (more && !cursor.value)) return false;
-  const current = ++request;
-  pending.value = true;
-  refreshing.value = !more && pages > 0;
-  failed.value = '';
+  target.loading = operation;
+  target.failed = '';
   try {
     const query = new URLSearchParams();
-    if (more) query.set('cursor', cursor.value);
+    if (name === 'important') query.set('importance', '3');
+    if (more) query.set('cursor', target.cursor);
     const page = await api<NewsPage>('news?' + query.toString());
-    if (current !== request) return false;
-    const previous = more ? items.value : [];
+    if (disposed) return false;
+    const previous = more ? target.items : [];
     const seen = new Set(previous.map((item) => item.id));
-    items.value = previous.concat(page.items.filter((item) => !seen.has(item.id)));
-    cursor.value = page.next;
-    pages = more ? pages + 1 : 1;
+    target.items = previous.concat(page.items.filter((item) => !seen.has(item.id)));
+    target.cursor = page.next;
+    target.pages = more ? target.pages + 1 : 1;
     return true;
   } catch (cause) {
-    if (current === request) {
-      failed.value = operation;
-      message.value = errorText(cause);
+    if (!disposed) {
+      target.failed = operation;
+      target.message = errorText(cause);
     }
     return false;
   } finally {
-    if (current === request) {
-      pending.value = false;
-      refreshing.value = false;
-    }
+    target.loading = '';
+    delete inFlight[name];
   }
+}
+function load(operation: Operation) {
+  const name = section.value;
+  if (operation === 'more' && !feeds[name].cursor) return Promise.resolve(false);
+  return (inFlight[name] ??= fetchPage(name, operation));
 }
 function rowId(id: number) {
   return 'report-' + id;
+}
+function positionKey(name: Section) {
+  // The all feed keeps the history key used by the first reader pilot.
+  return name === 'all' ? 'readerPosition' : 'importantReaderPosition';
+}
+function remember(next: Section, selected?: HTMLElement) {
+  const port = scrollport.value!;
+  const top = port.getBoundingClientRect().top;
+  const anchor =
+    selected ??
+    Array.from(port.querySelectorAll<HTMLElement>('[data-report-id]')).find(
+      (row) => row.getBoundingClientRect().bottom > top,
+    );
+  const state = { readerSection: next };
+  if (!selected && (restoring.value || interruptedRestore || !feed.value.pages)) {
+    router.options.history.replace(route.fullPath, state);
+    return;
+  }
+  const anchorId = anchor ? Number(anchor.dataset.reportId) : undefined;
+  router.options.history.replace(route.fullPath, {
+    ...state,
+    [positionKey(section.value)]: {
+      lastSelected: anchorId,
+      anchorTime: feed.value.items.find((item) => item.id === anchorId)?.first_seen,
+      rowTop: anchor?.getBoundingClientRect().top,
+      pages: feed.value.pages,
+      scrollTop: port.scrollTop,
+    },
+  });
+}
+function changeSection(next: Section) {
+  if (section.value === next) return;
+  remember(next);
+  void showRoute();
+}
+function retryList() {
+  if (interruptedRestore) void showRoute(interruptedRestore.returning);
+  else if (feed.value.failed) void load(feed.value.failed);
+}
+function needsSavedPage(saved?: ReaderPosition) {
+  if (feed.value.pages < (saved?.pages ?? 1)) return true;
+  // New reports can move an anchor past its old page on a fresh fetch.
+  const tail = feed.value.items.at(-1);
+  if (!tail || saved?.anchorTime === undefined || !saved.lastSelected) return false;
+  if (feed.value.items.some((item) => item.id === saved.lastSelected)) return false;
+  return (
+    tail.first_seen > saved.anchorTime ||
+    (tail.first_seen === saved.anchorTime && tail.id > saved.lastSelected)
+  );
 }
 function retryDetail(event: Event) {
   if (event instanceof MouseEvent && event.detail === 0) keyboardArticle = Number(route.params.id);
@@ -95,19 +181,12 @@ function enter(event: MouseEvent, item: NewsEntry) {
     return;
   event.preventDefault();
   keyboardArticle = event.detail === 0 ? item.id : undefined;
-  const row = event.currentTarget as HTMLElement;
-  router.options.history.replace(route.fullPath, {
-    readerPosition: {
-      lastSelected: item.id,
-      rowTop: row.getBoundingClientRect().top,
-      pages,
-      scrollTop: scrollport.value?.scrollTop ?? 0,
-    },
-  });
+  remember(section.value, event.currentTarget as HTMLElement);
   void router.push({ name: 'news-detail', params: { id: item.id } });
 }
 async function showRoute(returning = false) {
   const current = ++navigation;
+  interruptedRestore = undefined;
   if (!listing.value) {
     restoring.value = false;
     article.value = undefined;
@@ -127,22 +206,41 @@ async function showRoute(returning = false) {
     }
     return;
   }
-  const saved = router.options.history.state.readerPosition as ReaderPosition | undefined;
+  const state = router.options.history.state;
+  section.value = state.readerSection === 'important' ? 'important' : 'all';
+  const saved = state[positionKey(section.value)] as ReaderPosition | undefined;
   restoring.value = true;
-  if (!pages) await load('refresh');
-  while (current === navigation && !failed.value && cursor.value && pages < (saved?.pages ?? 1)) {
-    if (!(await load('more'))) break;
+  let loaded = feed.value.pages > 0 || (await load('refresh'));
+  while (current === navigation && loaded && feed.value.cursor && needsSavedPage(saved)) {
+    loaded = await load('more');
   }
   await nextTick();
   if (current !== navigation) return;
+  if (!loaded) {
+    interruptedRestore = { returning };
+    restoring.value = false;
+    return;
+  }
   const row = saved?.lastSelected ? document.getElementById(rowId(saved.lastSelected)) : null;
-  if (scrollport.value && saved) {
-    scrollport.value.scrollTop = row ? (saved.scrollTop ?? 0) : 0;
-    if (row && saved.rowTop !== undefined)
+  if (scrollport.value) {
+    scrollport.value.scrollTop = saved?.scrollTop ?? 0;
+    if (row && saved?.rowTop !== undefined) {
       scrollport.value.scrollTop += row.getBoundingClientRect().top - saved.rowTop;
+      // After new arrivals the row can be near the bottom of the loaded page.
+      while (feed.value.cursor && row.getBoundingClientRect().top > saved.rowTop + 1) {
+        const more = await load('more');
+        await nextTick();
+        if (current !== navigation) return;
+        if (!more) {
+          interruptedRestore = { returning };
+          break;
+        }
+        scrollport.value.scrollTop += row.getBoundingClientRect().top - saved.rowTop;
+      }
+    } else if (saved?.lastSelected) scrollport.value.scrollTop = 0;
   }
   if (returning && saved?.lastSelected && document.activeElement === document.body) {
-    (row ?? heading.value)?.focus({ preventScroll: true });
+    (row ?? sectionControls.value)?.focus({ preventScroll: true });
   }
   restoring.value = false;
 }
@@ -186,74 +284,105 @@ watch(
   () => route.fullPath,
   () => showRoute(true),
 );
-onMounted(() => showRoute());
+function rememberOnExit() {
+  if (listing.value) remember(section.value);
+}
+onMounted(() => {
+  window.addEventListener('pagehide', rememberOnExit);
+  const entry = performance.getEntriesByType('navigation')[0] as
+    | PerformanceNavigationTiming
+    | undefined;
+  void showRoute(entry?.type === 'back_forward');
+});
 onUnmounted(() => {
+  window.removeEventListener('pagehide', rememberOnExit);
   navigation++;
-  request++;
+  disposed = true;
 });
 </script>
 
 <template>
-  <main
-    v-show="listing"
-    ref="scrollport"
-    class="reader-scroll"
-    @touchstart.capture.passive="startPull"
-    @touchmove.capture.passive="movePull"
-  >
-    <div class="reading-column">
-      <VarPullRefresh
-        :model-value="refreshing"
-        :disabled="pending || pullBlocked || restoring"
-        @refresh="refresh"
-      >
-        <header class="feed-heading">
-          <h1 ref="heading" tabindex="-1">全部报道</h1>
+  <main v-show="listing" class="reader-list" aria-label="报道列表">
+    <div class="feed-heading">
+      <div ref="sectionControls" role="group" aria-label="报道栏目" tabindex="-1">
+        <VarButtonGroup>
           <VarButton
-            class="feed-refresh"
-            text
-            round
-            aria-label="刷新报道"
-            :disabled="pending || restoring"
-            @click="load('refresh')"
-            ><VarIcon name="refresh"
-          /></VarButton>
-        </header>
-        <VarList
-          :loading="pending"
-          :finished="!cursor || !listing || restoring"
-          :error="!!failed"
-          :immediate-check="false"
-          :offset="80"
-          @load="load('more')"
+            v-for="(label, name) in sections"
+            :key="name"
+            :type="section === name ? 'primary' : 'default'"
+            :aria-pressed="section === name"
+            @click="changeSection(name)"
+            >{{ label }}</VarButton
+          >
+        </VarButtonGroup>
+      </div>
+      <VarButton
+        class="feed-refresh"
+        text
+        round
+        aria-label="刷新报道"
+        :disabled="!!feed.loading || restoring"
+        @click="load('refresh')"
+        ><VarIcon name="refresh"
+      /></VarButton>
+    </div>
+    <div
+      ref="scrollport"
+      class="reader-scroll"
+      @touchstart.capture.passive="startPull"
+      @touchmove.capture.passive="movePull"
+    >
+      <div class="reading-column">
+        <VarPullRefresh
+          :model-value="feed.loading === 'refresh' && feed.pages > 0"
+          :disabled="!!feed.loading || pullBlocked || restoring"
+          @refresh="refresh"
         >
-          <a
-            v-for="item in items"
-            :id="rowId(item.id)"
-            :key="item.id"
-            class="report-link"
-            :href="router.resolve({ name: 'news-detail', params: { id: item.id } }).href"
-            @click="enter($event, item)"
+          <VarList
+            :loading="!!feed.loading"
+            :finished="!feed.cursor || !listing || restoring"
+            :finished-text="feed.items.length ? '已读到列表末尾' : '暂无报道'"
+            :error="!!feed.failed"
+            :immediate-check="false"
+            :offset="80"
+            @load="load('more')"
           >
-            <VarCell
-              border
-              ripple
-              :title="item.display_title || item.title"
-              :description="sourceName(item.source) + ' · ' + newsTime(item.first_seen)"
-            />
-          </a>
-          <template #error
-            ><div role="alert">
-              {{ message }} <VarButton text @click.stop="failed && load(failed)">重试</VarButton>
-            </div></template
-          >
-          <template #finished
-            ><span v-if="!failed && !pending && listing && !restoring">{{
-              items.length ? '已读到列表末尾' : '暂无报道'
-            }}</span></template
-          >
-        </VarList>
-      </VarPullRefresh>
+            <section v-for="[day, rows] in groups" :key="day">
+              <h2 class="feed-day">{{ day }}</h2>
+              <a
+                v-for="{ item, clock } in rows"
+                :id="rowId(item.id)"
+                :key="item.id"
+                :data-report-id="item.id"
+                class="report-link"
+                :href="router.resolve({ name: 'news-detail', params: { id: item.id } }).href"
+                @click="enter($event, item)"
+              >
+                <VarCell border ripple :description="sourceName(item.source) + ' · ' + clock">
+                  <strong>{{ item.display_title || item.title }}</strong>
+                  <VarEllipsis
+                    v-if="item.excerpt"
+                    class="report-excerpt"
+                    :line-clamp="2"
+                    :tooltip="false"
+                    >{{ item.excerpt }}</VarEllipsis
+                  >
+                </VarCell>
+              </a>
+            </section>
+            <template #error
+              ><div role="alert">
+                {{ feed.message }}
+                <VarButton text @click.stop="retryList">重试</VarButton>
+              </div></template
+            >
+            <template
+              v-if="feed.failed || feed.loading || !listing || restoring"
+              #finished
+            ></template>
+          </VarList>
+        </VarPullRefresh>
+      </div>
     </div>
   </main>
   <main v-if="!listing" :key="route.fullPath" class="reader-scroll">

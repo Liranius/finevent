@@ -22,6 +22,12 @@ body {
   overscroll-behavior-y: contain;
 }
 
+.reader-list {
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
 .reading-column {
   max-width: 52rem;
   margin-inline: auto;
@@ -39,6 +45,19 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  width: min(100%, 52rem);
+  margin-inline: auto;
+  padding-block: 0.5rem;
+}
+
+.feed-day {
+  margin: 0;
+  padding: 0.75rem 1rem 0.25rem;
+  font-size: 1rem;
+}
+
+.report-excerpt {
+  color: var(--color-on-surface-variant);
 }
 
 h1 {
