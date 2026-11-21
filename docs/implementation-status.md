@@ -6,7 +6,7 @@
 
 ### Varlet 报道试点
 
-2026-11-21 起暂停扩大 Vuetify 迁移。此前的工作树已保存在本地分支 `codex/vuetify-refactor-snapshot` 的提交 `f687764`。Varlet 3.20.11 使用独立构建入口，接入原有登录和报道 API。标题栏、列表行、下拉刷新和触底续载使用库组件；应用负责游标、重试、手势起始方向、路由历史和返回焦点。手机预览使用 60 篇留存快讯，每页 30 篇。
+2026-11-21 起暂停扩大 Vuetify 迁移。此前的工作树已保存在本地分支 `codex/vuetify-refactor-snapshot` 的提交 `f687764`。Varlet 3.20.11 使用独立构建入口，接入原有登录和报道 API。标题栏、列表行、下拉刷新和触底续载使用库组件；应用负责游标、重试、手势起始方向、路由历史和返回焦点。手机预览最初使用 60 篇留存快讯，每页 30 篇。
 
 维护者在小米手机上复验确认，首次进入时顶部焦点框已消失，从第二页打开详情再返回可以接着读。此后按反馈移除了手机上方的外观和刷新按钮，以及报道总篇数。手机下拉、桌面键盘刷新、触摸登录和正文加载期间的焦点保持由[试点浏览器测试](../apps/web/e2e/reader.spec.ts)覆盖。外观入口的后续安排及迁移规则见[设计规范](../DESIGN.md#设计方向)。
 
@@ -20,7 +20,7 @@
 
 维护者已在小米真机验收「全部／重要」改用 Varlet Tabs 的版本（`a348760`）。此后列表顶部改为宽搜索入口。手机向下阅读时，栏目吸顶，右侧放大镜接替宽入口；两个入口都打开独立搜索页。这次滚动调整待小米复验。
 
-报道条目已接入规则分类与重要性。手机读者可以在详情查看完整提及行业；桌面列表另显示前两个行业。条目标记待小米验收。
+报道条目已接入规则分类与重要性。手机读者可以在详情查看完整提及行业，桌面列表另显示前两个行业。手机预览在 60 篇留存快讯前加入了 7 篇署名「演示编辑部」的样例。「全部」首屏可对照重要、多分类、未分类和分类中的条目，「重要」可连续换篇。在现有预览库上运行 `go -C apps/server run ./testdata/varlet-preview` 可重放这批样例，API 重启并补齐分类后也可用它恢复待分类示例。条目标记待小米验收。[演示数据](../apps/server/testdata/varlet-preview/main.go)
 
 从仓库根目录运行 `pnpm test:e2e:pilot` 构建并验证试点。手工预览先运行 `pnpm --filter @finevent/web build:pilot`，再运行 `pnpm --filter @finevent/web preview:pilot`，默认访问本机 4194 端口的 `/finevent/news`。通过 `FINEVENT_API_TARGET` 指定 Go API。手机 HTTPS 使用 `FINEVENT_PILOT_HOST`、`FINEVENT_PILOT_PORT`、`FINEVENT_PILOT_CERT`、`FINEVENT_PILOT_KEY`，后端所配 Origin 须匹配。预览响应头读取正式 Nginx 配置，明暗主题和图标字体在构建时输出为同源文件。[试点构建](../apps/web/vite.pilot.config.ts) · [阅读交互](../apps/web/src/varlet-reader/PilotReader.vue)
 
