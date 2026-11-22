@@ -184,7 +184,7 @@ for (const mobile of [false, true]) {
                 version: 1,
                 title: '首发标题',
                 content: '首发正文',
-                url: '/invalid',
+                url: mobile ? 'https://example.org/first-version' : '/invalid',
                 published_at: null,
                 saved_at: 1795000000,
               },
@@ -226,23 +226,33 @@ for (const mobile of [false, true]) {
       else await toggle.press('Space');
       await expect(record.getByText('2026/11/21 00:01:13')).toBeVisible();
       await expect(record.getByText('未知 · 旧数据未记录')).toBeVisible();
-      await expect(record.getByText('关注', { exact: true })).toBeVisible();
+      await expect(record.getByText('关注 · 规则重要性', { exact: true })).toBeVisible();
       await expect(record.getByText('未匹配提及行业', { exact: true })).toBeVisible();
       await expect(record.getByText('上游首次记录', { exact: true })).toBeVisible();
+      await expect(record.getByText('上游最近记录', { exact: true })).toBeVisible();
+      await expect(record.getByText(/来源发布时间未知时，不以采集时刻替代/)).toBeVisible();
       await expect(record.getByText('货币政策：命中“降准”')).toBeVisible();
       await expect(record.getByText('规则版本 rules-v1')).toBeVisible();
       await expect(record.getByText(/相似标题 · 待核对/)).toBeVisible();
-      await expect(record.getByText('仅列最近 30 版。')).toBeVisible();
-      const version = record.getByRole('button', { name: '第 1 版 · 首发标题' });
-      if (mobile) await version.tap();
+      await expect(
+        record.getByRole('heading', { name: '历史修订 · 1（仅列最近 30 版）' }),
+      ).toBeVisible();
+      const version = record.getByRole('link', { name: /第 1 版 · 首发标题.*归档/ });
+      if (mobile) await version.getByText(/^归档/).tap();
       else await version.press('Enter');
-      const revisionPanel = page.getByRole('dialog', { name: '历史版本' });
+      const revisionPanel = page.getByRole('dialog', { name: '历史修订' });
       await expect(revisionPanel.getByText('首发正文')).toBeVisible();
-      await expect(revisionPanel.getByRole('link', { name: '当时的来源原文' })).toHaveCount(0);
+      const archivedSource = revisionPanel.getByRole('link', {
+        name: '当时的来源原文',
+        exact: true,
+      });
+      if (mobile)
+        await expect(archivedSource).toHaveAttribute('href', 'https://example.org/first-version');
+      else await expect(archivedSource).toHaveCount(0);
       await page.goBack();
       await expect(version).toBeFocused();
       const related = record.getByRole('link', { name: peer.title });
-      if (mobile) await related.tap();
+      if (mobile) await related.getByText(/相似标题 · 待核对/).tap();
       else await related.press('Enter');
       await expect(article.getByText('来源未提供正文，仅保留标题。')).toBeVisible();
       await expect(article.getByText('发布时间未知')).toBeVisible();

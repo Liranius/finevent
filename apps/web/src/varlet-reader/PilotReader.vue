@@ -37,6 +37,7 @@ import ReportAnalysis from './ReportAnalysis.vue';
 import ReportCalendarLinks from './ReportCalendarLinks.vue';
 import ReportCollectionRecord from './ReportCollectionRecord.vue';
 import ReportSearchField from './ReportSearchField.vue';
+import ReportSourceLink from './ReportSourceLink.vue';
 
 const emit = defineEmits<{ expired: []; back: [] }>();
 const router = useRouter();
@@ -717,9 +718,7 @@ onUnmounted(() => {
               <strong>{{ sourceName(article.item.source) }}</strong>
               <span class="report-origin">
                 <span aria-hidden="true">/</span>
-                <a v-if="sourceURL" :href="sourceURL" target="_blank" rel="noopener noreferrer"
-                  >来源原文 <span aria-hidden="true">↗</span></a
-                >
+                <ReportSourceLink v-if="sourceURL" :href="sourceURL">来源原文</ReportSourceLink>
                 <span v-else class="report-origin-note">{{
                   article.item.url?.trim() ? '原文链接不可用' : '未提供原文链接'
                 }}</span>
