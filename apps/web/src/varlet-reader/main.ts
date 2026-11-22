@@ -4,6 +4,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import LinkedEventReader from './LinkedEventReader.vue';
 import App from './PilotApp.vue';
 import Reader from './PilotReader.vue';
+import '@varlet/ui/es/alert/style/index.mjs';
 import '@varlet/ui/es/app-bar/style/index.mjs';
 import '@varlet/ui/es/button/style/index.mjs';
 import '@varlet/ui/es/cell/style/index.mjs';

@@ -25,7 +25,6 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ keyboardOpen: [id: number] }>();
 const {
-  panel,
   view,
   visible,
   item: selected,
@@ -50,7 +49,7 @@ function rememberLink(event: MouseEvent, relatedId?: number) {
 </script>
 
 <template>
-  <div class="report-times" :inert="panel === 'quote'">
+  <div class="report-times">
     <span>{{ times.published }}</span>
     <span :title="firstSeenLabel">{{ times.recorded }}</span>
     <RouterLink

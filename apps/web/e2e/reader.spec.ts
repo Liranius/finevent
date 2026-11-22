@@ -299,7 +299,7 @@ for (const mobile of [false, true]) {
       await expect(record).toBeHidden();
       await expect(toggle).toBeFocused();
     });
-    test('主动请求解读，区分本文引文和修订前的冻结快照', async ({ page }) => {
+    test('主动请求解读，从各引用进入完整快照并返回原编号', async ({ page }) => {
       await feed(page);
       const item = { ...report(1), version: 2 };
       await page.route('**/api/v1/news/1', (r) => r.fulfill({ json: { item } }));
@@ -337,11 +337,21 @@ for (const mobile of [false, true]) {
                       title: item.title,
                       text: item.content,
                     },
+                    {
+                      id: 'e2',
+                      news_id: 2,
+                      version: 1,
+                      source: 'other',
+                      title: '资料摘录',
+                      published_at: item.published_at,
+                      text: '上期共 3 篇。',
+                    },
                   ],
                   result: {
                     facts: [
                       { text: '第一处引用', quote: '第 1 篇', evidence: 'e1' },
                       { text: '第二处引用', quote: '完整正文', evidence: 'e1' },
+                      { text: '资料摘录的篇数', quote: '上期共 3 篇', evidence: 'e2' },
                     ],
                     impacts: [
                       {
@@ -353,7 +363,7 @@ for (const mobile of [false, true]) {
                         path: '传导路径样例',
                         conditions: ['条件样例'],
                         counterfactors: ['反向因素样例'],
-                        evidence: ['e1'],
+                        evidence: ['e2'],
                       },
                     ],
                     metrics: [
@@ -390,21 +400,47 @@ for (const mobile of [false, true]) {
       await expect(area.getByText('国内 · 制造业 · 短期')).toBeVisible();
       await expect(area.getByText('混合', { exact: true })).toBeVisible();
       await expect(area.getByText('反向因素样例', { exact: true })).toBeVisible();
+      await expect(area.getByRole('alert')).toHaveText('待核对');
       const metrics = area.getByRole('region', { name: '指标与口径' });
       await expect(metrics.getByText('来源未提供', { exact: true })).toHaveCount(2);
       const metricCitation = metrics.getByRole('button', { name: '查看引用 1' });
+      const snapshot = page.getByRole('dialog', { name: '引用快照' });
+      const mark = snapshot.locator('mark');
       await metricCitation.click();
-      await expect(page.locator('.story-text mark')).toHaveText('第 1 篇');
+      await expect(mark).toHaveText('第 1 篇');
+      await expect(mark).toBeFocused();
+      await expect(snapshot.getByRole('heading')).toHaveCount(2);
+      await expect(snapshot.locator('blockquote')).toHaveCount(3);
       await page.goBack();
       await expect(metricCitation).toBeFocused();
       const citation = area.getByRole('button', { name: '查看引用 1' }).nth(1);
       await citation.click();
-      await expect(page.locator('.story-text mark')).toBeFocused();
+      await expect(mark).toHaveText('完整正文');
+      await expect(mark).toBeFocused();
       await page.goBack();
       await expect(citation).toBeFocused();
-      await citation.click();
-      await page.getByRole('button', { name: '返回解读', exact: true }).last().click();
-      await expect(citation).toBeFocused();
+      const external = area.getByRole('button', { name: '查看引用 2' }).first();
+      if (mobile) await page.setViewportSize({ width: 640, height: 320 });
+      await external.scrollIntoViewIfNeeded();
+      const externalTop = await external.evaluate((el) => el.getBoundingClientRect().top);
+      await external.click();
+      await expect(mark).toHaveText('上期共 3 篇');
+      await expect(mark).toBeFocused();
+      await expect(mark).toBeInViewport({ ratio: 1 });
+      await expect(snapshot.locator('blockquote')).toHaveCount(3);
+      await page.goBack();
+      await expect(external).toBeFocused();
+      expect(
+        Math.abs((await external.evaluate((el) => el.getBoundingClientRect().top)) - externalTop),
+      ).toBeLessThan(2);
+      const basis = area.getByRole('button', { name: '查看引用 2' }).last();
+      await basis.click();
+      const sourceTitle = snapshot.getByRole('heading', { name: '[2] 资料摘录' });
+      await expect(sourceTitle).toBeFocused();
+      await expect(sourceTitle).toBeInViewport({ ratio: 1 });
+      await expect(mark).toHaveCount(0);
+      await page.goBack();
+      await expect(basis).toBeFocused();
       stale = true;
       await page.reload();
       await expect(open).toHaveAttribute('aria-expanded', 'false');
@@ -412,10 +448,10 @@ for (const mobile of [false, true]) {
       await expect(area.getByText(/基于旧版本/)).toBeVisible();
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await Promise.all([popupMoved(page, '引用快照'), citation.click()]);
-      const snapshot = page.getByRole('dialog', { name: '引用快照' });
       await expect(snapshot.locator('header')).toHaveCount(0);
-      await expect(snapshot.locator('blockquote mark')).toBeFocused();
-      await expect(snapshot.locator('blockquote')).toHaveCount(1);
+      await expect(mark).toBeFocused();
+      await expect(mark).toHaveText('完整正文');
+      await expect(snapshot.locator('blockquote')).toHaveCount(3);
       await expect(
         snapshot.getByText(/提示词 v2.*缓存复用保留首次解读使用的来源版本/),
       ).toBeVisible();
@@ -425,6 +461,8 @@ for (const mobile of [false, true]) {
       await all.click();
       await expect(snapshot.getByText('完整正文', { exact: true })).toBeVisible();
       await expect(snapshot.getByText('第 1 篇', { exact: true })).toBeVisible();
+      await expect(mark).toHaveCount(0);
+      await expect(snapshot.getByRole('heading').first()).toBeInViewport();
       await page.goBack();
       await expect(all).toBeFocused();
       const loading = Promise.withResolvers<void>();
@@ -432,10 +470,11 @@ for (const mobile of [false, true]) {
         await loading.promise;
         await r.fallback();
       });
-      await page.goto('./news/1?panel=snapshot&item=sample:e1:1');
+      await page.goto('./news/1?panel=' + (mobile ? 'snapshot' : 'quote') + '&item=sample:e1:1');
       await expect(snapshot.getByText('正在读取引用…')).toBeVisible();
       loading.resolve();
-      await expect(snapshot.locator('blockquote mark')).toBeFocused();
+      await expect(mark).toBeFocused();
+      await expect(mark).toHaveText('完整正文');
       expect(requests).toEqual([{ retry: false }]);
     });
     test('日程人工确认保留冲突草稿，查看关联事件再返回并解除', async ({ page }) => {
