@@ -53,6 +53,25 @@ async function feed(page: Page, failMore = true) {
   return () => refreshCount;
 }
 
+function popupMoved(page: Page, title: string) {
+  return page.evaluate(async (label) => {
+    const popup = await new Promise<HTMLElement>((resolve) => {
+      function onStart(event: TransitionEvent) {
+        if (
+          event.propertyName !== 'transform' ||
+          !(event.target instanceof HTMLElement) ||
+          event.target.getAttribute('aria-label') !== label
+        )
+          return;
+        document.removeEventListener('transitionstart', onStart);
+        resolve(event.target);
+      }
+      document.addEventListener('transitionstart', onStart);
+    });
+    await Promise.allSettled(popup.getAnimations().map((animation) => animation.finished));
+  }, title);
+}
+
 for (const mobile of [false, true]) {
   test.describe(mobile ? '触摸' : '键盘', () => {
     test.use({
@@ -125,27 +144,13 @@ for (const mobile of [false, true]) {
       await expect(heading.getByText('货币政策 · 宏观经济', { exact: true })).toBeVisible();
       const details = heading.getByRole('link', { name: '查看详情' });
       await page.emulateMedia({ reducedMotion: 'no-preference' });
-      const popupMoved = () =>
-        page.evaluate(async () => {
-          const popup = await new Promise<HTMLElement>((resolve) => {
-            function onStart(event: TransitionEvent) {
-              if (
-                event.propertyName !== 'transform' ||
-                !(event.target instanceof HTMLElement) ||
-                event.target.getAttribute('aria-label') !== '收录记录'
-              )
-                return;
-              document.removeEventListener('transitionstart', onStart);
-              resolve(event.target);
-            }
-            document.addEventListener('transitionstart', onStart);
-          });
-          await Promise.allSettled(popup.getAnimations().map((animation) => animation.finished));
-        });
-      await Promise.all([popupMoved(), mobile ? details.tap() : details.press('Enter')]);
+      await Promise.all([
+        popupMoved(page, '收录记录'),
+        mobile ? details.tap() : details.press('Enter'),
+      ]);
       const record = page.getByRole('dialog', { name: '收录记录' });
       await expect(record.getByText('银行、科技、能源', { exact: true })).toBeVisible();
-      await Promise.all([popupMoved(), page.goBack()]);
+      await Promise.all([popupMoved(page, '收录记录'), page.goBack()]);
       await expect(details).toBeFocused();
       await page.goBack();
       await expect(first).toBeFocused();
@@ -367,8 +372,8 @@ for (const mobile of [false, true]) {
         });
       });
       await page.goto('./news/1');
-      const area = page.getByRole('region', { name: 'AI 解读与引用' });
-      const open = area.getByRole('button', { name: 'AI 解读与引用', exact: true });
+      const area = page.getByRole('region', { name: 'AI解读' });
+      const open = area.getByRole('button', { name: 'AI解读', exact: true });
       await expect(open).toHaveAttribute('aria-expanded', 'true');
       await expect(area.getByText(/这篇报道尚无 AI 解读/)).toBeVisible();
       expect(requests).toEqual([]);
@@ -385,8 +390,13 @@ for (const mobile of [false, true]) {
       await expect(area.getByText('国内 · 制造业 · 短期')).toBeVisible();
       await expect(area.getByText('混合', { exact: true })).toBeVisible();
       await expect(area.getByText('反向因素样例', { exact: true })).toBeVisible();
-      const metrics = area.getByRole('region', { name: '有来源的指标' });
+      const metrics = area.getByRole('region', { name: '指标与口径' });
       await expect(metrics.getByText('来源未提供', { exact: true })).toHaveCount(2);
+      const metricCitation = metrics.getByRole('button', { name: '查看引用 1' });
+      await metricCitation.click();
+      await expect(page.locator('.story-text mark')).toHaveText('第 1 篇');
+      await page.goBack();
+      await expect(metricCitation).toBeFocused();
       const citation = area.getByRole('button', { name: '查看引用 1' }).nth(1);
       await citation.click();
       await expect(page.locator('.story-text mark')).toBeFocused();
@@ -400,14 +410,16 @@ for (const mobile of [false, true]) {
       await expect(open).toHaveAttribute('aria-expanded', 'false');
       await open.click();
       await expect(area.getByText(/基于旧版本/)).toBeVisible();
-      await citation.click();
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await Promise.all([popupMoved(page, '引用快照'), citation.click()]);
       const snapshot = page.getByRole('dialog', { name: '引用快照' });
+      await expect(snapshot.locator('header')).toHaveCount(0);
       await expect(snapshot.locator('blockquote mark')).toBeFocused();
       await expect(snapshot.locator('blockquote')).toHaveCount(1);
       await expect(
         snapshot.getByText(/提示词 v2.*缓存复用保留首次解读使用的来源版本/),
       ).toBeVisible();
-      await page.keyboard.press('Escape');
+      await Promise.all([popupMoved(page, '引用快照'), page.keyboard.press('Escape')]);
       await expect(citation).toBeFocused();
       const all = area.getByRole('button', { name: /引用快照/ });
       await all.click();
@@ -415,6 +427,15 @@ for (const mobile of [false, true]) {
       await expect(snapshot.getByText('第 1 篇', { exact: true })).toBeVisible();
       await page.goBack();
       await expect(all).toBeFocused();
+      const loading = Promise.withResolvers<void>();
+      await page.route('**/api/v1/news/1/analysis', async (r) => {
+        await loading.promise;
+        await r.fallback();
+      });
+      await page.goto('./news/1?panel=snapshot&item=sample:e1:1');
+      await expect(snapshot.getByText('正在读取引用…')).toBeVisible();
+      loading.resolve();
+      await expect(snapshot.locator('blockquote mark')).toBeFocused();
       expect(requests).toEqual([{ retry: false }]);
     });
     test('日程人工确认保留冲突草稿，查看关联事件再返回并解除', async ({ page }) => {
@@ -503,7 +524,7 @@ for (const mobile of [false, true]) {
       });
       await page.goto('./news/1');
       const area = page.getByRole('region', { name: '关联日程' });
-      const analysis = page.getByRole('button', { name: 'AI 解读与引用', exact: true });
+      const analysis = page.getByRole('button', { name: 'AI解读', exact: true });
       const add = area.getByRole('button', { name: '关联已有事件' });
       const dialog = page.getByRole('dialog');
       await add.click();
@@ -543,6 +564,7 @@ for (const mobile of [false, true]) {
       await expect(analysis).toHaveAttribute('aria-expanded', 'false');
       await analysis.click();
       await expect(analysis).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.getByText('本次解读没有可核对的数值指标。')).toBeVisible();
       await target.scrollIntoViewIfNeeded();
       const targetTop = await target.evaluate((el) => el.getBoundingClientRect().top);
       await target.click();

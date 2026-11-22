@@ -48,7 +48,12 @@ watch(
     if (!show) return;
     await nextTick();
     if (!props.show || !body.value) return;
-    if (wasShown && step === previous && (!ready || body.value.contains(document.activeElement)))
+    if (
+      wasShown &&
+      step === previous &&
+      (!ready ||
+        (document.activeElement !== body.value && body.value.contains(document.activeElement)))
+    )
       return;
     if (ready && restoreReportFocus(body.value)) return;
     const passage = body.value.querySelector<HTMLElement>('blockquote mark');

@@ -64,7 +64,7 @@ onMounted(() => {
     if (!event.repeat) header.click();
   });
 });
-const { panel, item, open, close } = useReportPanels();
+const { panel, item, open, close } = useReportPanels(['quote', 'snapshot']);
 const router = useRouter();
 const route = useRoute();
 const selected = computed(() => {
@@ -117,7 +117,7 @@ watch(
 <template>
   <section
     ref="root"
-    aria-label="AI 解读与引用"
+    :aria-labelledby="'analysis-title-' + article.id"
     data-disclosure="analysis"
     :data-expanded="isExpanded"
   >
@@ -130,7 +130,7 @@ watch(
       <VarCollapseItem name="analysis">
         <template #title>
           <span :id="'analysis-title-' + article.id" ref="title" class="analysis-title">
-            <VarIcon name="file-document-outline" aria-hidden="true" />AI 解读与引用
+            <VarIcon name="view-outline" aria-hidden="true" />AI解读
           </span>
         </template>
         <div class="analysis-reading" :inert="!isExpanded">
@@ -167,7 +167,11 @@ watch(
               来源已修订。这份解读基于旧版本，请核对下方引用快照，或请求最新解读。
             </p>
             <p v-if="job.error" role="status">{{ job.error }}</p>
-            <AnalysisFindings v-if="job.status === 'succeeded' && job.result" :result="job.result">
+            <AnalysisFindings
+              v-if="job.status === 'succeeded' && job.result"
+              :result="job.result"
+              show-empty-metrics
+            >
               <template #citation="{ id, quote, anchor }">
                 <button
                   :id="'report-cite-' + anchor"
@@ -213,7 +217,8 @@ watch(
       </VarCollapseItem>
     </VarCollapse>
     <ReportPanel
-      v-if="panel === 'snapshot'"
+      :show="panel === 'snapshot'"
+      hide-header
       title="引用快照"
       :step="panel"
       :ready="loaded"
