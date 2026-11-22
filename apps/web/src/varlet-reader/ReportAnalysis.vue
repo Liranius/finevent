@@ -5,16 +5,16 @@ import {
   Collapse as VarCollapse,
   CollapseItem as VarCollapseItem,
   Icon as VarIcon,
-  Loading as VarLoading,
 } from '@varlet/ui';
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
-import { aiState, analysisSources, canRetry } from '../ai';
+import { aiState, analysisSources } from '../ai';
 import AnalysisCallRecords from '../components/AnalysisCallRecords.vue';
 import AnalysisFindings from '../components/AnalysisFindings.vue';
 import { newsTime, safeNewsURL, sourceName, type NewsEntry } from '../news';
 import { useReportAnalysis } from '../use-report-analysis';
 import { useReportPanels } from './report-panels';
+import ReportAnalysisStatus from './ReportAnalysisStatus.vue';
 import ReportPanel from './ReportPanel.vue';
 
 const props = defineProps<{ article: NewsEntry; openSections?: string[] }>();
@@ -48,15 +48,16 @@ const { job, info, needsUpdate, loaded, error, busy, refresh, request } = useRep
 const sources = computed(() => (job.value ? analysisSources(job.value, true) : []));
 const title = ref<HTMLElement>();
 const expanded = ref(props.openSections?.includes('analysis'));
-const isExpanded = computed(() => expanded.value ?? true);
+const result = computed(() => (job.value?.status === 'succeeded' ? job.value.result : null));
+const isExpanded = computed(() => !!result.value && !!expanded.value);
 watch(loaded, () => {
-  expanded.value ??= !(job.value?.status === 'succeeded' && job.value.result);
+  expanded.value ??= !result.value;
 });
 // Varlet handles clicks and aria-expanded on the header. Add native button keyboard behavior.
-onMounted(() => {
-  const header = title.value?.closest<HTMLElement>('[role="button"][aria-expanded]');
-  if (!header || !title.value) return;
-  header.setAttribute('aria-labelledby', title.value.id);
+watch(title, (label) => {
+  const header = label?.closest<HTMLElement>('[role="button"][aria-expanded]');
+  if (!header || !label) return;
+  header.setAttribute('aria-labelledby', label.id);
   header.tabIndex = 0;
   header.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -95,13 +96,23 @@ watch(
 );
 </script>
 <template>
-  <section
-    ref="root"
-    :aria-labelledby="'analysis-title-' + article.id"
-    data-disclosure="analysis"
-    :data-expanded="isExpanded"
-  >
+  <section ref="root" aria-label="AI解读" data-disclosure="analysis" :data-expanded="isExpanded">
+    <VarAlert v-if="error" variant="tonal" type="danger">
+      {{ error }} <VarButton text size="small" @click="refresh(true)">重新读取解读</VarButton>
+    </VarAlert>
+    <ReportAnalysisStatus
+      v-if="!result && (loaded || !error)"
+      :job="job"
+      :loaded="loaded"
+      :configured="info?.configured"
+      :enabled="info?.settings.enabled"
+      :busy="busy"
+      :needs-update="needsUpdate"
+      :calls-open="openSections?.includes('calls')"
+      @request="request"
+    />
     <VarCollapse
+      v-if="job && result"
       :model-value="isExpanded ? ['analysis'] : []"
       :offset="false"
       :elevation="false"
@@ -113,94 +124,62 @@ watch(
             <VarIcon name="view-outline" aria-hidden="true" />AI解读
           </span>
         </template>
-        <div class="analysis-reading" :inert="!isExpanded">
-          <p v-if="error" role="alert">
-            {{ error }} <VarButton text @click="refresh(true)">重新读取解读</VarButton>
+        <div class="analysis-reading" :inert="!isExpanded" :aria-hidden="!isExpanded">
+          <p class="byline" role="status">
+            {{ aiState[job.status] ?? job.status }} · {{ job.model }} ·
+            {{ newsTime(job.completed || job.created) }}
           </p>
-          <p v-if="!loaded && !error" role="status">正在读取解读状态…</p>
-          <p v-if="loaded && !job">
-            这篇报道尚无 AI 解读。
-            <VarButton
-              v-if="info?.configured && info.settings.enabled"
-              text
-              type="primary"
-              :disabled="busy"
-              @click="request"
-              >{{ busy ? '正在安排…' : '请求解读' }}</VarButton
-            >
-            <span v-else>{{
-              info?.configured ? 'AI 解读尚未启用。' : '服务端 AI 配置尚未就绪。'
-            }}</span>
+          <p v-if="job.stale" role="status">
+            来源已修订。这份解读基于旧版本，请核对下方引用快照，或请求最新解读。
           </p>
-          <template v-if="job">
-            <p class="byline" role="status">
-              <VarLoading
-                v-if="job.status === 'running'"
-                class="analysis-progress"
-                size="small"
-                aria-hidden="true"
-              />
-              {{ aiState[job.status] ?? job.status }} · {{ job.model }} ·
-              {{ newsTime(job.completed || job.created) }}
-            </p>
-            <p v-if="job.stale" role="status">
-              来源已修订。这份解读基于旧版本，请核对下方引用快照，或请求最新解读。
-            </p>
-            <p v-if="job.error" role="status">{{ job.error }}</p>
-            <AnalysisFindings
-              v-if="job.status === 'succeeded' && job.result"
-              :result="job.result"
-              show-empty-metrics
-            >
-              <template #citation="{ id, quote, anchor }">
-                <button
-                  :id="'report-cite-' + anchor"
-                  type="button"
-                  class="analysis-citation"
-                  aria-haspopup="dialog"
-                  :aria-label="'查看引用 ' + number(id)"
-                  @click="cite(id, quote, $event)"
-                >
-                  [{{ number(id) }}]
-                </button>
-              </template>
-              <template #uncertainty="{ text }">
-                <VarAlert variant="tonal" :message="text">
-                  <template #icon
-                    ><VarIcon name="alert-circle-outline" aria-hidden="true"
-                  /></template>
-                </VarAlert>
-              </template>
-            </AnalysisFindings>
-            <VarButton
-              v-if="sources.length"
-              id="open-snapshots"
-              aria-haspopup="dialog"
-              size="small"
-              text
-              type="primary"
-              @click="open('snapshot', $event)"
-              >引用快照 · {{ sources.length }} 份</VarButton
-            >
-            <details
-              v-if="job.calls?.length"
-              data-disclosure="calls"
-              :open="openSections?.includes('calls')"
-            >
-              <summary>调用与费用记录</summary>
-              <AnalysisCallRecords :calls="job.calls" />
-            </details>
-            <template
-              v-if="info?.configured && info.settings.enabled && (needsUpdate || canRetry(job))"
-            >
-              <p v-if="!needsUpdate" class="byline">
-                重试可能产生新费用，原调用的未结预留仍计入预算。每份内容最多尝试 3 次。
-              </p>
-              <VarButton text type="primary" :disabled="busy" @click="request">{{
-                needsUpdate ? '解读最新版本' : '重试解读'
-              }}</VarButton>
+          <p v-if="job.error" role="status">{{ job.error }}</p>
+          <AnalysisFindings :result="result" show-empty-metrics>
+            <template #citation="{ id, quote, anchor }">
+              <button
+                :id="'report-cite-' + anchor"
+                type="button"
+                class="analysis-citation"
+                aria-haspopup="dialog"
+                :aria-label="'查看引用 ' + number(id)"
+                @click="cite(id, quote, $event)"
+              >
+                [{{ number(id) }}]
+              </button>
             </template>
-          </template>
+            <template #uncertainty="{ text }">
+              <VarAlert variant="tonal" :message="text">
+                <template #icon
+                  ><VarIcon name="alert-circle-outline" aria-hidden="true"
+                /></template>
+              </VarAlert>
+            </template>
+          </AnalysisFindings>
+          <VarButton
+            v-if="sources.length"
+            id="open-snapshots"
+            aria-haspopup="dialog"
+            size="small"
+            text
+            type="primary"
+            @click="open('snapshot', $event)"
+            >引用快照 · {{ sources.length }} 份</VarButton
+          >
+          <details
+            v-if="job.calls?.length"
+            data-disclosure="calls"
+            :open="openSections?.includes('calls')"
+          >
+            <summary>调用与费用记录</summary>
+            <AnalysisCallRecords :calls="job.calls" />
+          </details>
+          <VarButton
+            v-if="info?.configured && info.settings.enabled && needsUpdate"
+            text
+            type="primary"
+            :disabled="busy"
+            @click="request"
+            >解读最新版本</VarButton
+          >
         </div>
       </VarCollapseItem>
     </VarCollapse>

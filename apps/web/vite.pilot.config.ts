@@ -99,6 +99,7 @@ export default defineConfig({
     },
   ],
   build: {
+    rolldownOptions: { input: ['index.html', 'preview/analysis-states.html'] },
     outDir: fileURLToPath(new URL('../../.validation/varlet-reader/dist', import.meta.url)),
     emptyOutDir: true,
   },
