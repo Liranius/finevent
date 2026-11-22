@@ -301,6 +301,55 @@ for (const mobile of [false, true]) {
       await expect(record).toBeHidden();
       await expect(toggle).toBeFocused();
     });
+    test('无解读时直接显示状态，解读失败后可原地重试', async ({ page }) => {
+      await feed(page);
+      let enabled = false;
+      let status = 'http_error';
+      const requests: unknown[] = [];
+      await page.route('**/api/v1/ai', (r) =>
+        r.fulfill({ json: { configured: true, settings: { enabled }, model: '测试模型' } }),
+      );
+      await page.route('**/api/v1/news/1/analysis', async (r) => {
+        if (r.request().method() === 'POST') {
+          requests.push(r.request().postDataJSON());
+          status = 'running';
+          return r.fulfill({ json: { id: 'sample' } });
+        }
+        return r.fulfill({
+          json: {
+            job: enabled
+              ? {
+                  id: 'sample',
+                  status,
+                  attempts: 1,
+                  model: '测试模型',
+                  created: report(1).first_seen,
+                  result: null,
+                  evidence: [],
+                  error: status === 'running' ? '' : '样例服务超时',
+                }
+              : null,
+          },
+        });
+      });
+      await page.goto('./news/1');
+      const area = page.getByRole('region', { name: 'AI解读' });
+      const alert = area.getByRole('alert');
+      const toggle = area.getByRole('button', { name: 'AI解读', exact: true });
+      await expect(alert).toContainText('AI 解读尚未启用');
+      await expect(area.getByRole('button')).toHaveCount(0);
+      enabled = true;
+      await page.reload();
+      await expect(alert).toContainText('解读失败');
+      await expect(alert).toContainText('样例服务超时');
+      await expect(toggle).toHaveCount(0);
+      const retry = alert.getByRole('button', { name: '重试解读' });
+      if (mobile) await retry.tap();
+      else await retry.press('Enter');
+      await expect(alert).toContainText('正在解读');
+      await expect(area.getByRole('button')).toHaveCount(0);
+      expect(requests).toEqual([{ retry: true }]);
+    });
     test('主动请求解读，从各引用进入完整快照并返回原编号', async ({ page }) => {
       await feed(page);
       const item = { ...report(1), version: 2 };
@@ -386,8 +435,8 @@ for (const mobile of [false, true]) {
       await page.goto('./news/1');
       const area = page.getByRole('region', { name: 'AI解读' });
       const open = area.getByRole('button', { name: 'AI解读', exact: true });
-      await expect(open).toHaveAttribute('aria-expanded', 'true');
-      await expect(area.getByText(/这篇报道尚无 AI 解读/)).toBeVisible();
+      await expect(area.getByRole('alert')).toContainText('这篇报道尚无 AI 解读');
+      await expect(open).toHaveCount(0);
       expect(requests).toEqual([]);
       await area.getByRole('button', { name: '请求解读' }).click();
       await expect(area.getByRole('button', { name: '正在安排…' })).toBeDisabled();
@@ -681,7 +730,9 @@ for (const mobile of [false, true]) {
       await page.reload();
       await read(ids[29]);
       await next.click();
-      await expect(page.getByRole('alert')).toContainText('重试');
+      await expect(
+        page.getByRole('navigation', { name: '报道换篇' }).getByRole('alert'),
+      ).toContainText('重试');
       await read(ids[29]);
       await turn(true, 47);
       await turn(true, 186);

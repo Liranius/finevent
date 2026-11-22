@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI 解读状态 · 小米预览</title>
+  </head>
+  <body>
+    <main id="examples"></main>
+    <script type="module">
+      import { createApp } from 'vue';
+      import Examples from '../src/varlet-reader/preview/AnalysisStates.vue';
+      import '@varlet/ui/es/alert/style/index.mjs';
+      import '@varlet/ui/es/button/style/index.mjs';
+      import '@varlet/ui/es/loading/style/index.mjs';
+      import 'virtual:varlet-md3.css';
+      import '../src/varlet-reader/reader.css';
+      const system = matchMedia('(prefers-color-scheme: dark)');
+      function applyTheme() {
+        const saved = localStorage.getItem('finevent.appearance');
+        document.documentElement.dataset.theme =
+          saved === 'dark' || saved === 'light' ? saved : system.matches ? 'dark' : 'light';
+      }
+      applyTheme();
+      system.addEventListener('change', applyTheme);
+      createApp(Examples).mount('#examples');
+    </script>
+  </body>
+</html>
