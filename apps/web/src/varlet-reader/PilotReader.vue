@@ -62,10 +62,23 @@ const articleHeading = ref<HTMLElement>();
 const eventReturn = ref<{ id: string; top?: number; sections: string[] }>();
 let footerReady = 0;
 async function sectionReady() {
-  if (++footerReady !== 2 || !eventReturn.value) return;
-  await nextTick();
   const saved = eventReturn.value;
-  if (!saved || document.activeElement !== document.body) return;
+  if (++footerReady !== 2 || !saved) return;
+  // Both restored folds must finish measuring before the event row can return to its old position.
+  const nextFrame = () => new Promise<number>(requestAnimationFrame);
+  await nextTick();
+  await nextFrame();
+  await nextFrame();
+  await nextFrame();
+  const transitions = articleBody.value
+    ?.getAnimations({ subtree: true })
+    .filter(
+      (animation) =>
+        animation instanceof CSSTransition && animation.transitionProperty === 'height',
+    );
+  await Promise.allSettled((transitions ?? []).map((animation) => animation.finished));
+  await nextFrame();
+  if (eventReturn.value !== saved || document.activeElement !== document.body) return;
   const link = document.getElementById('linked-event-' + saved.id);
   const port = link?.closest('.reader-scroll');
   if (!link || !port) return;
@@ -728,6 +741,7 @@ onUnmounted(() => {
           />
           <ReportCalendarLinks
             :article="article.item"
+            :returning-from-event="!!eventReturn"
             @ready="sectionReady"
             @expired="emit('expired')"
           />

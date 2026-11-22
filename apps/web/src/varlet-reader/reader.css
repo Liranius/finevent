@@ -474,11 +474,32 @@ h1 {
   color: var(--color-primary);
 }
 
-.link-row-heading {
-  display: flex;
+.calendar-link-actions {
+  text-align: end;
+}
+
+.calendar-link-list,
+.event-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.calendar-link-list li + li,
+.event-results li + li {
+  border-block-start: 1px solid var(--color-outline);
+}
+
+.calendar-link-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+}
+
+.calendar-event-link {
+  display: block;
+  overflow-wrap: anywhere;
+  text-decoration: none;
 }
 
 @media (width < 850px) {
@@ -606,19 +627,13 @@ h1 {
   padding-block: 0.5rem;
 }
 
-.report-followup h2 {
-  margin-block: 0.5rem;
-  font-size: 1.125rem;
-  font-weight: 600;
-}
-
 .report-followup .caption,
 .event-results small {
   color: var(--color-on-surface-variant);
   font-size: 0.875rem;
 }
 
-.analysis-title {
+.report-collapse-title {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
@@ -690,12 +705,6 @@ h1 {
   cursor: pointer;
 }
 
-[data-disclosure='analysis'] [role='button'][aria-expanded]:focus-visible,
-.analysis-citation:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
-}
-
 .report-panel blockquote {
   margin-inline: 0;
   padding-inline-start: 1rem;
@@ -737,11 +746,33 @@ h1 {
 .event-results {
   max-height: 45dvh;
   overflow-y: auto;
-  padding-inline-start: 1rem;
 }
 
 .event-results small {
-  display: block;
+  white-space: nowrap;
+}
+
+.event-choice {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.event-choice:disabled {
+  cursor: default;
+}
+
+.report-followup [role='button'][aria-expanded]:focus-visible,
+.calendar-event-link:focus-visible,
+.event-choice:focus-visible,
+.analysis-citation:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
 }
 
 .login {

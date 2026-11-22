@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { eventOrigin, eventTime, states, type CalendarEvent } from '../calendar';
 import { safeNewsURL } from '../news';
-defineProps<{ event: CalendarEvent }>();
+withDefaults(defineProps<{ event: CalendarEvent; sourceLabel?: string }>(), {
+  sourceLabel: '日程原文',
+});
 </script>
 <template>
   <p class="byline">
@@ -16,6 +18,6 @@ defineProps<{ event: CalendarEvent }>();
     :href="safeNewsURL(event.url)"
     target="_blank"
     rel="noopener noreferrer"
-    >日程原文</a
+    >{{ sourceLabel }}</a
   >
 </template>

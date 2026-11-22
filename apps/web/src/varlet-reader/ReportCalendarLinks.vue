@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { Button as VarButton, Icon as VarIcon, Input as VarInput } from '@varlet/ui';
+import {
+  Alert as VarAlert,
+  Button as VarButton,
+  Cell as VarCell,
+  Icon as VarIcon,
+  Input as VarInput,
+} from '@varlet/ui';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
 import { api, ApiError } from '../api';
 import {
   beijingDay,
+  eventOrigin,
   eventTime,
   isISODay,
   states,
@@ -16,9 +23,10 @@ import type { CalendarLink, CalendarLinkPage } from '../calendar-links';
 import { newsTime, type NewsDetail, type NewsEntry } from '../news';
 import LinkedEventInfo from './LinkedEventInfo.vue';
 import { useReportPanels } from './report-panels';
+import ReportCollapse from './ReportCollapse.vue';
 import ReportPanel from './ReportPanel.vue';
 
-const props = defineProps<{ article: NewsEntry }>();
+const props = defineProps<{ article: NewsEntry; returningFromEvent?: boolean }>();
 const emit = defineEmits<{ expired: []; ready: [] }>();
 const route = useRoute();
 const router = useRouter();
@@ -43,6 +51,14 @@ const { panel, item, open, close } = useReportPanels();
 const phase = computed(() =>
   Object.hasOwn(steps, panel.value) ? (panel.value as keyof typeof steps) : undefined,
 );
+const expanded = ref(!!phase.value || !!props.returningFromEvent);
+watch(phase, (step) => {
+  if (step) expanded.value = true;
+});
+const linkedIds = computed(() => new Set(links.value?.map((link) => link.event.id)));
+function eventSummary(event: CalendarEvent) {
+  return [eventOrigin(event), states[event.status], eventTime(event)].join(' · ');
+}
 const ready = ref(false);
 let afterSave = '';
 const results = ref<{ items: CalendarEvent[]; more: boolean }>();
@@ -265,43 +281,66 @@ onUnmounted(() => {
 </script>
 <template>
   <section ref="root" aria-label="关联日程">
-    <h2>关联日程</h2>
-    <p v-if="problem" role="alert">
-      {{ problem }} <VarButton text @click="load">重试读取关联</VarButton>
-    </p>
-    <p v-if="notice" role="status">{{ notice }}</p>
-
-    <p v-if="!links && busy" role="status">正在读取关联…</p>
-    <p v-else-if="links && !links.length">尚无关联日程。</p>
-    <div v-for="link in links" :key="link.id">
-      <div class="link-row-heading">
-        <RouterLink
-          :id="'linked-event-' + link.event.id"
-          :to="{
-            name: 'calendar-event',
-            params: { id: link.event.id },
-            state: { linkedFrom: route.fullPath },
-          }"
-          @click.capture="remember($event, link.event.id)"
-          >{{ link.event.title }}</RouterLink
-        >
+    <ReportCollapse v-model="expanded" title="关联日程" icon="calendar-month-outline">
+      <div class="calendar-link-actions">
         <VarButton
-          :id="'link-more-' + link.event.id"
+          id="link-add"
           text
-          round
-          :aria-label="'更多关联操作 · ' + link.event.title"
+          size="small"
+          type="primary"
           aria-haspopup="dialog"
-          @click="open('link-menu', $event, link.event.id)"
-          ><VarIcon name="dots-vertical"
-        /></VarButton>
+          :disabled="!links || saving"
+          @click="openSearch"
+        >
+          <VarIcon name="plus" aria-hidden="true" />关联已有事件
+        </VarButton>
       </div>
-      <p class="byline">{{ states[link.event.status] }} · {{ eventTime(link.event) }}</p>
-      <p>{{ link.note }}</p>
-      <p v-if="link.changed">报道或日程已有修订，关联待重新核对。</p>
-    </div>
-    <VarButton id="link-add" text type="primary" :disabled="!links || saving" @click="openSearch"
-      >关联已有事件</VarButton
-    >
+      <VarAlert v-if="problem" type="danger" variant="tonal">
+        {{ problem }} <VarButton text @click="load">重试读取关联</VarButton>
+      </VarAlert>
+      <p v-if="notice" role="status">{{ notice }}</p>
+
+      <p v-if="!links && busy" role="status">正在读取关联…</p>
+      <p v-else-if="links && !links.length" class="caption">尚无关联日程。</p>
+      <ul v-if="links?.length" class="calendar-link-list">
+        <li v-for="link in links" :key="link.event.id">
+          <div class="calendar-link-row">
+            <RouterLink
+              :id="'linked-event-' + link.event.id"
+              class="calendar-event-link"
+              :aria-label="link.event.title"
+              :aria-description="eventSummary(link.event) + '。' + link.note"
+              :to="{
+                name: 'calendar-event',
+                params: { id: link.event.id },
+                state: { linkedFrom: route.fullPath },
+              }"
+              @click.capture="remember($event, link.event.id)"
+            >
+              <VarCell icon="calendar-month-outline" :description="link.note">
+                <strong>{{ link.event.title }}</strong>
+                <div class="caption">{{ eventSummary(link.event) }}</div>
+              </VarCell>
+            </RouterLink>
+            <VarButton
+              :id="'link-more-' + link.event.id"
+              text
+              round
+              :aria-label="'更多关联操作 · ' + link.event.title"
+              aria-haspopup="dialog"
+              @click="open('link-menu', $event, link.event.id)"
+              ><VarIcon name="dots-vertical"
+            /></VarButton>
+          </div>
+          <VarAlert
+            v-if="link.changed"
+            type="warning"
+            variant="tonal"
+            message="报道或日程已有修订，关联待重新核对。"
+          />
+        </li>
+      </ul>
+    </ReportCollapse>
     <ReportPanel
       v-if="phase"
       :title="steps[phase]"
@@ -343,14 +382,21 @@ onUnmounted(() => {
         <p v-if="results?.more">仅显示前 30 项，请缩小查找范围。</p>
         <ul v-if="results?.items?.length" class="event-results">
           <li v-for="event in results.items" :key="event.id">
-            <VarButton
+            <button
               :id="'link-result-' + event.id"
-              text
-              :disabled="links?.some((l) => l.event.id === event.id)"
+              type="button"
+              class="event-choice"
+              :disabled="linkedIds.has(event.id)"
               @click="choose(event, $event)"
-              >{{ event.title }}</VarButton
             >
-            <small>{{ states[event.status] }} · {{ eventTime(event) }}</small>
+              <VarCell :description="eventSummary(event)">
+                <strong>{{ event.title }}</strong>
+                <template #extra>
+                  <small v-if="linkedIds.has(event.id)">已关联</small>
+                  <VarIcon v-else name="chevron-right" aria-hidden="true" />
+                </template>
+              </VarCell>
+            </button>
           </li>
         </ul>
       </div>
@@ -360,15 +406,16 @@ onUnmounted(() => {
         @submit.prevent="save"
       >
         <h3>{{ chosen.title }}</h3>
-        <LinkedEventInfo :event="chosen" />
+        <LinkedEventInfo :event="chosen" source-label="核对日程原文" />
         <p>核对报道第 {{ news.version }} 版 · {{ news.title }}</p>
+        <p class="byline">请核对国家、指标、发布月份或基金代码。</p>
         <p v-if="news.version !== article.version" class="story-text">{{ news.content }}</p>
         <details v-if="editing">
           <summary>确认时的依据 · {{ newsTime(editing.confirmed_at) }}</summary>
           <p>报道第 {{ editing.news_snapshot.version }} 版 · {{ editing.news_snapshot.title }}</p>
           <p class="story-text">{{ editing.news_snapshot.content || '来源未提供正文' }}</p>
           <h4>{{ editing.event_snapshot.title }}</h4>
-          <LinkedEventInfo :event="editing.event_snapshot" />
+          <LinkedEventInfo :event="editing.event_snapshot" source-label="确认时的日程原文" />
           <p>人工依据：{{ editing.note }}</p>
         </details>
         <VarInput
@@ -382,7 +429,7 @@ onUnmounted(() => {
         <VarButton native-type="submit" type="primary" :disabled="!canSave">确认关联</VarButton>
       </form>
       <div v-if="phase === 'link-remove' && chosen">
-        <p>解除这篇报道与「{{ chosen.title }}」的关联？</p>
+        <p>解除这篇报道与「{{ chosen.title }}」的关联？日程和提醒会保留。</p>
         <p v-if="editing">人工依据：{{ editing.note }} · {{ newsTime(editing.confirmed_at) }}</p>
         <VarButton text :disabled="saving" @click="close()">保留关联</VarButton>
         <VarButton text type="danger" :disabled="saving || conflict" @click="save"
