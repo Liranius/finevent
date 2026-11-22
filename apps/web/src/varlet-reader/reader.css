@@ -474,8 +474,17 @@ h1 {
   color: var(--color-primary);
 }
 
-.calendar-link-actions {
-  text-align: end;
+.calendar-link-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 3rem;
+}
+
+.calendar-link-header h2 {
+  margin: 0;
+  font-size: 0.875rem;
 }
 
 .calendar-link-list,
@@ -613,13 +622,13 @@ h1 {
   color: var(--color-primary);
 }
 
-.report-followup > section {
+.report-followup {
   margin-block-start: 1.5rem;
   padding-block: 0.75rem;
 }
 
 .report-followup > section + section {
-  border-block-start: 1px solid var(--color-outline);
+  margin-block-start: 0.75rem;
 }
 
 .report-followup summary {
