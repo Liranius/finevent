@@ -643,10 +643,16 @@ for (const mobile of [false, true]) {
       await range.press('Escape');
       await expect(dialog).toBeVisible();
       await Promise.all([
-        page.waitForRequest((req) =>
-          req.url().includes('calendar-link-search?from=2026-11-16&to=2026-11-23&q='),
-        ),
-        dialog.getByRole('button', { name: '按关键词查找' }).click(),
+        page.waitForRequest((req) => {
+          const url = new URL(req.url());
+          return (
+            url.pathname.endsWith('/calendar-link-search') &&
+            url.searchParams.get('from') === '2026-11-16' &&
+            url.searchParams.get('to') === '2026-11-23' &&
+            url.searchParams.get('q') === '信贷'
+          );
+        }),
+        query.press('Enter'),
       ]);
       const choice = dialog.getByRole('button', { name: event.title });
       await expect(choice).toContainText('手工补录 · 预定 · 2026-11-20 · 仅日期');
@@ -713,7 +719,9 @@ for (const mobile of [false, true]) {
       await expect(edit).toBeFocused();
       await edit.press('ArrowDown');
       await expect(remove).toBeFocused();
-      await edit.click();
+      await remove.press('ArrowUp');
+      await expect(edit).toBeFocused();
+      await edit.press('Enter');
       await expect(input).toHaveValue(basis);
       await expect(dialog.getByRole('link', { name: '核对日程原文' })).toHaveAttribute(
         'href',

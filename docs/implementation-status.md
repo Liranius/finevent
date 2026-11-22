@@ -28,6 +28,23 @@
 
 从仓库根目录运行 `pnpm test:e2e:pilot` 构建并验证试点。手工预览先运行 `pnpm --filter @finevent/web build:pilot`，再运行 `pnpm --filter @finevent/web preview:pilot`，默认访问本机 4194 端口的 `/finevent/news`。通过 `FINEVENT_API_TARGET` 指定 Go API。手机 HTTPS 使用 `FINEVENT_PILOT_HOST`、`FINEVENT_PILOT_PORT`、`FINEVENT_PILOT_CERT`、`FINEVENT_PILOT_KEY`，后端所配 Origin 须匹配。预览响应头读取正式 Nginx 配置，明暗主题和图标字体在构建时输出为同源文件。[试点构建](../apps/web/vite.pilot.config.ts) · [阅读交互](../apps/web/src/varlet-reader/PilotReader.vue)
 
+#### 报道详情功能与验收对照
+
+以当前正式入口的报道详情为基准，对照 Varlet 试点及上述小米签收记录。此次调整仅涉及关联日程。查找中的关键词框和日期框均用 `small`，放大镜是输入框前缀图标，键盘搜索键提交关键词，改日期会重新查询。三点入口使用 Varlet MenuSelect，编辑和解除使用 MenuOption。[关联日程实现](../apps/web/src/varlet-reader/ReportCalendarLinks.vue)
+
+| 旧版已有的行为                                                               | Varlet 试点的差异                                                                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 阅读时检查新增报道或修订，切回前台也检查，由读者决定何时更新当前内容         | 详情缺少更新提示、手动更新和检查失败后的重试。分类字典读取失败时，正文可能缺分类，收录记录可能显示内部代号，详情没有字典重试入口。[旧版报道](../apps/web/src/components/NewsWorkspace.vue) · [试点正文](../apps/web/src/varlet-reader/PilotReader.vue) |
+| 保存或解除关联时保留核对界面，直接打开核对页会提示正在读取                   | 慢请求期间系统返回可离开表单，迟到的冲突提示可能看不到。直接打开或刷新核对、编辑、解除界面时也缺少读取中的说明。[旧版关联](../apps/web/src/components/CalendarLinks.vue) · [试点关联](../apps/web/src/varlet-reader/ReportCalendarLinks.vue)           |
+| 从日程反查报道时可核对来源、发布时间和确认当时的双方快照，页面可自动更新关联 | 试点日程端列出标题、人工依据、确认时间与待复核状态。来源、发布时间、确认快照和停留期间的关联更新尚缺。[旧版证据](../apps/web/src/components/CalendarLinkEvidence.vue) · [试点日程详情](../apps/web/src/varlet-reader/LinkedEventReader.vue)            |
+| 从日程或报道进入关联的另一方，再点回原项，可以回到原历史位置                 | 报道→日程→原报道已支持。日程→报道→原日程会多一层历史，按返回又会进入刚看的报道。[旧版双向跳转](../apps/web/src/components/CalendarLinks.vue) · [试点报道端入口](../apps/web/src/varlet-reader/ReportCalendarLinks.vue)                                 |
+
+**一项交互待决定。** AI「调用与费用记录」已有内容。旧版使用独立弹层，系统返回收起记录。试点在报道内展开，系统返回会离开详情。[旧版入口](../apps/web/src/components/AnalysisResult.vue) · [试点 AI 解读](../apps/web/src/varlet-reader/ReportAnalysis.vue)
+
+**小米待复验。** 优先走一次新版关联查找、日期筛选、核对、编辑、取消及确认解除。关联版本冲突后保留草稿并重试、AI 编号引用弹层的滑入与返回原编号、来源修订后的解读、费用状态，以及详情请求失败后重试，尚缺小米单项签收记录。预览中的模拟解读可验证显示与交互，真实模型请求、重试及计费需单独核对。[试点浏览器回归](../apps/web/e2e/reader.spec.ts)
+
+**跨页面验收依赖。** 从完整日历筛选结果进入报道后恢复原日历位置、从通知记录进入同一篇报道，分别等日历和通知入口迁移后再验。正式替换时更新通知目标地址，见[路由约定](../DESIGN.md#行为)。
+
 ### Vuetify 迁移记录
 
 **Vuetify 迁移已于 2026-11-21 暂停。** 本节保留当时的计划、实现与验收结果，供维护现有正式入口时查阅。当前工作见 [Varlet 报道试点](#varlet-报道试点)。
