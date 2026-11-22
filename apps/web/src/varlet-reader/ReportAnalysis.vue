@@ -165,8 +165,10 @@ watch(
                 </button>
               </template>
               <template #uncertainty="{ text }">
-                <VarAlert class="analysis-uncertainty" variant="tonal" :message="text">
-                  <template #icon><span hidden /></template>
+                <VarAlert variant="tonal" :message="text">
+                  <template #icon
+                    ><VarIcon name="alert-circle-outline" aria-hidden="true"
+                  /></template>
                 </VarAlert>
               </template>
             </AnalysisFindings>

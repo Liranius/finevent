@@ -68,7 +68,9 @@ function popupMoved(page: Page, title: string) {
       }
       document.addEventListener('transitionstart', onStart);
     });
+    const outerScroll = popup.parentElement!.scrollTop;
     await Promise.allSettled(popup.getAnimations().map((animation) => animation.finished));
+    return outerScroll;
   }, title);
 }
 
@@ -447,7 +449,8 @@ for (const mobile of [false, true]) {
       await open.click();
       await expect(area.getByText(/基于旧版本/)).toBeVisible();
       await page.emulateMedia({ reducedMotion: 'no-preference' });
-      await Promise.all([popupMoved(page, '引用快照'), citation.click()]);
+      const [outerScroll] = await Promise.all([popupMoved(page, '引用快照'), citation.click()]);
+      expect(outerScroll).toBe(0);
       await expect(snapshot.locator('header')).toHaveCount(0);
       await expect(mark).toBeFocused();
       await expect(mark).toHaveText('完整正文');

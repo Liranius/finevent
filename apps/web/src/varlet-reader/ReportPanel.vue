@@ -58,8 +58,9 @@ watch(
     if (ready && restoreReportFocus(body.value)) return;
     const target = body.value.querySelector<HTMLElement>('[data-panel-focus]');
     if (target) {
+      // Scroll in the body's layout coordinates while Varlet animates the surrounding popup.
+      body.value.scrollTop = target.offsetTop - parseFloat(getComputedStyle(body.value).paddingTop);
       target.focus({ preventScroll: true });
-      target.scrollIntoView({ block: 'start' });
       return;
     }
     body.value.scrollTop = 0;
