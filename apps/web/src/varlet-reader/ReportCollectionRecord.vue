@@ -5,17 +5,23 @@ import { RouterLink } from 'vue-router';
 
 import {
   firstSeenName,
+  importanceName,
   newsDetailTimes,
   newsTime,
   relationName,
   safeNewsURL,
   sourceName,
+  topicNames,
   type NewsDetail,
+  type NewsMeta,
 } from '../news';
 import { useReportPanels } from './report-panels';
 import ReportPanel from './ReportPanel.vue';
 
-const props = defineProps<{ detail: NewsDetail }>();
+const props = defineProps<{
+  detail: NewsDetail;
+  topics?: Pick<NewsMeta, 'categories' | 'industries'>;
+}>();
 const emit = defineEmits<{ keyboardOpen: [id: number] }>();
 const { panel, item: selected, open, close, remember } = useReportPanels();
 const revision = computed(() =>
@@ -24,7 +30,7 @@ const revision = computed(() =>
 const item = computed(() => props.detail.item);
 const rules = computed(() => item.value.classification);
 const firstSeenLabel = computed(() => firstSeenName(item.value.source));
-const times = computed(() => newsDetailTimes(item.value, firstSeenLabel.value));
+const times = computed(() => newsDetailTimes(item.value));
 function rememberRelated(event: MouseEvent, id: number) {
   if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   remember(event.currentTarget as HTMLElement);
@@ -33,17 +39,18 @@ function rememberRelated(event: MouseEvent, id: number) {
 </script>
 
 <template>
-  <div class="byline report-times" :inert="panel === 'quote'">
+  <div class="report-times" :inert="panel === 'quote'">
     <span>{{ times.published }}</span>
-    <span>{{ times.recorded }}</span>
+    <span :title="firstSeenLabel">{{ times.recorded }}</span>
     <VarButton
       id="open-collection"
+      size="small"
       text
       type="primary"
       aria-haspopup="dialog"
       :aria-expanded="panel === 'record' || panel === 'revision'"
       @click="open('record', $event)"
-      >收录记录</VarButton
+      >查看详情</VarButton
     >
   </div>
   <ReportPanel
@@ -76,8 +83,26 @@ function rememberRelated(event: MouseEvent, id: number) {
       </p>
       <p v-if="item.baseline" class="byline">首次接入时的历史条目，不计入采集延迟样本。</p>
       <h2>规则依据</h2>
-      <p v-if="!rules">分类处理中</p>
-      <template v-else>
+      <dl>
+        <dt>规则分类</dt>
+        <dd>
+          {{ rules ? topicNames(rules.categories, topics?.categories) || '未分类' : '分类处理中' }}
+        </dd>
+        <dt>提及行业</dt>
+        <dd>
+          {{
+            rules
+              ? topicNames(rules.industries, topics?.industries, '、') || '未匹配提及行业'
+              : '行业分类处理中'
+          }}
+        </dd>
+        <template v-if="rules">
+          <dt>规则重要性</dt>
+          <dd>{{ importanceName[rules.importance] || '未知' }}</dd>
+        </template>
+      </dl>
+      <p class="byline">主题与行业为文本匹配，不作为事实确认或投资方向判断。</p>
+      <template v-if="rules">
         <ul v-if="rules.reasons?.length">
           <li v-for="reason in rules.reasons" :key="reason">{{ reason }}</li>
         </ul>
@@ -95,13 +120,15 @@ function rememberRelated(event: MouseEvent, id: number) {
           >
           <div class="byline">
             {{ sourceName(peer.item.source) }} · {{ relationName[peer.kind] || peer.kind }} ·
-            {{ newsDetailTimes(peer.item).published }}
+            {{
+              peer.item.published_at ? newsTime(peer.item.published_at) + ' 发布' : '发布时间未知'
+            }}
           </div>
         </li>
       </ul>
       <p v-else>当前范围未找到关联报道。</p>
       <p v-if="detail.relation_scope" class="byline">比对范围 · {{ detail.relation_scope }}</p>
-      <h2>历史修订</h2>
+      <h2>历史修订 · {{ detail.revisions?.length ?? 0 }}</h2>
       <p v-if="!detail.revisions?.length">尚无历史修订。</p>
       <div v-for="row in detail.revisions" :key="row.version">
         <VarButton
@@ -111,6 +138,7 @@ function rememberRelated(event: MouseEvent, id: number) {
           @click="open('revision', $event, String(row.version))"
           >第 {{ row.version }} 版 · {{ row.title }}</VarButton
         >
+        <small class="byline">归档 {{ newsTime(row.saved_at) }}</small>
       </div>
       <p v-if="detail.revision_more" class="byline">仅列最近 30 版。</p>
     </div>
@@ -128,6 +156,7 @@ function rememberRelated(event: MouseEvent, id: number) {
         rel="noopener noreferrer"
         >当时的来源原文</a
       >
+      <p v-else class="byline">旧版本未记录有效原文链接。</p>
     </template>
     <p v-else>该历史版本已不在当前记录中。</p>
   </ReportPanel>
