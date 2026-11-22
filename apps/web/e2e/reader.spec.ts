@@ -542,7 +542,10 @@ for (const mobile of [false, true]) {
         end: '2026-11-20',
         version: 1,
         evidence: '核对信贷安排',
+        conditions: '以当日公布的资料为准',
+        url: 'https://example.org/schedule-v2',
       };
+      let confirmedEvent = { ...event };
       let revision = 0;
       let note = '';
       let conflict = true;
@@ -576,7 +579,8 @@ for (const mobile of [false, true]) {
                 event,
                 note,
                 news_snapshot: item,
-                event_snapshot: event,
+                event_snapshot: confirmedEvent,
+                changed: event.version !== confirmedEvent.version,
                 confirmed_at: item.first_seen,
               },
             ]
@@ -610,19 +614,27 @@ for (const mobile of [false, true]) {
         } else {
           revision = 7;
           note = body.note;
+          confirmedEvent = { ...event };
         }
         return r.fulfill({ json: { saved: true } });
       });
       await page.goto('./news/1');
       const area = page.getByRole('region', { name: '关联日程' });
+      const calendar = area.getByRole('button', { name: '关联日程', exact: true });
       const analysis = page.getByRole('button', { name: 'AI解读', exact: true });
       const add = area.getByRole('button', { name: '关联已有事件' });
       const dialog = page.getByRole('dialog');
+      await expect(calendar).toHaveAttribute('aria-expanded', 'false');
+      await expect(add).toBeHidden();
+      if (mobile) await calendar.tap();
+      else await calendar.press('Space');
+      await expect(area.getByText('尚无关联日程。')).toBeVisible();
       await add.click();
       const query = dialog.getByRole('textbox', { name: '日程标题或基金代码' });
       await query.fill('信贷');
       await dialog.getByRole('button', { name: '搜索日程' }).click();
       const choice = dialog.getByRole('button', { name: event.title });
+      await expect(choice).toContainText('手工补录 · 预定 · 2026-11-20 · 仅日期');
       await choice.scrollIntoViewIfNeeded();
       const resultTop = await choice.evaluate((el) => el.getBoundingClientRect().top);
       await choice.click();
@@ -652,6 +664,12 @@ for (const mobile of [false, true]) {
       await expect(input).toHaveValue(basis);
       await save.click();
       const target = area.getByRole('link', { name: event.title });
+      await expect(target).toContainText('手工补录 · 预定 · 2026-11-20 · 仅日期');
+      await expect(target).toContainText(basis);
+      await add.click();
+      await expect(choice).toBeDisabled();
+      await expect(choice).toContainText('已关联');
+      await page.goBack();
       await expect(analysis).toHaveAttribute('aria-expanded', 'false');
       await analysis.click();
       await expect(analysis).toHaveAttribute('aria-expanded', 'true');
@@ -660,17 +678,34 @@ for (const mobile of [false, true]) {
       const targetTop = await target.evaluate((el) => el.getBoundingClientRect().top);
       await target.click();
       await expect(page.getByRole('heading', { name: event.title })).toBeVisible();
+      event.version++;
+      event.url = 'https://example.org/schedule-v3';
       await page.reload();
       await page.getByRole('link', { name: item.title }).click();
       await expect(target).toBeFocused();
+      await expect(calendar).toHaveAttribute('aria-expanded', 'true');
       await expect(analysis).toHaveAttribute('aria-expanded', 'true');
       expect(
         Math.abs((await target.evaluate((el) => el.getBoundingClientRect().top)) - targetTop),
       ).toBeLessThan(2);
       const more = area.getByRole('button', { name: /更多关联操作/ });
+      await expect(area.getByRole('alert')).toContainText('关联待重新核对');
       await more.click();
       await dialog.getByRole('button', { name: '编辑关联' }).click();
       await expect(input).toHaveValue(basis);
+      await expect(dialog.getByRole('link', { name: '核对日程原文' })).toHaveAttribute(
+        'href',
+        event.url,
+      );
+      await dialog.getByText(/确认时的依据/).click();
+      const snapshot = dialog.locator('details');
+      await expect(snapshot).toContainText('报道第 1 版');
+      await expect(snapshot).toContainText('第 2 版');
+      await expect(snapshot).toContainText(confirmedEvent.conditions);
+      await expect(snapshot.getByRole('link', { name: '确认时的日程原文' })).toHaveAttribute(
+        'href',
+        confirmedEvent.url,
+      );
       await page.goBack();
       await expect(dialog.getByRole('button', { name: '编辑关联' })).toBeFocused();
       await dialog.getByRole('button', { name: '解除关联' }).click();
@@ -944,6 +979,7 @@ for (const mobile of [false, true]) {
       const option = page.getByRole('button', { name: '华尔街见闻快讯', exact: true });
       if (mobile) await option.tap();
       else {
+        await expect(option).toBeVisible();
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('ArrowDown');
         await expect(option).toBeFocused();
