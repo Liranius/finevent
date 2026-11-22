@@ -57,6 +57,7 @@ function rememberLink(event: MouseEvent, relatedId?: number) {
   </div>
   <ReportPanel
     v-if="panel === 'record' || panel === 'revision'"
+    hide-header
     :title="panel === 'record' ? '收录记录' : '历史修订'"
     :step="panel"
     @back="close()"

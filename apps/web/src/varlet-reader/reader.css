@@ -374,6 +374,7 @@ h1 {
   position: relative;
   color: var(--color-primary);
   text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .report-times a:where(:focus-visible) {
@@ -455,6 +456,10 @@ h1 {
   overscroll-behavior: contain;
   padding: 0 1rem 1rem;
   overflow-wrap: anywhere;
+}
+
+.report-panel-body:only-child {
+  padding-block-start: 1rem;
 }
 
 .report-panel-body a {
