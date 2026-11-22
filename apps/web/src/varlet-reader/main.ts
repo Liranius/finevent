@@ -13,6 +13,7 @@ import '@varlet/ui/es/icon/style/index.mjs';
 import '@varlet/ui/es/input/style/index.mjs';
 import '@varlet/ui/es/list/style/index.mjs';
 import '@varlet/ui/es/loading/style/index.mjs';
+import '@varlet/ui/es/popup/style/index.mjs';
 import '@varlet/ui/es/pull-refresh/style/index.mjs';
 import '@varlet/ui/es/select/style/index.mjs';
 import '@varlet/ui/es/tab/style/index.mjs';

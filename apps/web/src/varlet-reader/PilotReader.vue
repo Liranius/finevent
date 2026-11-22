@@ -33,6 +33,7 @@ import { dateError, feedQuery, readSearch } from '../news-search';
 import type { ReaderPosition } from '../workspace-navigation';
 import PilotArticlePager, { type ArticleSequence } from './PilotArticlePager.vue';
 import PilotSearch from './PilotSearch.vue';
+import { useReportPanels, restoreReportFocus } from './report-panels';
 import ReportAnalysis from './ReportAnalysis.vue';
 import ReportCalendarLinks from './ReportCalendarLinks.vue';
 import ReportCollectionRecord from './ReportCollectionRecord.vue';
@@ -41,6 +42,14 @@ import ReportSearchField from './ReportSearchField.vue';
 const emit = defineEmits<{ expired: []; back: [] }>();
 const router = useRouter();
 const route = useRoute();
+const { panel, close: closePanel } = useReportPanels();
+watch(panel, async (current, previous) => {
+  if (current || !previous || route.name !== 'news-detail') return;
+  citation.value = '';
+  await nextTick();
+  const articleBody = story.value?.closest<HTMLElement>('article');
+  if (articleBody) restoreReportFocus(articleBody);
+});
 const results = computed(() => route.name === 'news-results');
 const listing = computed(() => route.name === 'news' || results.value);
 const query = computed(() => readSearch(route.query));
@@ -58,10 +67,11 @@ async function locateQuote(quote: string) {
   citation.value = quote;
   await nextTick();
   const target = story.value?.querySelector('mark') ?? articleHeading.value?.querySelector('mark');
+  if (panel.value !== 'quote' || !quote) return;
   target?.focus();
   target?.scrollIntoView({ block: 'center' });
 }
-const eventReturn = ref<{ id: string; top?: number; sections: string[]; collection: boolean }>();
+const eventReturn = ref<{ id: string; top?: number; sections: string[] }>();
 let footerReady = 0;
 async function sectionReady() {
   if (++footerReady !== 2 || !eventReturn.value) return;
@@ -360,7 +370,6 @@ async function showRoute(returning = false) {
             sections: Array.isArray(state.expanded)
               ? state.expanded.filter((v): v is string => typeof v === 'string')
               : [],
-            collection: state.collectionExpanded === true,
           }
         : undefined;
     if (eventReturn.value)
@@ -368,7 +377,6 @@ async function showRoute(returning = false) {
         linkedReport: null,
         linkedEvent: null,
         expanded: null,
-        collectionExpanded: null,
         linkRowTop: null,
       });
     restoring.value = false;
@@ -493,7 +501,7 @@ function refresh() {
   if (!pullBlocked.value && !restoring.value) void load('refresh');
 }
 watch(
-  () => route.fullPath,
+  () => (route.name === 'news-detail' ? route.path : route.fullPath),
   () => showRoute(true),
 );
 function rememberOnExit() {
@@ -687,7 +695,7 @@ onUnmounted(() => {
       </VarPullRefresh>
     </div>
   </main>
-  <main v-if="route.name === 'news-detail'" :key="route.fullPath" class="reader-detail">
+  <main v-if="route.name === 'news-detail'" :key="route.path" class="reader-detail">
     <div class="reader-scroll">
       <article class="reading-column report-body">
         <p v-if="article" class="byline report-rules">
@@ -705,7 +713,8 @@ onUnmounted(() => {
           <QuotedText
             :text="articleTitle"
             :quote="article?.item.content?.includes(citation) ? '' : citation"
-          />
+            ><VarButton text type="primary" @click="closePanel()">返回解读</VarButton></QuotedText
+          >
         </h1>
         <template v-if="article">
           <p class="byline report-source">
@@ -723,19 +732,15 @@ onUnmounted(() => {
               topicText(article.item.classification.industries, topics?.industries, '、')
             }}
           </p>
-          <ReportCollectionRecord
-            :detail="article"
-            :initially-open="eventReturn?.collection"
-            :open-sections="eventReturn?.sections"
-            @keyboard-open="keyboardArticle = $event"
-          />
+          <ReportCollectionRecord :detail="article" @keyboard-open="keyboardArticle = $event" />
           <p ref="story" class="story-text">
             <QuotedText
               :text="article.item.content || '来源未提供正文，仅保留标题。'"
               :quote="citation"
-            />
+              ><VarButton text type="primary" @click="closePanel()">返回解读</VarButton></QuotedText
+            >
           </p>
-          <div class="report-followup">
+          <div class="report-followup" :inert="panel === 'quote'">
             <ReportAnalysis
               :article="article.item"
               :open-sections="eventReturn?.sections"
@@ -757,7 +762,7 @@ onUnmounted(() => {
       </article>
     </div>
     <PilotArticlePager
-      :ready="!!article || !!detailError"
+      :ready="!panel && (!!article || !!detailError)"
       @keyboard-turn="keyboardArticle = $event"
       @expired="emit('expired')"
     />

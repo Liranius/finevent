@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { Button as VarButton, Loading as VarLoading } from '@varlet/ui';
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 
 import { aiState, analysisSources, canRetry } from '../ai';
 import AnalysisCallRecords from '../components/AnalysisCallRecords.vue';
 import AnalysisFindings from '../components/AnalysisFindings.vue';
 import { newsTime, safeNewsURL, sourceName, type NewsEntry } from '../news';
 import { useReportAnalysis } from '../use-report-analysis';
+import { useReportPanels } from './report-panels';
+import ReportPanel from './ReportPanel.vue';
 
 const props = defineProps<{ article: NewsEntry; openSections?: string[] }>();
 const emit = defineEmits<{ expired: []; cite: [quote: string]; ready: [] }>();
@@ -16,32 +19,58 @@ const { job, info, needsUpdate, loaded, error, busy, refresh, request } = useRep
   () => emit('ready'),
 );
 const sources = computed(() => (job.value ? analysisSources(job.value, true) : []));
-const snapshots = ref<HTMLDetailsElement>();
-const selected = ref({ id: '', quote: '' });
+const { panel, item, open, close } = useReportPanels();
+const router = useRouter();
+const route = useRoute();
+const selected = computed(() => {
+  const split = item.value.lastIndexOf(':');
+  const source = sources.value.find(
+    (s) => job.value?.id + ':' + s.id === item.value.slice(0, split),
+  );
+  return { source, quote: source?.quotes[Number(item.value.slice(split + 1))] ?? '' };
+});
+const visibleSources = computed(() =>
+  item.value ? sources.value.filter((s) => s === selected.value.source) : sources.value,
+);
 function number(id: string) {
   const index = job.value?.evidence.findIndex((e) => e.id === id) ?? -1;
   return index >= 0 ? String(index + 1) : id;
 }
-async function cite(id: string, quote: string) {
-  const source = sources.value.find((s) => s.id === id);
-  if (!source) return;
-  if (
+function inArticle(source: (typeof sources.value)[number], quote: string) {
+  return (
     quote &&
     !job.value?.stale &&
     source.news_id === props.article.id &&
     source.version === props.article.version &&
     (props.article.content.includes(quote) || props.article.title.includes(quote))
-  ) {
-    emit('cite', quote);
-    return;
-  }
-  selected.value = { id, quote };
-  if (!snapshots.value) return;
-  snapshots.value.open = true;
-  await nextTick();
-  const group = document.getElementById('source-' + id);
-  (group?.querySelector<HTMLElement>('mark') ?? group)?.focus();
+  );
 }
+function cite(id: string, quote: string, event: Event) {
+  const source = sources.value.find((s) => s.id === id);
+  if (source)
+    void open(
+      inArticle(source, quote) ? 'quote' : 'snapshot',
+      event,
+      job.value?.id + ':' + id + ':' + source.quotes.indexOf(quote),
+    );
+}
+watch(
+  [panel, item, loaded, () => job.value?.id, () => job.value?.stale],
+  async () => {
+    if (!loaded.value || !['quote', 'snapshot'].includes(panel.value)) return;
+    await nextTick();
+    const details = document.querySelector<HTMLDetailsElement>(
+      'details[data-disclosure="analysis"]',
+    );
+    if (details) details.open = true;
+    const { source, quote } = selected.value;
+    if (panel.value === 'quote') {
+      if (source && inArticle(source, quote)) emit('cite', quote);
+      else void router.replace({ query: { ...route.query, panel: 'snapshot' } });
+    }
+  },
+  { immediate: true, flush: 'post' },
+);
 </script>
 <template>
   <section aria-label="AI 解读与引用">
@@ -84,54 +113,26 @@ async function cite(id: string, quote: string) {
         <p v-if="job.stale">来源已修订，本次解读基于旧版本。</p>
         <p v-if="job.error" role="status">{{ job.error }}</p>
         <AnalysisFindings v-if="job.status === 'succeeded' && job.result" :result="job.result">
-          <template #citation="{ id, quote }">
+          <template #citation="{ id, quote, anchor }">
             <VarButton
+              :id="'report-cite-' + anchor"
               size="mini"
               text
               type="primary"
               :aria-label="'查看引用 ' + number(id)"
-              @click="cite(id, quote)"
+              @click="cite(id, quote, $event)"
               >[{{ number(id) }}]</VarButton
             >
           </template>
         </AnalysisFindings>
-        <details
+        <VarButton
           v-if="sources.length"
-          ref="snapshots"
-          data-disclosure="snapshots"
-          :open="openSections?.includes('snapshots')"
+          id="open-snapshots"
+          text
+          type="primary"
+          @click="open('snapshot', $event)"
+          >引用快照 · {{ sources.length }} 份</VarButton
         >
-          <summary>引用快照 · {{ sources.length }} 份</summary>
-          <section
-            v-for="source in sources"
-            :id="'source-' + source.id"
-            :key="source.id"
-            tabindex="-1"
-          >
-            <h3>[{{ number(source.id) }}] {{ source.title }}</h3>
-            <p class="byline">
-              {{ sourceName(source.source) }} · 第 {{ source.version }} 版 · 来源发布
-              {{ newsTime(source.published_at) }}
-            </p>
-            <p v-if="!source.quotes.length">此来源用于模型推断，未指定逐字引文。</p>
-            <blockquote v-for="quote in source.quotes" :key="quote">
-              <mark v-if="selected.id === source.id && selected.quote === quote" tabindex="-1">{{
-                quote
-              }}</mark
-              ><template v-else>{{ quote }}</template>
-            </blockquote>
-            <a
-              v-if="safeNewsURL(source.url)"
-              :href="safeNewsURL(source.url)"
-              target="_blank"
-              rel="noopener noreferrer"
-              >查看引用原文</a
-            >
-          </section>
-          <p class="byline">
-            提示词 {{ job.prompt_version }} · 快照保留至 {{ newsTime(job.expires) }}
-          </p>
-        </details>
         <details
           v-if="job.calls?.length"
           data-disclosure="calls"
@@ -152,5 +153,47 @@ async function cite(id: string, quote: string) {
         </template>
       </template>
     </component>
+    <ReportPanel
+      v-if="panel === 'snapshot'"
+      title="引用快照"
+      :step="panel"
+      :ready="loaded"
+      @back="close()"
+    >
+      <p v-if="error" role="alert">
+        {{ error }} <VarButton text @click="refresh(true)">重新读取解读</VarButton>
+      </p>
+      <p v-else-if="!loaded">正在读取引用…</p>
+      <p v-else-if="!visibleSources.length">当前解读中找不到这份引用。</p>
+      <section
+        v-for="source in visibleSources"
+        :id="'source-' + source.id"
+        :key="source.id"
+        tabindex="-1"
+      >
+        <h3>[{{ number(source.id) }}] {{ source.title }}</h3>
+        <p class="byline">
+          {{ sourceName(source.source) }} · 第 {{ source.version }} 版 · 来源发布
+          {{ newsTime(source.published_at) }}
+        </p>
+        <p v-if="!source.quotes.length">此来源用于模型推断，未指定逐字引文。</p>
+        <blockquote v-for="quote in source.quotes" :key="quote">
+          <mark v-if="selected.source === source && selected.quote === quote" tabindex="-1">{{
+            quote
+          }}</mark
+          ><template v-else>{{ quote }}</template>
+        </blockquote>
+        <a
+          v-if="safeNewsURL(source.url)"
+          :href="safeNewsURL(source.url)"
+          target="_blank"
+          rel="noopener noreferrer"
+          >查看引用原文</a
+        >
+      </section>
+      <p v-if="job" class="byline">
+        提示词 {{ job.prompt_version }} · 快照保留至 {{ newsTime(job.expires) }}
+      </p>
+    </ReportPanel>
   </section>
 </template>

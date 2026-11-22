@@ -6,6 +6,6 @@ const start = computed(() => (props.quote ? props.text.indexOf(props.quote) : -1
 <template>
   <template v-if="start >= 0"
     >{{ text.slice(0, start) }}<mark tabindex="-1">{{ quote }}</mark
-    >{{ text.slice(start + quote.length) }}</template
+    ><slot />{{ text.slice(start + quote.length) }}</template
   ><template v-else>{{ text }}</template>
 </template>
