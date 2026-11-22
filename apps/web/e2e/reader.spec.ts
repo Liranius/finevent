@@ -123,11 +123,13 @@ for (const mobile of [false, true]) {
       }
       const heading = page.getByRole('article').locator('header');
       await expect(heading.getByText('货币政策 · 宏观经济', { exact: true })).toBeVisible();
-      await heading.getByRole('button', { name: '查看详情' }).click();
+      const details = heading.getByRole('link', { name: '查看详情' });
+      if (mobile) await details.tap();
+      else await details.press('Enter');
       const record = page.getByRole('dialog', { name: '收录记录' });
       await expect(record.getByText('银行、科技、能源', { exact: true })).toBeVisible();
       await page.goBack();
-      await expect(heading.getByRole('button', { name: '查看详情' })).toBeFocused();
+      await expect(details).toBeFocused();
       await page.goBack();
       await expect(first).toBeFocused();
       await list.getByRole('tab', { name: '重要' }).click();
@@ -136,7 +138,13 @@ for (const mobile of [false, true]) {
     });
     test('直达详情核对收录时间、规则与修订，跨来源阅读后返回原处', async ({ page }) => {
       await feed(page, false);
-      const peer = { ...report(2), content: '', published_at: 0, first_seen: 0 };
+      const peer = {
+        ...report(2),
+        url: mobile ? '/invalid' : '',
+        content: '',
+        published_at: 0,
+        first_seen: 0,
+      };
       await page.route('**/api/v1/news/meta', (r) =>
         r.fulfill({
           json: {
@@ -187,7 +195,7 @@ for (const mobile of [false, true]) {
       );
       await page.goto('./news/1');
       const article = page.getByRole('article');
-      const toggle = article.getByRole('button', { name: '查看详情' });
+      const toggle = article.getByRole('link', { name: '查看详情' });
       const record = page.getByRole('dialog', { name: '收录记录' });
       const header = article.locator('header');
       await expect(header.getByText('货币政策', { exact: true })).toBeVisible();
@@ -200,7 +208,18 @@ for (const mobile of [false, true]) {
         'href',
         'https://example.org/story',
       );
-      await expect(article.getByText('2026-11-20 23:59 发布')).toBeVisible();
+      const published = article.getByText('2026-11-20 23:59 发布');
+      await expect(published).toBeVisible();
+      await expect(toggle).toHaveCSS(
+        'font-size',
+        await published.evaluate((el) => getComputedStyle(el).fontSize),
+      );
+      await expect(toggle).toHaveCSS(
+        'color',
+        await header
+          .getByRole('link', { name: '来源原文' })
+          .evaluate((el) => getComputedStyle(el).color),
+      );
       await expect(article.getByText('2026-11-21 00:01 首次记录')).toBeVisible();
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       if (mobile) await toggle.tap();
@@ -231,6 +250,9 @@ for (const mobile of [false, true]) {
       await expect(header.getByText(/分类处理中|未分类/)).toHaveCount(0);
       await expect(article.getByText(/规则重要性/)).toHaveCount(0);
       await expect(article.getByRole('link', { name: '来源原文' })).toHaveCount(0);
+      await expect(
+        header.getByText(mobile ? '原文链接不可用' : '未提供原文链接', { exact: true }),
+      ).toBeVisible();
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       await page.goBack();
       await expect(related).toBeFocused();

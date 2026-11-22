@@ -123,6 +123,7 @@ const groups = computed(() => {
 });
 const restoring = ref(false);
 const article = ref<NewsDetail>();
+const sourceURL = computed(() => safeNewsURL(article.value?.item.url ?? null));
 const topics = ref<Pick<NewsMeta, 'categories' | 'industries'>>();
 const loadingTopics = ref(false);
 const articleTitle = computed(
@@ -714,11 +715,14 @@ onUnmounted(() => {
           <template v-if="article">
             <div class="report-source">
               <strong>{{ sourceName(article.item.source) }}</strong>
-              <span v-if="safeNewsURL(article.item.url)" class="report-origin">
+              <span class="report-origin">
                 <span aria-hidden="true">/</span>
-                <a :href="safeNewsURL(article.item.url)" target="_blank" rel="noopener noreferrer"
+                <a v-if="sourceURL" :href="sourceURL" target="_blank" rel="noopener noreferrer"
                   >来源原文 <span aria-hidden="true">↗</span></a
                 >
+                <span v-else class="report-origin-note">{{
+                  article.item.url?.trim() ? '原文链接不可用' : '未提供原文链接'
+                }}</span>
               </span>
             </div>
             <ReportCollectionRecord
