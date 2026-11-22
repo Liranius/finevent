@@ -124,11 +124,28 @@ for (const mobile of [false, true]) {
       const heading = page.getByRole('article').locator('header');
       await expect(heading.getByText('货币政策 · 宏观经济', { exact: true })).toBeVisible();
       const details = heading.getByRole('link', { name: '查看详情' });
-      if (mobile) await details.tap();
-      else await details.press('Enter');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      const popupMoved = () =>
+        page.evaluate(async () => {
+          const popup = await new Promise<HTMLElement>((resolve) => {
+            function onStart(event: TransitionEvent) {
+              if (
+                event.propertyName !== 'transform' ||
+                !(event.target instanceof HTMLElement) ||
+                event.target.getAttribute('aria-label') !== '收录记录'
+              )
+                return;
+              document.removeEventListener('transitionstart', onStart);
+              resolve(event.target);
+            }
+            document.addEventListener('transitionstart', onStart);
+          });
+          await Promise.allSettled(popup.getAnimations().map((animation) => animation.finished));
+        });
+      await Promise.all([popupMoved(), mobile ? details.tap() : details.press('Enter')]);
       const record = page.getByRole('dialog', { name: '收录记录' });
       await expect(record.getByText('银行、科技、能源', { exact: true })).toBeVisible();
-      await page.goBack();
+      await Promise.all([popupMoved(), page.goBack()]);
       await expect(details).toBeFocused();
       await page.goBack();
       await expect(first).toBeFocused();

@@ -11,13 +11,14 @@ const reportPanels = [
   'link-edit',
   'link-remove',
   'link-menu',
+  'quote',
 ];
 
 // Remember the actual control, including which occurrence of a citation was used.
-export function useReportPanels() {
+export function useReportPanels(names = reportPanels) {
   const router = useRouter();
   const route = useRoute();
-  const navigation = useOverlayNavigation([...reportPanels, 'quote']);
+  const navigation = useOverlayNavigation(names);
   function remember(target: HTMLElement) {
     router.options.history.replace(route.fullPath, {
       reportFocus: target.id,

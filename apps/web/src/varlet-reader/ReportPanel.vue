@@ -8,11 +8,12 @@ const props = withDefaults(
   defineProps<{
     title: string;
     step: string;
+    show?: boolean;
     ready?: boolean;
     busy?: boolean;
     hideHeader?: boolean;
   }>(),
-  { ready: true },
+  { ready: true, show: true },
 );
 const emit = defineEmits<{ back: [] }>();
 const viewport = matchMedia('(width < 850px)');
@@ -24,20 +25,31 @@ const resize = () => {
 };
 // The popup teleports to body. Keep the background keyboard-inert only while a dialog exists.
 const app = document.getElementById('app');
+watch(
+  () => props.show,
+  (show, _, onCleanup) => {
+    if (!show || !app) return;
+    app.inert = true;
+    onCleanup(() => {
+      app.inert = false;
+    });
+  },
+  { immediate: true },
+);
 onMounted(() => {
-  if (app) app.inert = true;
   viewport.addEventListener('change', resize);
 });
 onUnmounted(() => {
-  if (app) app.inert = false;
   viewport.removeEventListener('change', resize);
 });
 watch(
-  [() => props.step, () => props.ready],
-  async ([step, ready], [previous]) => {
+  [() => props.show, () => props.step, () => props.ready],
+  async ([show, step, ready], [wasShown, previous]) => {
+    if (!show) return;
     await nextTick();
-    if (!body.value) return;
-    if (step === previous && (!ready || body.value.contains(document.activeElement))) return;
+    if (!props.show || !body.value) return;
+    if (wasShown && step === previous && (!ready || body.value.contains(document.activeElement)))
+      return;
     if (ready && restoreReportFocus(body.value)) return;
     const passage = body.value.querySelector<HTMLElement>('blockquote mark');
     if (passage) {
@@ -54,12 +66,13 @@ watch(
 </script>
 <template>
   <VarPopup
-    show
+    :show="show"
+    :inert="!show"
     :position="mobile ? 'bottom' : 'center'"
     safe-area
     :aria-label="title"
     class="report-panel"
-    @update:show="!$event && !busy && emit('back')"
+    @update:show="!$event && show && !busy && emit('back')"
   >
     <header v-if="!hideHeader">
       <VarButton text round aria-label="返回上一步" :disabled="busy" @click="emit('back')"
