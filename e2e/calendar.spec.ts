@@ -122,7 +122,7 @@ test('日历：补录时刻、月份切换、日期选择、窄屏议程', async
   await page.getByLabel('官方原文链接').fill('https://example.org/official');
   await page.getByLabel('原文依据').fill('测试用官方公告明确北京时间11月5日9时30分发布。');
   await page.getByRole('button', { name: '保存事件' }).click();
-  await expect(page.locator('.event-datetime')).toHaveText('2026/11/05 09:30 · 北京时间');
+  await expect(page.locator('.event-datetime')).toHaveText('2026-11-05 09:30 · 北京时间');
   await returnFromDetail(page, '返回财经日历');
   await page.getByRole('button', { name: '2026-11-05，', exact: false }).click();
   await expect(page.getByRole('button', { name: /测试宏观发布/ })).toBeVisible();
@@ -243,7 +243,7 @@ test('官方快照：主源未恢复、核对时间、原文下载及窄屏键�
     .click();
   await expect(page.getByRole('heading', { name: snapshotEvent.title, exact: true })).toBeFocused();
   await expect(page.getByText('官方原文快照', { exact: true })).toBeVisible();
-  await expect(page.getByText(/核对 2026\/10\/30/)).toBeVisible();
+  await expect(page.getByText(/核对 2026-10-30/)).toBeVisible();
   await expect(page.getByText('此后改期尚未自动核对，请以官方最新公告为准。')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({
@@ -282,7 +282,7 @@ for (const width of [1280, 393]) {
     await expect(
       page.getByRole('heading', { name: /非农就业年度基准初步修订（全国）/ }),
     ).toBeFocused();
-    await expect(page.locator('.event-datetime')).toHaveText('2027/08/26 22:00 · 北京时间');
+    await expect(page.locator('.event-datetime')).toHaveText('2027-08-26 22:00 · 北京时间');
     await expect(page.getByText('官方日程摘录', { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: '下载核对时日程摘录' })).toBeVisible();
     const watch = page.getByRole('button', { name: /^(取消)?关注此事件$/ });

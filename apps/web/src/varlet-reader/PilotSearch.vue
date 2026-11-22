@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Button as VarButton } from '@varlet/ui';
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { Button as VarButton, DateInput as VarDateInput } from '@varlet/ui';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Directive } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { api, ApiError } from '../api';
@@ -70,10 +70,19 @@ watch(
   },
   { immediate: true },
 );
+// DateInput forwards arbitrary attributes to its wrapper. Describe the editable field itself.
+const vDateError: Directive<HTMLElement, boolean> = (field, { value }) => {
+  const input = field.querySelector('input');
+  if (!input) return;
+  input.setAttribute('aria-invalid', String(value));
+  if (value) input.setAttribute('aria-describedby', 'search-date-error');
+  else input.removeAttribute('aria-describedby');
+};
 async function focusError() {
   expanded.value = true;
   await nextTick();
-  if (invalid.value) document.getElementById('search-' + invalid.value.field)?.focus();
+  if (invalid.value)
+    document.querySelector<HTMLInputElement>('#search-' + invalid.value.field + ' input')?.focus();
 }
 async function submit(word = draft.value.q) {
   if (composing.value) return;
@@ -134,16 +143,16 @@ onUnmounted(() => {
             :label="field.label"
             :options="field.options"
           />
-          <label v-for="key in ['from', 'to'] as const" :key="key">
+          <label v-for="key in ['from', 'to'] as const" :id="'search-' + key" :key="key">
             {{ key === 'from' ? '首次记录 · 开始' : '首次记录 · 结束' }}
-            <input
-              :id="'search-' + key"
-              v-model="draft[key]"
-              type="date"
-              :aria-invalid="attempted && invalid?.field === key"
-              :aria-describedby="
-                attempted && invalid?.field === key ? 'search-date-error' : undefined
-              "
+            <VarDateInput
+              v-date-error="attempted && invalid?.field === key"
+              :model-value="draft[key]"
+              :hint="false"
+              placeholder="YYYY-MM-DD"
+              format="YYYY-MM-DD"
+              value-format="YYYY-MM-DD"
+              @update:model-value="draft[key] = typeof $event === 'string' ? $event : ''"
             />
           </label>
           <p v-if="attempted && invalid" id="search-date-error" role="alert">

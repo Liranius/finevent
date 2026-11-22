@@ -253,7 +253,7 @@ for (const mobile of [false, true]) {
       await expect
         .poll(() => record.evaluate((el) => el.contains(document.activeElement)))
         .toBe(true);
-      await expect(record.getByText('2026/11/21 00:01:13')).toBeVisible();
+      await expect(record.getByText('2026-11-21 00:01:13')).toBeVisible();
       await expect(record.getByText('未知 · 旧数据未记录')).toBeVisible();
       await expect(record.getByText('关注 · 规则重要性', { exact: true })).toBeVisible();
       await expect(record.getByText('未匹配提及行业', { exact: true })).toBeVisible();
@@ -606,8 +606,13 @@ for (const mobile of [false, true]) {
       await page.route('**/api/v1/news/1/calendar-links/event-1', (r) => {
         const body = r.request().postDataJSON();
         writes.push(body);
-        if (r.request().method() === 'DELETE') revision = 0;
-        else if (conflict) {
+        if (r.request().method() === 'DELETE') {
+          if (revision === 7) {
+            revision = 8;
+            return r.fulfill({ status: 409, json: { error: '关联依据已修订' } });
+          }
+          revision = 0;
+        } else if (conflict) {
           conflict = false;
           event.version++;
           return r.fulfill({ status: 409, json: { error: '日程已修订' } });
@@ -624,11 +629,25 @@ for (const mobile of [false, true]) {
       const add = area.getByRole('button', { name: '关联已有事件' });
       const dialog = page.getByRole('dialog');
       await expect(area.getByText('尚无关联日程。')).toBeVisible();
-      if (mobile) await add.tap();
-      else await add.press('Enter');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await Promise.all([popupMoved(page, '查找日程'), mobile ? add.tap() : add.press('Enter')]);
       const query = dialog.getByRole('textbox', { name: '日程标题或基金代码' });
       await query.fill('信贷');
-      await dialog.getByRole('button', { name: '搜索日程' }).click();
+      await expect(dialog.locator('header')).toHaveCount(0);
+      const range = dialog.getByRole('textbox', { name: '日期范围' });
+      await expect(range).toHaveValue(/\d{4}-\d{2}-\d{2} 至 \d{4}-\d{2}-\d{2}/);
+      await range.click();
+      await page.getByRole('button', { name: '16', exact: true }).click();
+      await page.getByRole('button', { name: '23', exact: true }).click();
+      await expect(range).toHaveValue('2026-11-16 至 2026-11-23');
+      await range.press('Escape');
+      await expect(dialog).toBeVisible();
+      await Promise.all([
+        page.waitForRequest((req) =>
+          req.url().includes('calendar-link-search?from=2026-11-16&to=2026-11-23&q='),
+        ),
+        dialog.getByRole('button', { name: '按关键词查找' }).click(),
+      ]);
       const choice = dialog.getByRole('button', { name: event.title });
       await expect(choice).toContainText('手工补录 · 预定 · 2026-11-20 · 仅日期');
       await choice.scrollIntoViewIfNeeded();
@@ -645,7 +664,8 @@ for (const mobile of [false, true]) {
         )
         .toBeLessThan(2);
       await expect(query).toHaveValue('信贷');
-      await page.goBack();
+      await expect(range).toHaveValue('2026-11-16 至 2026-11-23');
+      await Promise.all([popupMoved(page, '查找日程'), page.goBack()]);
       await expect(add).toBeFocused();
       await add.click();
       await choice.click();
@@ -686,7 +706,14 @@ for (const mobile of [false, true]) {
       const more = area.getByRole('button', { name: /更多关联操作/ });
       await expect(area.getByRole('alert')).toContainText('关联待重新核对');
       await more.click();
-      await dialog.getByRole('button', { name: '编辑关联' }).click();
+      const menu = page.getByRole('menu', { name: '关联操作' });
+      const edit = menu.getByRole('menuitem', { name: '编辑关联' });
+      const remove = menu.getByRole('menuitem', { name: '解除关联' });
+      const confirmation = page.getByRole('alertdialog', { name: '解除关联' });
+      await expect(edit).toBeFocused();
+      await edit.press('ArrowDown');
+      await expect(remove).toBeFocused();
+      await edit.click();
       await expect(input).toHaveValue(basis);
       await expect(dialog.getByRole('link', { name: '核对日程原文' })).toHaveAttribute(
         'href',
@@ -702,17 +729,23 @@ for (const mobile of [false, true]) {
         confirmedEvent.url,
       );
       await page.goBack();
-      await expect(dialog.getByRole('button', { name: '编辑关联' })).toBeFocused();
-      await dialog.getByRole('button', { name: '解除关联' }).click();
-      await dialog.getByRole('button', { name: '保留关联' }).click();
-      await expect(dialog.getByRole('button', { name: '解除关联' })).toBeFocused();
-      await dialog.getByRole('button', { name: '解除关联' }).click();
-      await dialog.getByRole('button', { name: '确认解除' }).click();
+      await expect(edit).toBeFocused();
+      await remove.click();
+      await confirmation.getByRole('button', { name: '保留关联' }).click();
+      await expect(remove).toBeFocused();
+      await remove.click();
+      const confirmRemoval = confirmation.getByRole('button', { name: '确认解除' });
+      await confirmRemoval.click();
+      await expect(confirmation.getByRole('alert')).toHaveText('关联依据已修订');
+      await expect(confirmRemoval).toBeDisabled();
+      await confirmation.getByRole('button', { name: '读取最新版本并核对' }).click();
+      await confirmRemoval.click();
       await expect(area).toContainText('尚无关联日程');
       expect(writes).toEqual([
         { revision: 0, news_version: 1, event_version: 1, note: basis },
         { revision: 0, news_version: 1, event_version: 2, note: basis },
         { revision: 7 },
+        { revision: 8 },
       ]);
     });
     test('按来源顺序跨页换篇，刷新后仍可换篇并一次返回进入时的条目', async ({ page }) => {
@@ -1234,6 +1267,7 @@ test('搜索直达、日期校验、空结果与重试保留条件', async ({ pa
   await end.fill('2026-11-19');
   await page.getByRole('button', { name: '搜索', exact: true }).click();
   await expect(end).toBeFocused();
+  await expect(end).toHaveAccessibleDescription(/不早于开始日期/);
   await expect(page.getByRole('alert')).toContainText('不早于开始日期');
   await page.getByRole('button', { name: '清除筛选' }).click();
   await expect(page.getByRole('textbox', { name: '搜索报道标题或正文' })).toHaveValue('absent');

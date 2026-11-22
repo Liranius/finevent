@@ -1,3 +1,4 @@
+import { fullDay, fullMinute } from './date-format.js';
 export interface CalendarEvent {
   id: string;
   source: string;
@@ -95,16 +96,7 @@ export function eventOrigin(event: CalendarEvent): string {
   return name;
 }
 export function reviewedTime(value: number | undefined): string {
-  if (!value) return '未知';
-  return new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(new Date(value * 1000));
+  return value ? fullMinute.format(value * 1000) : '未知';
 }
 export function isISODay(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -112,15 +104,7 @@ export function isISODay(value: string): boolean {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 export function beijingDay(value: string | Date): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date(value));
-  return ['year', 'month', 'day']
-    .map((type) => parts.find((part) => part.type === type)?.value)
-    .join('-');
+  return fullDay.format(new Date(value));
 }
 export function eventDays(event: CalendarEvent): [string, string] {
   return event.precision === 'date'
@@ -130,16 +114,7 @@ export function eventDays(event: CalendarEvent): [string, string] {
 export function eventTime(event: Pick<CalendarEvent, 'start' | 'end' | 'precision'>): string {
   if (event.precision === 'date')
     return `${event.start}${event.end !== event.start ? ` 至 ${event.end}` : ''} · 仅日期`;
-  const format = (value: string) =>
-    new Intl.DateTimeFormat('zh-CN', {
-      timeZone: 'Asia/Shanghai',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).format(new Date(value));
+  const format = (value: string) => fullMinute.format(new Date(value));
   return `${format(event.start)}${event.start !== event.end ? ` 至 ${format(event.end)}` : ''} · 北京时间`;
 }
 const calendarDayLabel = new Intl.DateTimeFormat('zh-CN', {

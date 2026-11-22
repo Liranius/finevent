@@ -34,13 +34,13 @@ describe('新闻来源与时间展示', () => {
     const midnight = Date.parse('2026-12-31T16:00:00Z');
     expect(newsDayHeading(midnight / 1000, midnight)).toBe('今天');
     expect(newsDayHeading(midnight / 1000 - 1, midnight)).toBe('昨天');
-    expect(newsDayHeading(midnight / 1000 - 86401, midnight)).toBe('2026年12月30日');
+    expect(newsDayHeading(midnight / 1000 - 86401, midnight)).toBe('2026-12-30');
     expect(newsDayHeading(midnight / 1000, midnight + 3 * 86400000)).toBe('1月1日');
   });
   it('保留未知发布时间并统一使用北京时间', () => {
     expect(newsTime(0)).toBe('未知');
     expect(newsTime(null)).toBe('未知');
-    expect(newsTime(Date.parse('2026-11-01T20:30:00Z') / 1000)).toBe('2026/11/02 04:30:00');
+    expect(newsTime(Date.parse('2026-11-01T20:30:00Z') / 1000)).toBe('2026-11-02 04:30:00');
   });
   it('按北京时间识别跨年，保留发布时间的年份', () => {
     const item = {
@@ -48,15 +48,15 @@ describe('新闻来源与时间展示', () => {
       first_seen: Date.parse('2026-12-31T16:00:01Z') / 1000,
     };
     expect(newsRowTimes(item, false)).toEqual({
-      day: '2027/01/01',
+      day: '2027-01-01',
       clock: '00:00',
-      secondary: '发布 2026/12/31 23:59',
-      earlierPublication: '2026/12/31发布',
+      secondary: '发布 2026-12-31 23:59',
+      earlierPublication: '2026-12-31发布',
     });
     expect(newsRowTimes(item, true)).toEqual({
-      day: '2026/12/31',
+      day: '2026-12-31',
       clock: '23:59',
-      secondary: '首次记录 2027/01/01 00:00',
+      secondary: '首次记录 2027-01-01 00:00',
       earlierPublication: '',
     });
   });

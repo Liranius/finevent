@@ -135,14 +135,7 @@ watch(
         >
       </div>
     </ReportCollapse>
-    <ReportPanel
-      :show="visible"
-      hide-header
-      title="引用快照"
-      :step="item"
-      :ready="loaded"
-      @back="close()"
-    >
+    <ReportPanel :show="visible" title="引用快照" :step="item" :ready="loaded" @back="close()">
       <p v-if="error" role="alert">
         {{ error }} <VarButton text @click="refresh(true)">重新读取解读</VarButton>
       </p>
