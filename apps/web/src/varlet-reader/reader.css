@@ -438,6 +438,13 @@ h1 {
   color: var(--color-text);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .report-panel {
+    transform: none;
+    transition: none;
+  }
+}
+
 .report-panel header {
   display: grid;
   grid-template-columns: 1fr auto 1fr;

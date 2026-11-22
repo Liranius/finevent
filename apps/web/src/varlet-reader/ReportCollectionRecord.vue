@@ -24,7 +24,16 @@ const props = defineProps<{
   topics?: Pick<NewsMeta, 'categories' | 'industries'>;
 }>();
 const emit = defineEmits<{ keyboardOpen: [id: number] }>();
-const { panel, item: selected, panelRoute, open, close, remember } = useReportPanels();
+const {
+  panel,
+  view,
+  visible,
+  item: selected,
+  panelRoute,
+  open,
+  close,
+  remember,
+} = useReportPanels(['record', 'revision']);
 const revision = computed(() =>
   props.detail.revisions?.find((row) => String(row.version) === selected.value),
 );
@@ -49,20 +58,20 @@ function rememberLink(event: MouseEvent, relatedId?: number) {
       :to="panelRoute('record')"
       aria-current-value="false"
       aria-haspopup="dialog"
-      :aria-expanded="panel === 'record' || panel === 'revision'"
+      :aria-expanded="visible"
       @click.capture="rememberLink($event)"
       @keydown.space.exact.prevent="open('record', $event)"
       >查看详情</RouterLink
     >
   </div>
   <ReportPanel
-    v-if="panel === 'record' || panel === 'revision'"
+    :show="visible"
     hide-header
-    :title="panel === 'record' ? '收录记录' : '历史修订'"
-    :step="panel"
+    :title="view === 'record' ? '收录记录' : '历史修订'"
+    :step="view"
     @back="close()"
   >
-    <div v-if="panel === 'record'" class="collection-record">
+    <div v-if="view === 'record'" class="collection-record">
       <section>
         <h3>时间记录</h3>
         <dl>
