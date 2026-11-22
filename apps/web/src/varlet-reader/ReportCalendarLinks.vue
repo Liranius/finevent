@@ -23,10 +23,9 @@ import type { CalendarLink, CalendarLinkPage } from '../calendar-links';
 import { newsTime, type NewsDetail, type NewsEntry } from '../news';
 import LinkedEventInfo from './LinkedEventInfo.vue';
 import { useReportPanels } from './report-panels';
-import ReportCollapse from './ReportCollapse.vue';
 import ReportPanel from './ReportPanel.vue';
 
-const props = defineProps<{ article: NewsEntry; returningFromEvent?: boolean }>();
+const props = defineProps<{ article: NewsEntry }>();
 const emit = defineEmits<{ expired: []; ready: [] }>();
 const route = useRoute();
 const router = useRouter();
@@ -51,10 +50,6 @@ const { panel, item, open, close } = useReportPanels();
 const phase = computed(() =>
   Object.hasOwn(steps, panel.value) ? (panel.value as keyof typeof steps) : undefined,
 );
-const expanded = ref(!!phase.value || !!props.returningFromEvent);
-watch(phase, (step) => {
-  if (step) expanded.value = true;
-});
 const linkedIds = computed(() => new Set(links.value?.map((link) => link.event.id)));
 function eventSummary(event: CalendarEvent) {
   return [eventOrigin(event), states[event.status], eventTime(event)].join(' · ');
@@ -280,67 +275,66 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <section ref="root" aria-label="关联日程">
-    <ReportCollapse v-model="expanded" title="关联日程" icon="calendar-month-outline">
-      <div class="calendar-link-actions">
-        <VarButton
-          id="link-add"
-          text
-          size="small"
-          type="primary"
-          aria-haspopup="dialog"
-          :disabled="!links || saving"
-          @click="openSearch"
-        >
-          <VarIcon name="plus" aria-hidden="true" />关联已有事件
-        </VarButton>
-      </div>
-      <VarAlert v-if="problem" type="danger" variant="tonal">
-        {{ problem }} <VarButton text @click="load">重试读取关联</VarButton>
-      </VarAlert>
-      <p v-if="notice" role="status">{{ notice }}</p>
+  <section ref="root" aria-labelledby="report-calendar-heading">
+    <header class="calendar-link-header">
+      <h2 id="report-calendar-heading">关联日程</h2>
+      <VarButton
+        id="link-add"
+        text
+        size="small"
+        type="primary"
+        aria-haspopup="dialog"
+        :disabled="!links || saving"
+        @click="openSearch"
+      >
+        <VarIcon name="plus" aria-hidden="true" />关联已有事件
+      </VarButton>
+    </header>
+    <VarAlert v-if="problem" type="danger" variant="tonal">
+      {{ problem }} <VarButton text @click="load">重试读取关联</VarButton>
+    </VarAlert>
+    <p v-if="notice" role="status">{{ notice }}</p>
 
-      <p v-if="!links && busy" role="status">正在读取关联…</p>
-      <p v-else-if="links && !links.length" class="caption">尚无关联日程。</p>
-      <ul v-if="links?.length" class="calendar-link-list">
-        <li v-for="link in links" :key="link.event.id">
-          <div class="calendar-link-row">
-            <RouterLink
-              :id="'linked-event-' + link.event.id"
-              class="calendar-event-link"
-              :aria-label="link.event.title"
-              :aria-description="eventSummary(link.event) + '。' + link.note"
-              :to="{
-                name: 'calendar-event',
-                params: { id: link.event.id },
-                state: { linkedFrom: route.fullPath },
-              }"
-              @click.capture="remember($event, link.event.id)"
-            >
-              <VarCell icon="calendar-month-outline" :description="link.note">
-                <strong>{{ link.event.title }}</strong>
-                <div class="caption">{{ eventSummary(link.event) }}</div>
-              </VarCell>
-            </RouterLink>
-            <VarButton
-              :id="'link-more-' + link.event.id"
-              text
-              round
-              :aria-label="'更多关联操作 · ' + link.event.title"
-              aria-haspopup="dialog"
-              @click="open('link-menu', $event, link.event.id)"
-              ><VarIcon name="dots-vertical"
-            /></VarButton>
-          </div>
-          <VarAlert
-            v-if="link.changed"
-            type="warning"
-            variant="tonal"
-            message="报道或日程已有修订，关联待重新核对。"
-          />
-        </li>
-      </ul>
-    </ReportCollapse>
+    <p v-if="!links && busy" role="status">正在读取关联…</p>
+    <p v-else-if="links && !links.length" class="caption">尚无关联日程。</p>
+    <ul v-if="links?.length" class="calendar-link-list">
+      <li v-for="link in links" :key="link.event.id">
+        <div class="calendar-link-row">
+          <RouterLink
+            :id="'linked-event-' + link.event.id"
+            class="calendar-event-link"
+            :aria-label="link.event.title"
+            :aria-description="eventSummary(link.event) + '。' + link.note"
+            :to="{
+              name: 'calendar-event',
+              params: { id: link.event.id },
+              state: { linkedFrom: route.fullPath },
+            }"
+            @click.capture="remember($event, link.event.id)"
+          >
+            <VarCell icon="calendar-month-outline" :description="link.note">
+              <strong>{{ link.event.title }}</strong>
+              <div class="caption">{{ eventSummary(link.event) }}</div>
+            </VarCell>
+          </RouterLink>
+          <VarButton
+            :id="'link-more-' + link.event.id"
+            text
+            round
+            :aria-label="'更多关联操作 · ' + link.event.title"
+            aria-haspopup="dialog"
+            @click="open('link-menu', $event, link.event.id)"
+            ><VarIcon name="dots-vertical"
+          /></VarButton>
+        </div>
+        <VarAlert
+          v-if="link.changed"
+          type="warning"
+          variant="tonal"
+          message="报道或日程已有修订，关联待重新核对。"
+        />
+      </li>
+    </ul>
     <ReportPanel
       v-if="phase"
       :title="steps[phase]"

@@ -142,7 +142,7 @@ for (const mobile of [false, true]) {
         await expect(rows.nth(1)).toBeFocused();
         await first.press('Enter');
       }
-      const heading = page.getByRole('article').locator('header');
+      const heading = page.getByRole('article').locator(':scope > header');
       await expect(heading.getByText('货币政策 · 宏观经济', { exact: true })).toBeVisible();
       const details = heading.getByRole('link', { name: '查看详情' });
       await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -221,7 +221,7 @@ for (const mobile of [false, true]) {
       const article = page.getByRole('article');
       const toggle = article.getByRole('link', { name: '查看详情' });
       const record = page.getByRole('dialog', { name: '收录记录' });
-      const header = article.locator('header');
+      const header = article.locator(':scope > header');
       await expect(header.getByText('货币政策', { exact: true })).toBeVisible();
       await expect(header).not.toContainText('规则重要性');
       await expect(header).not.toContainText('提及行业');
@@ -620,16 +620,12 @@ for (const mobile of [false, true]) {
       });
       await page.goto('./news/1');
       const area = page.getByRole('region', { name: '关联日程' });
-      const calendar = area.getByRole('button', { name: '关联日程', exact: true });
       const analysis = page.getByRole('button', { name: 'AI解读', exact: true });
       const add = area.getByRole('button', { name: '关联已有事件' });
       const dialog = page.getByRole('dialog');
-      await expect(calendar).toHaveAttribute('aria-expanded', 'false');
-      await expect(add).toBeHidden();
-      if (mobile) await calendar.tap();
-      else await calendar.press('Space');
       await expect(area.getByText('尚无关联日程。')).toBeVisible();
-      await add.click();
+      if (mobile) await add.tap();
+      else await add.press('Enter');
       const query = dialog.getByRole('textbox', { name: '日程标题或基金代码' });
       await query.fill('信贷');
       await dialog.getByRole('button', { name: '搜索日程' }).click();
@@ -683,7 +679,6 @@ for (const mobile of [false, true]) {
       await page.reload();
       await page.getByRole('link', { name: item.title }).click();
       await expect(target).toBeFocused();
-      await expect(calendar).toHaveAttribute('aria-expanded', 'true');
       await expect(analysis).toHaveAttribute('aria-expanded', 'true');
       expect(
         Math.abs((await target.evaluate((el) => el.getBoundingClientRect().top)) - targetTop),

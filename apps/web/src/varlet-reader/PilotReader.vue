@@ -64,20 +64,22 @@ let footerReady = 0;
 async function sectionReady() {
   const saved = eventReturn.value;
   if (++footerReady !== 2 || !saved) return;
-  // Both restored folds must finish measuring before the event row can return to its old position.
-  const nextFrame = () => new Promise<number>(requestAnimationFrame);
   await nextTick();
-  await nextFrame();
-  await nextFrame();
-  await nextFrame();
-  const transitions = articleBody.value
-    ?.getAnimations({ subtree: true })
-    .filter(
-      (animation) =>
-        animation instanceof CSSTransition && animation.transitionProperty === 'height',
-    );
-  await Promise.allSettled((transitions ?? []).map((animation) => animation.finished));
-  await nextFrame();
+  if (saved.sections.includes('analysis')) {
+    // The AI section above the event row takes two frames to start its height transition.
+    const nextFrame = () => new Promise<number>(requestAnimationFrame);
+    await nextFrame();
+    await nextFrame();
+    await nextFrame();
+    const transitions = articleBody.value
+      ?.getAnimations({ subtree: true })
+      .filter(
+        (animation) =>
+          animation instanceof CSSTransition && animation.transitionProperty === 'height',
+      );
+    await Promise.allSettled((transitions ?? []).map((animation) => animation.finished));
+    await nextFrame();
+  }
   if (eventReturn.value !== saved || document.activeElement !== document.body) return;
   const link = document.getElementById('linked-event-' + saved.id);
   const port = link?.closest('.reader-scroll');
@@ -741,7 +743,6 @@ onUnmounted(() => {
           />
           <ReportCalendarLinks
             :article="article.item"
-            :returning-from-event="!!eventReturn"
             @ready="sectionReady"
             @expired="emit('expired')"
           />
