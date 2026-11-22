@@ -12,7 +12,7 @@ import (
 )
 
 const source = "演示编辑部"
-const lendingBody = "本期演示从三条线索梳理同一份材料：银行的信贷安排、房贷合同的重定价时间，以及芯片企业的设备更新计划。"
+const lendingBody = "本期演示从三条线索梳理同一份材料：银行的信贷安排、房贷合同的重定价时间，以及芯片企业的设备更新计划。\n\n样例企业按验收台数统计设备更新：本期验收 12 台，上期验收 8 台。"
 
 func main() {
 	origin := flag.String("origin", "http://127.0.0.1:4194", "origin of the phone preview")

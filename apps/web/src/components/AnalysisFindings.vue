@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { directionName, type AIJob } from '../ai';
-defineProps<{ result: NonNullable<AIJob['result']> }>();
+defineProps<{ result: NonNullable<AIJob['result']>; showEmptyMetrics?: boolean }>();
 </script>
 <template>
   <h4>事实摘要 · 模型整理</h4>
@@ -34,8 +34,9 @@ defineProps<{ result: NonNullable<AIJob['result']> }>();
         /></template>
       </p>
     </article>
-    <section v-if="result.metrics?.length" aria-label="有来源的指标">
+    <section v-if="result.metrics?.length || showEmptyMetrics" aria-label="指标与口径">
       <h4>指标与口径</h4>
+      <p v-if="!result.metrics?.length" class="caption">本次解读没有可核对的数值指标。</p>
       <article v-for="(metric, index) in result.metrics" :key="metric.name" class="ai-metric">
         <h5>{{ metric.name }}</h5>
         <dl>

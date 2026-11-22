@@ -39,7 +39,11 @@ func installReadingExample(store *probe.Store, origin string, at time.Time) erro
 			Conditions: []string{"合同包含重定价条款"}, Counterfactors: []string{"材料未披露具体条款"},
 			Evidence: []string{"e1"},
 		}},
-		Metrics:     []probe.AIMetric{},
+		Metrics: []probe.AIMetric{{
+			Name:     "设备更新数量（按验收台数）",
+			Actual:   &probe.AIValue{Value: "12 台", Evidence: "e1", Quote: "本期验收 12 台"},
+			Previous: &probe.AIValue{Value: "8 台", Evidence: "e2", Quote: "上期验收 8 台"},
+		}},
 		Uncertainty: "这份材料没有给出调整幅度或具体日期。",
 	}
 	input, err := json.Marshal(sources)
@@ -55,7 +59,7 @@ func installReadingExample(store *probe.Store, origin string, at time.Time) erro
 		return err
 	}
 	defer tx.Rollback()
-	const job = "varlet-preview-lending-v1"
+	const job = "varlet-preview-lending-v2"
 	if _, err = tx.Exec(`INSERT INTO ai_jobs(id,model,prompt_version,evidence,status,created,completed,expires,result)
 		VALUES(?,?,?,?,'succeeded',?,?,?,?) ON CONFLICT(id) DO NOTHING`,
 		job, "演示样例（未调用模型）", "preview-v1", string(input), at.Unix(), at.Unix(), at.AddDate(1, 0, 0).Unix(), string(output)); err != nil {
