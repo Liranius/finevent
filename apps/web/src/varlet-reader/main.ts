@@ -13,7 +13,7 @@ import '@varlet/ui/es/collapse/style/index.mjs';
 import '@varlet/ui/es/collapse-item/style/index.mjs';
 import '@varlet/ui/es/date-input/style/index.mjs';
 import '@varlet/ui/es/dialog/style/index.mjs';
-import '@varlet/ui/es/menu/style/index.mjs';
+import '@varlet/ui/es/menu-select/style/index.mjs';
 import '@varlet/ui/es/ellipsis/style/index.mjs';
 import '@varlet/ui/es/icon/style/index.mjs';
 import '@varlet/ui/es/input/style/index.mjs';

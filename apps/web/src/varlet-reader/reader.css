@@ -714,17 +714,17 @@ h1 {
   }
 }
 
-.link-search,
-.link-row-menu {
-  display: grid;
-}
-
 .link-search {
+  display: grid;
   gap: 0.75rem;
 }
 
-.link-row-menu button {
-  justify-content: flex-start;
+.link-action-icon {
+  margin-inline-end: 0.5rem;
+}
+
+.unlink-option {
+  --menu-option-text-color: var(--color-danger);
 }
 
 .event-results {

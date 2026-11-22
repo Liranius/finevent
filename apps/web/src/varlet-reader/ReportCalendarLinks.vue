@@ -5,7 +5,8 @@ import {
   Cell as VarCell,
   DateInput as VarDateInput,
   Dialog,
-  Menu as VarMenu,
+  MenuOption as VarMenuOption,
+  MenuSelect as VarMenuSelect,
   Icon as VarIcon,
   Input as VarInput,
 } from '@varlet/ui';
@@ -52,7 +53,11 @@ const steps = {
   'link-remove': '解除关联',
   'link-menu': '关联操作',
 } as const;
-const { panel, item, open, close } = useReportPanels();
+const menuActions = [
+  { value: 'link-edit', label: '编辑关联', icon: 'file-document-outline' },
+  { value: 'link-remove', label: '解除关联', icon: 'trash-can-outline' },
+] as const;
+const { panel, item, open, close, show, remember: rememberFocus } = useReportPanels();
 const phase = computed(() =>
   Object.hasOwn(steps, panel.value) ? (panel.value as keyof typeof steps) : undefined,
 );
@@ -77,13 +82,18 @@ function focusMenu(id: string) {
   if (!menuOpen(id)) return;
   const menu = document.getElementById('link-menu-' + id);
   if (menu && !restoreReportFocus(menu))
-    menu.querySelector('button')?.focus({ preventScroll: true });
+    menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
 }
-function moveMenuFocus(event: KeyboardEvent) {
-  const buttons = Array.from((event.currentTarget as HTMLElement).querySelectorAll('button'));
-  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-  const next = event.key === 'ArrowDown' ? index + 1 : index - 1;
-  buttons[(next + buttons.length) % buttons.length]?.focus();
+function selectAction(action: (typeof menuActions)[number]['value'], id: string) {
+  if (!menuOpen(id)) return;
+  const option = document.getElementById(action + '-' + id);
+  if (option) rememberFocus(option);
+  void show(action, id);
+}
+function submitKeyword(event: KeyboardEvent) {
+  if (event.isComposing) return;
+  event.preventDefault();
+  void search();
 }
 const linkedIds = computed(() => new Set(links.value?.map((link) => link.event.id)));
 function eventSummary(event: CalendarEvent) {
@@ -363,10 +373,12 @@ onUnmounted(() => {
               <div class="caption">{{ eventSummary(link.event) }}</div>
             </VarCell>
           </RouterLink>
-          <VarMenu
+          <VarMenuSelect
+            :close-on-select="false"
             :show="menuOpen(link.event.id)"
             placement="bottom-end"
             @update:show="!$event && menuOpen(link.event.id) && close()"
+            @select="selectAction($event, link.event.id)"
             @opened="focusMenu(link.event.id)"
           >
             <VarButton
@@ -381,36 +393,28 @@ onUnmounted(() => {
               "
               ><VarIcon name="dots-vertical" aria-hidden="true"
             /></VarButton>
-            <template #menu>
+            <template #options>
               <div
                 :id="'link-menu-' + link.event.id"
                 :inert="!menuOpen(link.event.id)"
                 role="menu"
                 aria-label="关联操作"
-                class="link-row-menu"
-                @keydown.down.prevent="moveMenuFocus"
-                @keydown.up.prevent="moveMenuFocus"
               >
-                <VarButton
-                  :id="'link-edit-' + link.event.id"
+                <VarMenuOption
+                  v-for="action in menuActions"
+                  :id="action.value + '-' + link.event.id"
+                  :key="action.value"
                   role="menuitem"
-                  text
-                  @click="open('link-edit', $event, link.event.id)"
+                  :value="action.value"
+                  :label="action.label"
+                  :class="{ 'unlink-option': action.value === 'link-remove' }"
                 >
-                  <VarIcon name="file-document-outline" aria-hidden="true" />编辑关联
-                </VarButton>
-                <VarButton
-                  :id="'link-remove-' + link.event.id"
-                  role="menuitem"
-                  text
-                  type="danger"
-                  @click="open('link-remove', $event, link.event.id)"
-                >
-                  <VarIcon name="trash-can-outline" aria-hidden="true" />解除关联
-                </VarButton>
+                  <VarIcon class="link-action-icon" :name="action.icon" aria-hidden="true" />
+                  {{ action.label }}
+                </VarMenuOption>
               </div>
             </template>
-          </VarMenu>
+          </VarMenuSelect>
         </div>
         <VarAlert
           v-if="link.changed"
@@ -433,20 +437,21 @@ onUnmounted(() => {
         <form class="link-search" role="search" aria-label="查找日程" @submit.prevent="search()">
           <VarInput
             v-model="query"
+            size="small"
             variant="outlined"
             placeholder="日程标题或基金代码"
             aria-label="日程标题或基金代码"
             enterkeyhint="search"
             :maxlength="100"
+            @keydown.enter="submitKeyword"
           >
-            <template #append-icon>
-              <VarButton text round native-type="submit" aria-label="按关键词查找">
-                <VarIcon name="magnify" aria-hidden="true" />
-              </VarButton>
+            <template #prepend-icon>
+              <VarIcon name="magnify" aria-hidden="true" />
             </template>
           </VarInput>
           <VarDateInput
             :model-value="dateRange"
+            size="small"
             range
             variant="outlined"
             placeholder="日期范围"
