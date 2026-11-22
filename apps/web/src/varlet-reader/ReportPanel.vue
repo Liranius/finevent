@@ -5,7 +5,13 @@ import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { restoreReportFocus } from './report-panels';
 
 const props = withDefaults(
-  defineProps<{ title: string; step: string; ready?: boolean; busy?: boolean }>(),
+  defineProps<{
+    title: string;
+    step: string;
+    ready?: boolean;
+    busy?: boolean;
+    hideHeader?: boolean;
+  }>(),
   { ready: true },
 );
 const emit = defineEmits<{ back: [] }>();
@@ -40,7 +46,8 @@ watch(
       return;
     }
     body.value.scrollTop = 0;
-    heading.value?.focus({ preventScroll: true });
+    const entry = heading.value ?? body.value;
+    entry.focus({ preventScroll: true });
   },
   { immediate: true, flush: 'post' },
 );
@@ -54,12 +61,12 @@ watch(
     class="report-panel"
     @update:show="!$event && !busy && emit('back')"
   >
-    <header>
+    <header v-if="!hideHeader">
       <VarButton text round aria-label="返回上一步" :disabled="busy" @click="emit('back')"
         ><VarIcon name="arrow-left"
       /></VarButton>
       <h2 ref="heading" tabindex="-1">{{ title }}</h2>
     </header>
-    <div ref="body" class="report-panel-body"><slot /></div>
+    <div ref="body" class="report-panel-body" :tabindex="hideHeader ? -1 : undefined"><slot /></div>
   </VarPopup>
 </template>

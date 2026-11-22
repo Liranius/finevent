@@ -222,8 +222,13 @@ for (const mobile of [false, true]) {
       );
       await expect(article.getByText('2026-11-21 00:01 首次记录')).toBeVisible();
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-      if (mobile) await toggle.tap();
-      else await toggle.press('Space');
+      if (mobile) {
+        await expect(toggle).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)');
+        await toggle.tap();
+      } else await toggle.press('Space');
+      await expect
+        .poll(() => record.evaluate((el) => el.contains(document.activeElement)))
+        .toBe(true);
       await expect(record.getByText('2026/11/21 00:01:13')).toBeVisible();
       await expect(record.getByText('未知 · 旧数据未记录')).toBeVisible();
       await expect(record.getByText('关注 · 规则重要性', { exact: true })).toBeVisible();
@@ -249,7 +254,8 @@ for (const mobile of [false, true]) {
       if (mobile)
         await expect(archivedSource).toHaveAttribute('href', 'https://example.org/first-version');
       else await expect(archivedSource).toHaveCount(0);
-      await page.goBack();
+      if (mobile) await page.touchscreen.tap(4, 4);
+      else await page.keyboard.press('Escape');
       await expect(version).toBeFocused();
       const related = record.getByRole('link', { name: peer.title });
       if (mobile) await related.getByText(/相似标题 · 待核对/).tap();
@@ -266,7 +272,8 @@ for (const mobile of [false, true]) {
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       await page.goBack();
       await expect(related).toBeFocused();
-      await record.getByRole('button', { name: '返回上一步' }).click();
+      if (mobile) await page.goBack();
+      else await page.keyboard.press('Escape');
       await expect(record).toBeHidden();
       await expect(toggle).toBeFocused();
     });

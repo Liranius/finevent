@@ -6,7 +6,7 @@ defineProps<{ href: string }>();
 
 <template>
   <a class="source-link" :href="href" target="_blank" rel="noopener noreferrer">
-    <slot /><VarIcon class="source-direction" name="arrow-right" size="1em" aria-hidden="true" />
+    <slot /><VarIcon name="chevron-right" size="1em" aria-hidden="true" />
   </a>
 </template>
 
@@ -15,9 +15,5 @@ defineProps<{ href: string }>();
   display: inline-flex;
   align-items: center;
   gap: 0.2em;
-}
-
-.source-direction {
-  rotate: -45deg;
 }
 </style>
