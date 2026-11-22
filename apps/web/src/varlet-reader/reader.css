@@ -439,14 +439,9 @@ h1 {
 
 .report-panel header {
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
+  grid-template-columns: 1fr auto 1fr;
+  place-items: center start;
   padding: 0.5rem 1rem;
-}
-
-.report-panel header::after {
-  content: '';
-  width: var(--button-round-size);
 }
 
 .report-panel h2:where([tabindex]) {
@@ -479,22 +474,83 @@ h1 {
   }
 }
 
-.collection-record h2 {
-  font-size: 1rem;
+.collection-record,
+.record-revision {
+  padding-block: 4px 12px;
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+
+.collection-record > :where(section + section) {
+  margin-block-start: 18px;
+  padding-block-start: 18px;
+  border-block-start: 1px solid var(--color-outline);
+}
+
+.collection-record h3,
+.record-revision h3 {
+  margin: 0 0 8px;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.collection-record p,
+.record-revision p {
+  margin-block: 6px;
 }
 
 .collection-record dl {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.25rem 1rem;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 16px;
+  margin: 0 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.collection-record dt,
+.record-note {
+  color: var(--color-on-surface-variant);
+  font-size: 0.75rem;
 }
 
 .collection-record dd {
   margin: 0;
 }
 
-.collection-record ul {
-  padding-inline-start: 1.5rem;
+.record-reasons {
+  display: grid;
+  gap: 4px;
+  padding-inline-start: 20px;
+  margin-block: 8px;
+}
+
+.record-stories {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.record-labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.record-labels strong {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.record-row {
+  display: block;
+  text-decoration: none;
+}
+
+.record-row:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
 }
 
 .report-link {
