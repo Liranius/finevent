@@ -8,6 +8,8 @@ import '@varlet/ui/es/app-bar/style/index.mjs';
 import '@varlet/ui/es/button/style/index.mjs';
 import '@varlet/ui/es/cell/style/index.mjs';
 import '@varlet/ui/es/chip/style/index.mjs';
+import '@varlet/ui/es/collapse/style/index.mjs';
+import '@varlet/ui/es/collapse-item/style/index.mjs';
 import '@varlet/ui/es/ellipsis/style/index.mjs';
 import '@varlet/ui/es/icon/style/index.mjs';
 import '@varlet/ui/es/input/style/index.mjs';
