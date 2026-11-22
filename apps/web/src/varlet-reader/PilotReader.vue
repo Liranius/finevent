@@ -15,7 +15,6 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import { useRoute, useRouter } from 'vue-router';
 
 import { api, ApiError } from '../api';
-import QuotedText from '../components/QuotedText.vue';
 import {
   newsDayHeading,
   newsRowTimes,
@@ -42,13 +41,12 @@ import ReportSourceLink from './ReportSourceLink.vue';
 const emit = defineEmits<{ expired: []; back: [] }>();
 const router = useRouter();
 const route = useRoute();
-const { panel, close: closePanel } = useReportPanels();
+const { panel } = useReportPanels();
+const articleBody = ref<HTMLElement>();
 watch(panel, async (current, previous) => {
   if (current || !previous || route.name !== 'news-detail') return;
-  citation.value = '';
   await nextTick();
-  const articleBody = story.value?.closest<HTMLElement>('article');
-  if (articleBody) restoreReportFocus(articleBody);
+  if (articleBody.value) restoreReportFocus(articleBody.value);
 });
 const results = computed(() => route.name === 'news-results');
 const listing = computed(() => route.name === 'news' || results.value);
@@ -61,16 +59,6 @@ const feedHeading = ref<HTMLElement>();
 const searchCollapse = ref(0);
 const compactSearch = computed(() => searchCollapse.value >= 0.5);
 const articleHeading = ref<HTMLElement>();
-const story = ref<HTMLElement>();
-const citation = ref('');
-async function locateQuote(quote: string) {
-  citation.value = quote;
-  await nextTick();
-  const target = story.value?.querySelector('mark') ?? articleHeading.value?.querySelector('mark');
-  if (panel.value !== 'quote' || !quote) return;
-  target?.focus();
-  target?.scrollIntoView({ block: 'center' });
-}
 const eventReturn = ref<{ id: string; top?: number; sections: string[] }>();
 let footerReady = 0;
 async function sectionReady() {
@@ -361,7 +349,6 @@ async function showRoute(returning = false) {
   if (route.name === 'news-search') return;
   if (!listing.value) {
     footerReady = 0;
-    citation.value = '';
     const state = router.options.history.state;
     eventReturn.value =
       state.linkedReport === Number(route.params.id) && typeof state.linkedEvent === 'string'
@@ -698,7 +685,7 @@ onUnmounted(() => {
   </main>
   <main v-if="route.name === 'news-detail'" :key="route.path" class="reader-detail">
     <div class="reader-scroll">
-      <article class="report-page">
+      <article ref="articleBody" class="report-page">
         <header class="report-heading">
           <div
             v-if="article?.item.classification?.categories?.length && topics"
@@ -706,13 +693,7 @@ onUnmounted(() => {
           >
             {{ topicNames(article.item.classification.categories, topics.categories) }}
           </div>
-          <h1 ref="articleHeading" tabindex="-1">
-            <QuotedText
-              :text="articleTitle"
-              :quote="article?.item.content?.includes(citation) ? '' : citation"
-              ><VarButton text type="primary" @click="closePanel()">返回解读</VarButton></QuotedText
-            >
-          </h1>
+          <h1 ref="articleHeading" tabindex="-1">{{ articleTitle }}</h1>
           <template v-if="article">
             <div class="report-source">
               <strong>{{ sourceName(article.item.source) }}</strong>
@@ -731,24 +712,19 @@ onUnmounted(() => {
             />
           </template>
         </header>
-        <p v-if="article" ref="story" class="story-text report-copy">
-          <QuotedText
-            :text="article.item.content || '来源未提供正文，仅保留标题。'"
-            :quote="citation"
-            ><VarButton text type="primary" @click="closePanel()">返回解读</VarButton></QuotedText
-          >
+        <p v-if="article" class="story-text report-copy">
+          {{ article.item.content || '来源未提供正文，仅保留标题。' }}
         </p>
         <div v-else-if="detailError" role="alert">
           {{ detailError }} <VarButton text @click="retryDetail">重试</VarButton>
         </div>
         <VarLoading v-else class="reader-status" aria-label="读取报道" />
-        <div v-if="article" class="report-followup" :inert="panel === 'quote'">
+        <div v-if="article" class="report-followup">
           <ReportAnalysis
             :article="article.item"
             :open-sections="eventReturn?.sections"
             @ready="sectionReady"
             @expired="emit('expired')"
-            @cite="locateQuote"
           />
           <ReportCalendarLinks
             :article="article.item"

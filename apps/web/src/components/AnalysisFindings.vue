@@ -58,7 +58,9 @@ defineProps<{ result: NonNullable<AIJob['result']>; showEmptyMetrics?: boolean }
         </dl>
       </article>
     </section>
-    <p class="message ai-uncertainty">不确定因素：{{ result.uncertainty }}</p>
+    <slot name="uncertainty" :text="result.uncertainty">
+      <p class="message ai-uncertainty">不确定因素：{{ result.uncertainty }}</p>
+    </slot>
     <p class="caption">
       引用已核对是否存在，推断仍需结合条件判断；未接入实际行情，不构成走势预测。
     </p>

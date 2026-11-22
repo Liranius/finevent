@@ -678,6 +678,10 @@ h1 {
   margin: 0;
 }
 
+.analysis-uncertainty {
+  --alert-icon-margin: 0;
+}
+
 .analysis-citation {
   padding: 0 0.125em;
   border: 0;
@@ -693,6 +697,10 @@ h1 {
 .analysis-citation:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
+}
+
+.report-panel [data-panel-focus] {
+  scroll-margin-block-start: 1rem;
 }
 
 .report-panel blockquote {

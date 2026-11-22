@@ -56,10 +56,10 @@ watch(
     )
       return;
     if (ready && restoreReportFocus(body.value)) return;
-    const passage = body.value.querySelector<HTMLElement>('blockquote mark');
-    if (passage) {
-      passage.focus();
-      passage.scrollIntoView({ block: 'nearest' });
+    const target = body.value.querySelector<HTMLElement>('[data-panel-focus]');
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start' });
       return;
     }
     body.value.scrollTop = 0;

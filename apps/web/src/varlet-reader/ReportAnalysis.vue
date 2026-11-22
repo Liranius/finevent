@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Alert as VarAlert,
   Button as VarButton,
   Collapse as VarCollapse,
   CollapseItem as VarCollapseItem,
@@ -7,7 +8,6 @@ import {
   Loading as VarLoading,
 } from '@varlet/ui';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
 
 import { aiState, analysisSources, canRetry } from '../ai';
 import AnalysisCallRecords from '../components/AnalysisCallRecords.vue';
@@ -18,7 +18,7 @@ import { useReportPanels } from './report-panels';
 import ReportPanel from './ReportPanel.vue';
 
 const props = defineProps<{ article: NewsEntry; openSections?: string[] }>();
-const emit = defineEmits<{ expired: []; cite: [quote: string]; ready: [] }>();
+const emit = defineEmits<{ expired: []; ready: [] }>();
 const root = ref<HTMLElement>();
 async function analysisReady() {
   if (props.openSections?.includes('analysis')) {
@@ -64,54 +64,34 @@ onMounted(() => {
     if (!event.repeat) header.click();
   });
 });
-const { panel, item, open, close } = useReportPanels(['quote', 'snapshot']);
-const router = useRouter();
-const route = useRoute();
+// Existing quote URLs address the same frozen passage as snapshot URLs.
+const { visible, item, open, close } = useReportPanels(['snapshot', 'quote']);
 const selected = computed(() => {
   const split = item.value.lastIndexOf(':');
   const source = sources.value.find(
     (s) => job.value?.id + ':' + s.id === item.value.slice(0, split),
   );
-  return { source, quote: source?.quotes[Number(item.value.slice(split + 1))] ?? '' };
+  if (!source) return null;
+  const index = item.value.slice(split + 1);
+  if (index === '-1') return { source, quote: '' };
+  const quote = /^\d+$/.test(index) ? source.quotes[Number(index)] : undefined;
+  return quote ? { source, quote } : null;
 });
-const visibleSources = computed(() =>
-  item.value ? sources.value.filter((s) => s === selected.value.source) : sources.value,
-);
 function number(id: string) {
   const index = job.value?.evidence.findIndex((e) => e.id === id) ?? -1;
   return index >= 0 ? String(index + 1) : id;
 }
-function inArticle(source: (typeof sources.value)[number], quote: string) {
-  return (
-    quote &&
-    !job.value?.stale &&
-    source.news_id === props.article.id &&
-    source.version === props.article.version &&
-    (props.article.content.includes(quote) || props.article.title.includes(quote))
-  );
-}
 function cite(id: string, quote: string, event: Event) {
   const source = sources.value.find((s) => s.id === id);
   if (source)
-    void open(
-      inArticle(source, quote) ? 'quote' : 'snapshot',
-      event,
-      job.value?.id + ':' + id + ':' + source.quotes.indexOf(quote),
-    );
+    void open('snapshot', event, job.value?.id + ':' + id + ':' + source.quotes.indexOf(quote));
 }
 watch(
-  [panel, item, loaded, () => job.value?.id, () => job.value?.stale],
-  async () => {
-    if (!loaded.value || !['quote', 'snapshot'].includes(panel.value)) return;
-    expanded.value = true;
-    await nextTick();
-    const { source, quote } = selected.value;
-    if (panel.value === 'quote') {
-      if (source && inArticle(source, quote)) emit('cite', quote);
-      else void router.replace({ query: { ...route.query, panel: 'snapshot' } });
-    }
+  visible,
+  (shown) => {
+    if (shown) expanded.value = true;
   },
-  { immediate: true, flush: 'post' },
+  { immediate: true },
 );
 </script>
 <template>
@@ -177,11 +157,17 @@ watch(
                   :id="'report-cite-' + anchor"
                   type="button"
                   class="analysis-citation"
+                  aria-haspopup="dialog"
                   :aria-label="'查看引用 ' + number(id)"
                   @click="cite(id, quote, $event)"
                 >
                   [{{ number(id) }}]
                 </button>
+              </template>
+              <template #uncertainty="{ text }">
+                <VarAlert class="analysis-uncertainty" variant="tonal" :message="text">
+                  <template #icon><span hidden /></template>
+                </VarAlert>
               </template>
             </AnalysisFindings>
             <VarButton
@@ -217,10 +203,10 @@ watch(
       </VarCollapseItem>
     </VarCollapse>
     <ReportPanel
-      :show="panel === 'snapshot'"
+      :show="visible"
       hide-header
       title="引用快照"
-      :step="panel"
+      :step="item"
       :ready="loaded"
       @back="close()"
     >
@@ -228,23 +214,25 @@ watch(
         {{ error }} <VarButton text @click="refresh(true)">重新读取解读</VarButton>
       </p>
       <p v-else-if="!loaded">正在读取引用…</p>
-      <p v-else-if="!visibleSources.length">当前解读中找不到这份引用。</p>
-      <section
-        v-for="source in visibleSources"
-        :id="'source-' + source.id"
-        :key="source.id"
-        tabindex="-1"
-      >
-        <h3>[{{ number(source.id) }}] {{ source.title }}</h3>
+      <p v-else-if="!sources.length || (item && !selected)">当前解读中找不到这份引用。</p>
+      <section v-for="source in sources" :key="source.id">
+        <h3
+          :data-panel-focus="selected?.source === source && !selected.quote ? '' : undefined"
+          tabindex="-1"
+        >
+          [{{ number(source.id) }}] {{ source.title }}
+        </h3>
         <p class="byline">
           {{ sourceName(source.source) }} · 第 {{ source.version }} 版 · 来源发布
           {{ newsTime(source.published_at) }}
         </p>
         <p v-if="!source.quotes.length">此来源用于模型推断，未指定逐字引文。</p>
-        <blockquote v-for="quote in selected.quote ? [selected.quote] : source.quotes" :key="quote">
-          <mark v-if="selected.source === source && selected.quote === quote" tabindex="-1">{{
-            quote
-          }}</mark
+        <blockquote v-for="quote in source.quotes" :key="quote">
+          <mark
+            v-if="selected?.source === source && selected.quote === quote"
+            data-panel-focus
+            tabindex="-1"
+            >{{ quote }}</mark
           ><template v-else>{{ quote }}</template>
         </blockquote>
         <a
