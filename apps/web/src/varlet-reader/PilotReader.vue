@@ -18,7 +18,6 @@ import { api, ApiError } from '../api';
 import QuotedText from '../components/QuotedText.vue';
 import {
   newsDayHeading,
-  importanceName,
   newsRowTimes,
   safeNewsURL,
   sourceName,
@@ -697,68 +696,63 @@ onUnmounted(() => {
   </main>
   <main v-if="route.name === 'news-detail'" :key="route.path" class="reader-detail">
     <div class="reader-scroll">
-      <article class="reading-column report-body">
-        <p v-if="article" class="byline report-rules">
-          <span>规则分类：{{ categoryText(article.item) }}</span>
-          <VarChip
-            v-if="article.item.classification"
-            :type="article.item.classification.importance === 3 ? 'primary' : 'default'"
-            size="small"
-            >规则重要性：{{
-              importanceName[article.item.classification.importance] || '未知'
-            }}</VarChip
+      <article class="report-page">
+        <header class="report-heading">
+          <div
+            v-if="article?.item.classification?.categories?.length && topics"
+            class="report-category"
           >
-        </p>
-        <h1 ref="articleHeading" tabindex="-1">
-          <QuotedText
-            :text="articleTitle"
-            :quote="article?.item.content?.includes(citation) ? '' : citation"
-            ><VarButton text type="primary" @click="closePanel()">返回解读</VarButton></QuotedText
-          >
-        </h1>
-        <template v-if="article">
-          <p class="byline report-source">
-            {{ sourceName(article.item.source) }}
-            <a
-              v-if="safeNewsURL(article.item.url)"
-              :href="safeNewsURL(article.item.url)"
-              target="_blank"
-              rel="noopener noreferrer"
-              >来源原文</a
-            >
-          </p>
-          <p v-if="article.item.classification?.industries?.length" class="byline">
-            提及行业：{{
-              topicText(article.item.classification.industries, topics?.industries, '、')
-            }}
-          </p>
-          <ReportCollectionRecord :detail="article" @keyboard-open="keyboardArticle = $event" />
-          <p ref="story" class="story-text">
+            {{ topicNames(article.item.classification.categories, topics.categories) }}
+          </div>
+          <h1 ref="articleHeading" tabindex="-1">
             <QuotedText
-              :text="article.item.content || '来源未提供正文，仅保留标题。'"
-              :quote="citation"
+              :text="articleTitle"
+              :quote="article?.item.content?.includes(citation) ? '' : citation"
               ><VarButton text type="primary" @click="closePanel()">返回解读</VarButton></QuotedText
             >
-          </p>
-          <div class="report-followup" :inert="panel === 'quote'">
-            <ReportAnalysis
-              :article="article.item"
-              :open-sections="eventReturn?.sections"
-              @ready="sectionReady"
-              @expired="emit('expired')"
-              @cite="locateQuote"
+          </h1>
+          <template v-if="article">
+            <div class="report-source">
+              <strong>{{ sourceName(article.item.source) }}</strong>
+              <span v-if="safeNewsURL(article.item.url)" class="report-origin">
+                <span aria-hidden="true">/</span>
+                <a :href="safeNewsURL(article.item.url)" target="_blank" rel="noopener noreferrer"
+                  >来源原文 <span aria-hidden="true">↗</span></a
+                >
+              </span>
+            </div>
+            <ReportCollectionRecord
+              :detail="article"
+              :topics="topics"
+              @keyboard-open="keyboardArticle = $event"
             />
-            <ReportCalendarLinks
-              :article="article.item"
-              @ready="sectionReady"
-              @expired="emit('expired')"
-            />
-          </div>
-        </template>
+          </template>
+        </header>
+        <p v-if="article" ref="story" class="story-text report-copy">
+          <QuotedText
+            :text="article.item.content || '来源未提供正文，仅保留标题。'"
+            :quote="citation"
+            ><VarButton text type="primary" @click="closePanel()">返回解读</VarButton></QuotedText
+          >
+        </p>
         <div v-else-if="detailError" role="alert">
           {{ detailError }} <VarButton text @click="retryDetail">重试</VarButton>
         </div>
         <VarLoading v-else class="reader-status" aria-label="读取报道" />
+        <div v-if="article" class="report-followup" :inert="panel === 'quote'">
+          <ReportAnalysis
+            :article="article.item"
+            :open-sections="eventReturn?.sections"
+            @ready="sectionReady"
+            @expired="emit('expired')"
+            @cite="locateQuote"
+          />
+          <ReportCalendarLinks
+            :article="article.item"
+            @ready="sectionReady"
+            @expired="emit('expired')"
+          />
+        </div>
       </article>
     </div>
     <PilotArticlePager

@@ -121,7 +121,13 @@ for (const mobile of [false, true]) {
         await expect(rows.nth(1)).toBeFocused();
         await first.press('Enter');
       }
-      await expect(page.getByRole('article').getByText('提及行业：银行、科技、能源')).toBeVisible();
+      const heading = page.getByRole('article').locator('header');
+      await expect(heading.getByText('货币政策 · 宏观经济', { exact: true })).toBeVisible();
+      await heading.getByRole('button', { name: '查看详情' }).click();
+      const record = page.getByRole('dialog', { name: '收录记录' });
+      await expect(record.getByText('银行、科技、能源', { exact: true })).toBeVisible();
+      await page.goBack();
+      await expect(heading.getByRole('button', { name: '查看详情' })).toBeFocused();
       await page.goBack();
       await expect(first).toBeFocused();
       await list.getByRole('tab', { name: '重要' }).click();
@@ -145,6 +151,10 @@ for (const mobile of [false, true]) {
           json: {
             item: {
               ...report(1),
+              title: '完整标题',
+              display_title: '列表短标题',
+              excerpt: '列表摘要',
+              content: '正文首段。\n\n正文次段。',
               source: 'trendradar:cls-depth',
               url: 'https://example.org/story',
               first_seen: Date.parse('2026-11-21T00:01:13+08:00') / 1000,
@@ -177,22 +187,29 @@ for (const mobile of [false, true]) {
       );
       await page.goto('./news/1');
       const article = page.getByRole('article');
-      const toggle = article.getByRole('button', { name: '收录记录' });
+      const toggle = article.getByRole('button', { name: '查看详情' });
       const record = page.getByRole('dialog', { name: '收录记录' });
-      await expect(article.getByText('规则分类：货币政策')).toBeVisible();
-      await expect(article.getByText('规则重要性：关注')).toBeVisible();
+      const header = article.locator('header');
+      await expect(header.getByText('货币政策', { exact: true })).toBeVisible();
+      await expect(header).not.toContainText('规则重要性');
+      await expect(header).not.toContainText('提及行业');
+      await expect(header.getByRole('heading', { name: '完整标题', exact: true })).toBeVisible();
+      await expect(article.getByText('正文首段。\n\n正文次段。', { exact: true })).toBeVisible();
       await expect(article.getByText('财联社深度 · TrendRadar')).toBeVisible();
       await expect(article.getByRole('link', { name: '来源原文' })).toHaveAttribute(
         'href',
         'https://example.org/story',
       );
       await expect(article.getByText('2026-11-20 23:59 发布')).toBeVisible();
-      await expect(article.getByText('2026-11-21 00:01 上游首次记录')).toBeVisible();
+      await expect(article.getByText('2026-11-21 00:01 首次记录')).toBeVisible();
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       if (mobile) await toggle.tap();
       else await toggle.press('Space');
       await expect(record.getByText('2026/11/21 00:01:13')).toBeVisible();
       await expect(record.getByText('未知 · 旧数据未记录')).toBeVisible();
+      await expect(record.getByText('关注', { exact: true })).toBeVisible();
+      await expect(record.getByText('未匹配提及行业', { exact: true })).toBeVisible();
+      await expect(record.getByText('上游首次记录', { exact: true })).toBeVisible();
       await expect(record.getByText('货币政策：命中“降准”')).toBeVisible();
       await expect(record.getByText('规则版本 rules-v1')).toBeVisible();
       await expect(record.getByText(/相似标题 · 待核对/)).toBeVisible();
@@ -210,7 +227,8 @@ for (const mobile of [false, true]) {
       else await related.press('Enter');
       await expect(article.getByText('来源未提供正文，仅保留标题。')).toBeVisible();
       await expect(article.getByText('发布时间未知')).toBeVisible();
-      await expect(article.getByText('首次发现时间未知')).toBeVisible();
+      await expect(article.getByText('首次记录时间未知')).toBeVisible();
+      await expect(header.getByText(/分类处理中|未分类/)).toHaveCount(0);
       await expect(article.getByText(/规则重要性/)).toHaveCount(0);
       await expect(article.getByRole('link', { name: '来源原文' })).toHaveCount(0);
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
