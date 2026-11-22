@@ -607,7 +607,7 @@ for (const device of readerDevices) {
       await expect(desktopTimes).toHaveText(
         device.hasTouch
           ? []
-          : ['首次记录 00:02', '首次记录 11月12日 00:04', '首次记录 2026/11/12 00:08'],
+          : ['首次记录 00:02', '首次记录 11月12日 00:04', '首次记录 2026-11-12 00:08'],
       );
       await expect(mobileNotes).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -628,7 +628,7 @@ for (const device of readerDevices) {
       const evidence = page.getByRole('complementary', { name: '分类与时间证据' });
       await expect(evidence).toContainText('金融 · 科技 · 能源');
       await expect(evidence).toContainText('上游首次记录');
-      await expect(evidence).toContainText('2026/11/11 23:58:16');
+      await expect(evidence).toContainText('2026-11-11 23:58:16');
       await page.goBack();
       await returnFromDetail(page, '返回搜索结果');
       await expect(cross).toBeFocused();

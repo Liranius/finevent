@@ -1,3 +1,4 @@
+import { fullDay, fullSecond } from './date-format.js';
 export interface Topic {
   id: string;
   name: string;
@@ -85,25 +86,8 @@ export function sourceName(source: string) {
     : (names[source] ?? source);
 }
 export function newsTime(value: number | null) {
-  return value
-    ? new Intl.DateTimeFormat('zh-CN', {
-        timeZone: 'Asia/Shanghai',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-      }).format(new Date(value * 1000))
-    : '未知';
+  return value ? fullSecond.format(value * 1000) : '未知';
 }
-const listDay = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
 const listMonthDay = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   month: 'long',
@@ -122,8 +106,8 @@ export function newsDetailTimes(
 ) {
   const published = item.published_at * 1000;
   const recorded = item.first_seen * 1000;
-  const publishedDay = published ? listDay.format(published).replaceAll('/', '-') : '';
-  const recordedDay = recorded ? listDay.format(recorded).replaceAll('/', '-') : '';
+  const publishedDay = published ? fullDay.format(published) : '';
+  const recordedDay = recorded ? fullDay.format(recorded) : '';
   const recordDate = recordedDay === publishedDay ? '' : recordedDay + ' ';
   return {
     published: published ? `${publishedDay} ${listClock.format(published)} 发布` : '发布时间未知',
@@ -136,12 +120,11 @@ export function newsDetailTimes(
 export function newsDayHeading(timestamp: number, now: number) {
   if (!timestamp) return '';
   const time = timestamp * 1000;
-  const day = listDay.format(time);
-  const today = listDay.format(now);
+  const day = fullDay.format(time);
+  const today = fullDay.format(now);
   if (day === today) return '今天';
-  if (day === listDay.format(now - 86_400_000)) return '昨天';
-  const year = day.slice(0, 4);
-  return (year === today.slice(0, 4) ? '' : year + '年') + listMonthDay.format(time);
+  if (day === fullDay.format(now - 86_400_000)) return '昨天';
+  return day.slice(0, 4) === today.slice(0, 4) ? listMonthDay.format(time) : day;
 }
 
 export function newsRowTimes(
@@ -150,8 +133,8 @@ export function newsRowTimes(
 ) {
   const primary = byPublication ? item.published_at : item.first_seen;
   const secondary = byPublication ? item.first_seen : item.published_at;
-  const day = primary ? listDay.format(primary * 1000) : '';
-  const otherDay = secondary ? listDay.format(secondary * 1000) : '';
+  const day = primary ? fullDay.format(primary * 1000) : '';
+  const otherDay = secondary ? fullDay.format(secondary * 1000) : '';
   let dateLabel = '';
   if (otherDay && otherDay !== day) {
     dateLabel =

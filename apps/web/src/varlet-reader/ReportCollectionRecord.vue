@@ -65,7 +65,6 @@ function rememberLink(event: MouseEvent, relatedId?: number) {
   </div>
   <ReportPanel
     :show="visible"
-    hide-header
     :title="view === 'record' ? '收录记录' : '历史修订'"
     :step="view"
     @back="close()"

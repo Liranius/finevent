@@ -445,29 +445,12 @@ h1 {
   }
 }
 
-.report-panel header {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  place-items: center start;
-  padding: 0.5rem 1rem;
-}
-
-.report-panel h2:where([tabindex]) {
-  margin: 0;
-  text-align: center;
-  font-size: 1.125rem;
-}
-
 .report-panel-body {
   position: relative;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 0 1rem 1rem;
+  padding: 1rem;
   overflow-wrap: anywhere;
-}
-
-.report-panel-body:only-child {
-  padding-block-start: 1rem;
 }
 
 .report-panel-body a {
@@ -731,25 +714,17 @@ h1 {
   }
 }
 
-.link-search {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.link-search > :first-child,
-.link-search > p {
-  width: 100%;
-}
-
-.link-search label {
+.link-search,
+.link-row-menu {
   display: grid;
 }
 
-.link-search input[type='date'] {
-  font: inherit;
-  color-scheme: inherit;
+.link-search {
+  gap: 0.75rem;
+}
+
+.link-row-menu button {
+  justify-content: flex-start;
 }
 
 .event-results {

@@ -1,3 +1,4 @@
+import { watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { useOverlayNavigation } from '../overlay-navigation';
@@ -13,6 +14,25 @@ const reportPanels = [
   'link-menu',
   'quote',
 ];
+
+// Varlet teleports each modal to body. A departing modal can overlap the next one.
+const modals = new Set<() => boolean>();
+export function useModalBackground(shown: () => boolean) {
+  const app = document.getElementById('app');
+  watch(
+    shown,
+    (visible, _, onCleanup) => {
+      if (!visible || !app) return;
+      modals.add(shown);
+      app.inert = true;
+      onCleanup(() => {
+        modals.delete(shown);
+        app.inert = modals.size > 0;
+      });
+    },
+    { immediate: true },
+  );
+}
 
 // Remember the actual control, including which occurrence of a citation was used.
 export function useReportPanels(names = reportPanels) {

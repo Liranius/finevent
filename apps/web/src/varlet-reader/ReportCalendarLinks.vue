@@ -3,6 +3,9 @@ import {
   Alert as VarAlert,
   Button as VarButton,
   Cell as VarCell,
+  DateInput as VarDateInput,
+  Dialog,
+  Menu as VarMenu,
   Icon as VarIcon,
   Input as VarInput,
 } from '@varlet/ui';
@@ -22,9 +25,10 @@ import {
 import type { CalendarLink, CalendarLinkPage } from '../calendar-links';
 import { newsTime, type NewsDetail, type NewsEntry } from '../news';
 import LinkedEventInfo from './LinkedEventInfo.vue';
-import { useReportPanels } from './report-panels';
+import { restoreReportFocus, useModalBackground, useReportPanels } from './report-panels';
 import ReportPanel from './ReportPanel.vue';
 
+const VarDialog = Dialog.Component;
 const props = defineProps<{ article: NewsEntry }>();
 const emit = defineEmits<{ expired: []; ready: [] }>();
 const route = useRoute();
@@ -32,8 +36,10 @@ const router = useRouter();
 const root = ref<HTMLElement>();
 const base = 'news/' + props.article.id;
 const center = (props.article.published_at || Date.now() / 1000) * 1000;
-const from = ref(beijingDay(new Date(center - 7 * 86400000)));
-const to = ref(beijingDay(new Date(center + 7 * 86400000)));
+const dateRange = ref([
+  beijingDay(new Date(center - 7 * 86400000)),
+  beijingDay(new Date(center + 7 * 86400000)),
+]);
 const query = ref('');
 const links = ref<CalendarLink[]>();
 const problem = ref('');
@@ -50,6 +56,35 @@ const { panel, item, open, close } = useReportPanels();
 const phase = computed(() =>
   Object.hasOwn(steps, panel.value) ? (panel.value as keyof typeof steps) : undefined,
 );
+useModalBackground(() => phase.value === 'link-remove');
+const sheetOpen = computed(
+  () =>
+    phase.value === 'link-search' || phase.value === 'link-confirm' || phase.value === 'link-edit',
+);
+const sheet = computed<keyof typeof steps>((previous) =>
+  sheetOpen.value ? phase.value! : (previous ?? 'link-search'),
+);
+function setRange(value: unknown) {
+  dateRange.value = Array.isArray(value)
+    ? value.filter((day): day is string => typeof day === 'string')
+    : [];
+  void search(false);
+}
+function menuOpen(id: string) {
+  return phase.value === 'link-menu' && item.value === id;
+}
+function focusMenu(id: string) {
+  if (!menuOpen(id)) return;
+  const menu = document.getElementById('link-menu-' + id);
+  if (menu && !restoreReportFocus(menu))
+    menu.querySelector('button')?.focus({ preventScroll: true });
+}
+function moveMenuFocus(event: KeyboardEvent) {
+  const buttons = Array.from((event.currentTarget as HTMLElement).querySelectorAll('button'));
+  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  const next = event.key === 'ArrowDown' ? index + 1 : index - 1;
+  buttons[(next + buttons.length) % buttons.length]?.focus();
+}
 const linkedIds = computed(() => new Set(links.value?.map((link) => link.event.id)));
 function eventSummary(event: CalendarEvent) {
   return [eventOrigin(event), states[event.status], eventTime(event)].join(' · ');
@@ -91,20 +126,20 @@ async function load() {
     if (id === listId) busy.value = false;
   }
 }
-async function search() {
+async function search(submitted = true) {
+  const [from = '', to = ''] = dateRange.value;
   const id = ++searchId;
   results.value = undefined;
   actionError.value = '';
   searching.value = false;
-  if (!isISODay(from.value) || !isISODay(to.value) || from.value > to.value) {
-    actionError.value = '请填写有效日期，结束日期须在开始日期当天或之后。';
+  if (!isISODay(from) || !isISODay(to) || from > to) {
+    if (submitted) actionError.value = '请填写有效日期，结束日期须在开始日期当天或之后。';
     return;
   }
   searching.value = true;
   try {
     const page = await api<{ items: CalendarEvent[]; more: boolean }>(
-      'calendar-link-search?' +
-        new URLSearchParams({ from: from.value, to: to.value, q: query.value.trim() }).toString(),
+      'calendar-link-search?' + new URLSearchParams({ from, to, q: query.value.trim() }).toString(),
     );
     if (id === searchId) results.value = page;
   } catch (e) {
@@ -113,17 +148,14 @@ async function search() {
     if (id === searchId) searching.value = false;
   }
 }
-watch([from, to], () => {
-  if (phase.value === 'link-search') void search();
-});
 function openSearch(event: Event) {
   results.value = undefined;
   void open('link-search', event);
 }
 function choose(event: CalendarEvent, trigger: Event) {
   router.options.history.replace(route.fullPath, {
-    searchFrom: from.value,
-    searchTo: to.value,
+    searchFrom: dateRange.value[0],
+    searchTo: dateRange.value[1],
     searchQuery: query.value,
   });
   void open('link-confirm', trigger, event.id);
@@ -151,8 +183,8 @@ watch(
     if (step === 'link-search') {
       if (!results.value) {
         const state = router.options.history.state;
-        if (typeof state.searchFrom === 'string') from.value = state.searchFrom;
-        if (typeof state.searchTo === 'string') to.value = state.searchTo;
+        if (typeof state.searchFrom === 'string' && typeof state.searchTo === 'string')
+          dateRange.value = [state.searchFrom, state.searchTo];
         if (typeof state.searchQuery === 'string') query.value = state.searchQuery;
         await search();
       }
@@ -162,7 +194,9 @@ watch(
     editing.value = links.value?.find((link) => link.event.id === id);
     news.value = props.article;
     basis.value = editing.value?.note ?? '';
-    const event = editing.value?.event ?? results.value?.items.find((row) => row.id === id);
+    const event =
+      editing.value?.event ??
+      (step === 'link-confirm' ? results.value?.items.find((row) => row.id === id) : undefined);
     if (event) chosen.value = event;
     else if (step === 'link-confirm') {
       try {
@@ -171,6 +205,9 @@ watch(
       } catch (e) {
         if (current) actionError.value = message(e);
       }
+    } else if (step === 'link-menu') {
+      close();
+      notice.value = '该关联已不存在。';
     } else actionError.value = '该关联已不存在。';
   },
   { immediate: true, flush: 'post' },
@@ -241,6 +278,15 @@ async function save() {
   } finally {
     saving.value = false;
   }
+}
+function focusRemoval() {
+  if (phase.value === 'link-remove')
+    document.querySelector<HTMLElement>('[role="alertdialog"] button:not([disabled])')?.focus();
+}
+function onRemovalAction(action: string) {
+  if (saving.value || phase.value !== 'link-remove') return;
+  if (action === 'confirm') void save();
+  else close();
 }
 function remember(event: MouseEvent, id: string) {
   if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -317,15 +363,54 @@ onUnmounted(() => {
               <div class="caption">{{ eventSummary(link.event) }}</div>
             </VarCell>
           </RouterLink>
-          <VarButton
-            :id="'link-more-' + link.event.id"
-            text
-            round
-            :aria-label="'更多关联操作 · ' + link.event.title"
-            aria-haspopup="dialog"
-            @click="open('link-menu', $event, link.event.id)"
-            ><VarIcon name="dots-vertical"
-          /></VarButton>
+          <VarMenu
+            :show="menuOpen(link.event.id)"
+            placement="bottom-end"
+            @update:show="!$event && menuOpen(link.event.id) && close()"
+            @opened="focusMenu(link.event.id)"
+          >
+            <VarButton
+              :id="'link-more-' + link.event.id"
+              text
+              round
+              :aria-label="'更多关联操作 · ' + link.event.title"
+              aria-haspopup="menu"
+              :aria-expanded="menuOpen(link.event.id)"
+              @click.stop="
+                menuOpen(link.event.id) ? close() : open('link-menu', $event, link.event.id)
+              "
+              ><VarIcon name="dots-vertical" aria-hidden="true"
+            /></VarButton>
+            <template #menu>
+              <div
+                :id="'link-menu-' + link.event.id"
+                :inert="!menuOpen(link.event.id)"
+                role="menu"
+                aria-label="关联操作"
+                class="link-row-menu"
+                @keydown.down.prevent="moveMenuFocus"
+                @keydown.up.prevent="moveMenuFocus"
+              >
+                <VarButton
+                  :id="'link-edit-' + link.event.id"
+                  role="menuitem"
+                  text
+                  @click="open('link-edit', $event, link.event.id)"
+                >
+                  <VarIcon name="file-document-outline" aria-hidden="true" />编辑关联
+                </VarButton>
+                <VarButton
+                  :id="'link-remove-' + link.event.id"
+                  role="menuitem"
+                  text
+                  type="danger"
+                  @click="open('link-remove', $event, link.event.id)"
+                >
+                  <VarIcon name="trash-can-outline" aria-hidden="true" />解除关联
+                </VarButton>
+              </div>
+            </template>
+          </VarMenu>
         </div>
         <VarAlert
           v-if="link.changed"
@@ -336,40 +421,40 @@ onUnmounted(() => {
       </li>
     </ul>
     <ReportPanel
-      v-if="phase"
-      :title="steps[phase]"
-      :step="phase"
+      :show="sheetOpen"
+      :title="steps[sheet]"
+      :step="sheet"
       :busy="saving"
-      :ready="phase === 'link-search' ? !!results : !!chosen"
+      :ready="sheet === 'link-search' ? !!results : !!chosen"
       @back="close()"
     >
-      <div v-if="phase === 'link-menu' && editing">
-        <p>{{ editing.event.title }}</p>
-        <VarButton id="link-edit" text @click="open('link-edit', $event, item)">编辑关联</VarButton>
-        <VarButton id="link-remove" text @click="open('link-remove', $event, item)"
-          >解除关联</VarButton
-        >
-      </div>
       <p v-if="actionError" role="alert">{{ actionError }}</p>
-      <div v-if="phase === 'link-search'">
-        <form class="link-search" role="search" aria-label="查找日程" @submit.prevent="search">
+      <div v-if="sheet === 'link-search'">
+        <form class="link-search" role="search" aria-label="查找日程" @submit.prevent="search()">
           <VarInput
             v-model="query"
+            variant="outlined"
             placeholder="日程标题或基金代码"
             aria-label="日程标题或基金代码"
+            enterkeyhint="search"
             :maxlength="100"
+          >
+            <template #append-icon>
+              <VarButton text round native-type="submit" aria-label="按关键词查找">
+                <VarIcon name="magnify" aria-hidden="true" />
+              </VarButton>
+            </template>
+          </VarInput>
+          <VarDateInput
+            :model-value="dateRange"
+            range
+            variant="outlined"
+            placeholder="日期范围"
+            format="YYYY-MM-DD"
+            value-format="YYYY-MM-DD"
+            range-separator=" 至 "
+            @update:model-value="setRange"
           />
-          <p class="byline">
-            {{
-              article.published_at
-                ? '默认查找来源发布日期前后七天。'
-                : '发布时间未知，默认查找今天前后七天。'
-            }}
-          </p>
-          <label>开始日期<input v-model="from" type="date" /></label>
-          <label>结束日期<input v-model="to" type="date" /></label>
-          <VarButton native-type="submit" text type="primary">搜索日程</VarButton>
-          <VarButton text @click="close()">关闭查找</VarButton>
         </form>
         <p v-if="searching" role="status">正在查询日程…</p>
         <p v-if="results && !results.items?.length">此范围没有匹配日程。</p>
@@ -395,7 +480,7 @@ onUnmounted(() => {
         </ul>
       </div>
       <form
-        v-if="(phase === 'link-confirm' || phase === 'link-edit') && chosen"
+        v-if="(sheet === 'link-confirm' || sheet === 'link-edit') && chosen"
         aria-label="核对关联"
         @submit.prevent="save"
       >
@@ -414,6 +499,7 @@ onUnmounted(() => {
         </details>
         <VarInput
           v-model="basis"
+          variant="outlined"
           textarea
           placeholder="关联依据（5–1000 字）"
           aria-label="关联依据"
@@ -422,23 +508,29 @@ onUnmounted(() => {
         <VarButton text :disabled="saving" @click="close()">取消核对</VarButton>
         <VarButton native-type="submit" type="primary" :disabled="!canSave">确认关联</VarButton>
       </form>
-      <div v-if="phase === 'link-remove' && chosen">
-        <p>解除这篇报道与「{{ chosen.title }}」的关联？日程和提醒会保留。</p>
-        <p v-if="editing">人工依据：{{ editing.note }} · {{ newsTime(editing.confirmed_at) }}</p>
-        <VarButton text :disabled="saving" @click="close()">保留关联</VarButton>
-        <VarButton text type="danger" :disabled="saving || conflict" @click="save"
-          >确认解除</VarButton
-        >
-      </div>
-      <VarButton
-        v-if="
-          conflict && (phase === 'link-confirm' || phase === 'link-edit' || phase === 'link-remove')
-        "
-        text
-        :disabled="saving"
-        @click="reread"
+      <VarButton v-if="conflict" text :disabled="saving" @click="reread"
         >读取最新版本并核对</VarButton
       >
     </ReportPanel>
+    <VarDialog
+      :show="phase === 'link-remove'"
+      title="解除关联"
+      role="alertdialog"
+      aria-label="解除关联"
+      cancel-button-text="保留关联"
+      confirm-button-text="确认解除"
+      confirm-button-text-color="var(--color-danger)"
+      :confirm-button-disabled="!editing || saving || conflict"
+      :cancel-button-disabled="saving"
+      @opened="focusRemoval"
+      @before-close="onRemovalAction"
+    >
+      <p v-if="chosen">解除这篇报道与「{{ chosen.title }}」的关联？日程和提醒会保留。</p>
+      <p v-if="editing">人工依据：{{ editing.note }} · {{ newsTime(editing.confirmed_at) }}</p>
+      <p v-if="actionError" role="alert">{{ actionError }}</p>
+      <VarButton v-if="conflict" text :disabled="saving" @click="reread"
+        >读取最新版本并核对</VarButton
+      >
+    </VarDialog>
   </section>
 </template>

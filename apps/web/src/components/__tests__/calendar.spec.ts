@@ -26,7 +26,7 @@ describe('calendar time semantics', () => {
     expect(eventOrigin({ ...blankEvent(), source: 'dol' })).toBe('美国劳工部');
   });
   it('keeps a year and Beijing timezone in snapshot review evidence', () => {
-    expect(reviewedTime(Date.parse('2026-10-30T13:00:00Z') / 1000)).toBe('2026/10/30 21:00');
+    expect(reviewedTime(Date.parse('2026-10-30T13:00:00Z') / 1000)).toBe('2026-10-30 21:00');
     expect(reviewedTime(undefined)).toBe('未知');
   });
   it('keeps date-only events in their source civil dates', () => {
