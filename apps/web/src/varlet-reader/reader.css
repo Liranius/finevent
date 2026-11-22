@@ -344,6 +344,11 @@ h1 {
   color: var(--color-outline);
 }
 
+.report-origin-note {
+  color: var(--color-on-surface-variant);
+  font-size: 12px;
+}
+
 .report-origin a {
   position: relative;
   color: var(--color-primary);
@@ -360,12 +365,29 @@ h1 {
 .report-times {
   margin-block-start: 5px;
   gap: 4px 16px;
-}
-
-.report-times > span {
   color: var(--color-on-surface-variant);
   font: 400 11.5px/1.5 var(--report-font);
   font-variant-numeric: tabular-nums;
+}
+
+.report-times a {
+  position: relative;
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.report-times a:where(:focus-visible) {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .report-times a::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0 auto;
+    min-height: 44px;
+  }
 }
 
 .report-page .report-copy {
@@ -392,9 +414,6 @@ h1 {
 
   .report-times {
     column-gap: 12px;
-  }
-
-  .report-times > span {
     font-size: 11px;
   }
 

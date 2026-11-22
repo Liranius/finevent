@@ -23,7 +23,7 @@ const props = defineProps<{
   topics?: Pick<NewsMeta, 'categories' | 'industries'>;
 }>();
 const emit = defineEmits<{ keyboardOpen: [id: number] }>();
-const { panel, item: selected, open, close, remember } = useReportPanels();
+const { panel, item: selected, panelRoute, open, close, remember } = useReportPanels();
 const revision = computed(() =>
   props.detail.revisions?.find((row) => String(row.version) === selected.value),
 );
@@ -31,10 +31,10 @@ const item = computed(() => props.detail.item);
 const rules = computed(() => item.value.classification);
 const firstSeenLabel = computed(() => firstSeenName(item.value.source));
 const times = computed(() => newsDetailTimes(item.value));
-function rememberRelated(event: MouseEvent, id: number) {
+function rememberLink(event: MouseEvent, relatedId?: number) {
   if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   remember(event.currentTarget as HTMLElement);
-  if (event.detail === 0) emit('keyboardOpen', id);
+  if (event.detail === 0 && relatedId !== undefined) emit('keyboardOpen', relatedId);
 }
 </script>
 
@@ -42,15 +42,15 @@ function rememberRelated(event: MouseEvent, id: number) {
   <div class="report-times" :inert="panel === 'quote'">
     <span>{{ times.published }}</span>
     <span :title="firstSeenLabel">{{ times.recorded }}</span>
-    <VarButton
+    <RouterLink
       id="open-collection"
-      size="small"
-      text
-      type="primary"
+      :to="panelRoute('record')"
+      aria-current-value="false"
       aria-haspopup="dialog"
       :aria-expanded="panel === 'record' || panel === 'revision'"
-      @click="open('record', $event)"
-      >查看详情</VarButton
+      @click.capture="rememberLink($event)"
+      @keydown.space.exact.prevent="open('record', $event)"
+      >查看详情</RouterLink
     >
   </div>
   <ReportPanel
@@ -115,7 +115,7 @@ function rememberRelated(event: MouseEvent, id: number) {
           <RouterLink
             :id="'record-peer-' + peer.item.id"
             :to="{ name: 'news-detail', params: { id: peer.item.id } }"
-            @click.capture="rememberRelated($event, peer.item.id)"
+            @click.capture="rememberLink($event, peer.item.id)"
             >{{ peer.item.title }}</RouterLink
           >
           <div class="byline">
