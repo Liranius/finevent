@@ -602,8 +602,7 @@ h1 {
   padding-block: 0.5rem;
 }
 
-.report-followup h2,
-.report-followup > section > details > summary {
+.report-followup h2 {
   margin-block: 0.5rem;
   font-size: 1.125rem;
   font-weight: 600;
@@ -613,6 +612,84 @@ h1 {
 .event-results small {
   color: var(--color-on-surface-variant);
   font-size: 0.875rem;
+}
+
+.analysis-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.analysis-reading {
+  color: var(--report-ink);
+  font-size: 0.875rem;
+  line-height: 1.8;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+.analysis-reading :is(p, ol, dl) {
+  margin: 0.25rem 0 0.625rem;
+}
+
+.analysis-reading :is(h4, h5) {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.analysis-reading h4 {
+  margin-block-start: 1rem;
+}
+
+.analysis-reading ol {
+  padding-inline-start: 1.5em;
+}
+
+.analysis-reading :is(.caption, .byline),
+.analysis-reading dt {
+  color: var(--color-on-surface-variant);
+  font-size: 0.8125rem;
+}
+
+.analysis-reading .ai-impact-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5em;
+}
+
+.analysis-reading .ai-impact,
+.analysis-reading .ai-metric {
+  margin-block: 0.5rem 1rem;
+}
+
+.analysis-reading dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+}
+
+.analysis-reading dd {
+  margin: 0;
+}
+
+.analysis-citation {
+  padding: 0 0.125em;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+
+[data-disclosure='analysis'] [role='button'][aria-expanded]:focus-visible,
+.analysis-citation:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
 }
 
 .report-panel blockquote {

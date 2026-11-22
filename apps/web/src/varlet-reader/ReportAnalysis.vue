@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { Button as VarButton, Loading as VarLoading } from '@varlet/ui';
-import { computed, nextTick, watch } from 'vue';
+import {
+  Button as VarButton,
+  Collapse as VarCollapse,
+  CollapseItem as VarCollapseItem,
+  Icon as VarIcon,
+  Loading as VarLoading,
+} from '@varlet/ui';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { aiState, analysisSources, canRetry } from '../ai';
@@ -13,12 +19,51 @@ import ReportPanel from './ReportPanel.vue';
 
 const props = defineProps<{ article: NewsEntry; openSections?: string[] }>();
 const emit = defineEmits<{ expired: []; cite: [quote: string]; ready: [] }>();
+const root = ref<HTMLElement>();
+async function analysisReady() {
+  if (props.openSections?.includes('analysis')) {
+    // Varlet opens across two animation frames and releases the measured height on transitionend.
+    // Restore the calendar link only after the article has its intrinsic height again.
+    const nextFrame = () => new Promise<number>(requestAnimationFrame);
+    await nextTick();
+    await nextFrame();
+    await nextFrame();
+    await nextFrame();
+    const transitions = root.value
+      ?.getAnimations({ subtree: true })
+      .filter(
+        (animation) =>
+          animation instanceof CSSTransition && animation.transitionProperty === 'height',
+      );
+    await Promise.allSettled((transitions ?? []).map((animation) => animation.finished));
+    await nextFrame();
+  }
+  if (root.value) emit('ready');
+}
 const { job, info, needsUpdate, loaded, error, busy, refresh, request } = useReportAnalysis(
   () => props.article.id,
   () => emit('expired'),
-  () => emit('ready'),
+  () => void analysisReady(),
 );
 const sources = computed(() => (job.value ? analysisSources(job.value, true) : []));
+const title = ref<HTMLElement>();
+const expanded = ref(props.openSections?.includes('analysis'));
+const isExpanded = computed(() => expanded.value ?? true);
+watch(loaded, () => {
+  expanded.value ??= !(job.value?.status === 'succeeded' && job.value.result);
+});
+// Varlet handles clicks and aria-expanded on the header. Add native button keyboard behavior.
+onMounted(() => {
+  const header = title.value?.closest<HTMLElement>('[role="button"][aria-expanded]');
+  if (!header || !title.value) return;
+  header.setAttribute('aria-labelledby', title.value.id);
+  header.tabIndex = 0;
+  header.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    if (!event.repeat) header.click();
+  });
+});
 const { panel, item, open, close } = useReportPanels();
 const router = useRouter();
 const route = useRoute();
@@ -58,11 +103,8 @@ watch(
   [panel, item, loaded, () => job.value?.id, () => job.value?.stale],
   async () => {
     if (!loaded.value || !['quote', 'snapshot'].includes(panel.value)) return;
+    expanded.value = true;
     await nextTick();
-    const details = document.querySelector<HTMLDetailsElement>(
-      'details[data-disclosure="analysis"]',
-    );
-    if (details) details.open = true;
     const { source, quote } = selected.value;
     if (panel.value === 'quote') {
       if (source && inArticle(source, quote)) emit('cite', quote);
@@ -73,86 +115,103 @@ watch(
 );
 </script>
 <template>
-  <section aria-label="AI 解读与引用">
-    <component
-      :is="job?.status === 'succeeded' && job.result ? 'details' : 'div'"
-      data-disclosure="analysis"
-      :open="openSections?.includes('analysis')"
+  <section
+    ref="root"
+    aria-label="AI 解读与引用"
+    data-disclosure="analysis"
+    :data-expanded="isExpanded"
+  >
+    <VarCollapse
+      :model-value="isExpanded ? ['analysis'] : []"
+      :offset="false"
+      :elevation="false"
+      @update:model-value="expanded = Array.isArray($event) && $event.includes('analysis')"
     >
-      <summary v-if="job?.status === 'succeeded' && job.result">AI 解读与引用</summary>
-      <h2 v-else>AI 解读与引用</h2>
-      <p v-if="error" role="alert">
-        {{ error }} <VarButton text @click="refresh(true)">重新读取解读</VarButton>
-      </p>
-      <p v-if="!loaded && !error" role="status">正在读取解读状态…</p>
-      <p v-if="loaded && !job">
-        这篇报道尚无 AI 解读。
-        <VarButton
-          v-if="info?.configured && info.settings.enabled"
-          text
-          type="primary"
-          :disabled="busy"
-          @click="request"
-          >请求解读</VarButton
-        >
-        <span v-else>{{
-          info?.configured ? 'AI 解读尚未启用。' : '服务端 AI 配置尚未就绪。'
-        }}</span>
-      </p>
-      <template v-if="job">
-        <p class="byline" role="status">
-          <VarLoading
-            v-if="job.status === 'running'"
-            class="analysis-progress"
-            size="small"
-            aria-hidden="true"
-          />
-          {{ aiState[job.status] ?? job.status }} · {{ job.model }} ·
-          {{ newsTime(job.completed || job.created) }}
-        </p>
-        <p v-if="job.stale">来源已修订，本次解读基于旧版本。</p>
-        <p v-if="job.error" role="status">{{ job.error }}</p>
-        <AnalysisFindings v-if="job.status === 'succeeded' && job.result" :result="job.result">
-          <template #citation="{ id, quote, anchor }">
+      <VarCollapseItem name="analysis">
+        <template #title>
+          <span :id="'analysis-title-' + article.id" ref="title" class="analysis-title">
+            <VarIcon name="file-document-outline" aria-hidden="true" />AI 解读与引用
+          </span>
+        </template>
+        <div class="analysis-reading" :inert="!isExpanded">
+          <p v-if="error" role="alert">
+            {{ error }} <VarButton text @click="refresh(true)">重新读取解读</VarButton>
+          </p>
+          <p v-if="!loaded && !error" role="status">正在读取解读状态…</p>
+          <p v-if="loaded && !job">
+            这篇报道尚无 AI 解读。
             <VarButton
-              :id="'report-cite-' + anchor"
-              size="mini"
+              v-if="info?.configured && info.settings.enabled"
               text
               type="primary"
-              :aria-label="'查看引用 ' + number(id)"
-              @click="cite(id, quote, $event)"
-              >[{{ number(id) }}]</VarButton
+              :disabled="busy"
+              @click="request"
+              >{{ busy ? '正在安排…' : '请求解读' }}</VarButton
             >
-          </template>
-        </AnalysisFindings>
-        <VarButton
-          v-if="sources.length"
-          id="open-snapshots"
-          text
-          type="primary"
-          @click="open('snapshot', $event)"
-          >引用快照 · {{ sources.length }} 份</VarButton
-        >
-        <details
-          v-if="job.calls?.length"
-          data-disclosure="calls"
-          :open="openSections?.includes('calls')"
-        >
-          <summary>调用与费用记录</summary>
-          <AnalysisCallRecords :calls="job.calls" />
-        </details>
-        <template
-          v-if="info?.configured && info.settings.enabled && (needsUpdate || canRetry(job))"
-        >
-          <p v-if="!needsUpdate" class="byline">
-            重试可能产生新费用，原调用的未结预留仍计入预算。每份内容最多尝试 3 次。
+            <span v-else>{{
+              info?.configured ? 'AI 解读尚未启用。' : '服务端 AI 配置尚未就绪。'
+            }}</span>
           </p>
-          <VarButton text type="primary" :disabled="busy" @click="request">{{
-            needsUpdate ? '解读最新版本' : '重试解读'
-          }}</VarButton>
-        </template>
-      </template>
-    </component>
+          <template v-if="job">
+            <p class="byline" role="status">
+              <VarLoading
+                v-if="job.status === 'running'"
+                class="analysis-progress"
+                size="small"
+                aria-hidden="true"
+              />
+              {{ aiState[job.status] ?? job.status }} · {{ job.model }} ·
+              {{ newsTime(job.completed || job.created) }}
+            </p>
+            <p v-if="job.stale" role="status">
+              来源已修订。这份解读基于旧版本，请核对下方引用快照，或请求最新解读。
+            </p>
+            <p v-if="job.error" role="status">{{ job.error }}</p>
+            <AnalysisFindings v-if="job.status === 'succeeded' && job.result" :result="job.result">
+              <template #citation="{ id, quote, anchor }">
+                <button
+                  :id="'report-cite-' + anchor"
+                  type="button"
+                  class="analysis-citation"
+                  :aria-label="'查看引用 ' + number(id)"
+                  @click="cite(id, quote, $event)"
+                >
+                  [{{ number(id) }}]
+                </button>
+              </template>
+            </AnalysisFindings>
+            <VarButton
+              v-if="sources.length"
+              id="open-snapshots"
+              aria-haspopup="dialog"
+              size="small"
+              text
+              type="primary"
+              @click="open('snapshot', $event)"
+              >引用快照 · {{ sources.length }} 份</VarButton
+            >
+            <details
+              v-if="job.calls?.length"
+              data-disclosure="calls"
+              :open="openSections?.includes('calls')"
+            >
+              <summary>调用与费用记录</summary>
+              <AnalysisCallRecords :calls="job.calls" />
+            </details>
+            <template
+              v-if="info?.configured && info.settings.enabled && (needsUpdate || canRetry(job))"
+            >
+              <p v-if="!needsUpdate" class="byline">
+                重试可能产生新费用，原调用的未结预留仍计入预算。每份内容最多尝试 3 次。
+              </p>
+              <VarButton text type="primary" :disabled="busy" @click="request">{{
+                needsUpdate ? '解读最新版本' : '重试解读'
+              }}</VarButton>
+            </template>
+          </template>
+        </div>
+      </VarCollapseItem>
+    </VarCollapse>
     <ReportPanel
       v-if="panel === 'snapshot'"
       title="引用快照"
@@ -177,7 +236,7 @@ watch(
           {{ newsTime(source.published_at) }}
         </p>
         <p v-if="!source.quotes.length">此来源用于模型推断，未指定逐字引文。</p>
-        <blockquote v-for="quote in source.quotes" :key="quote">
+        <blockquote v-for="quote in selected.quote ? [selected.quote] : source.quotes" :key="quote">
           <mark v-if="selected.source === source && selected.quote === quote" tabindex="-1">{{
             quote
           }}</mark
@@ -192,7 +251,8 @@ watch(
         >
       </section>
       <p v-if="job" class="byline">
-        提示词 {{ job.prompt_version }} · 快照保留至 {{ newsTime(job.expires) }}
+        提示词 {{ job.prompt_version }} · 快照保留至
+        {{ newsTime(job.expires) }}。缓存复用保留首次解读使用的来源版本。
       </p>
     </ReportPanel>
   </section>

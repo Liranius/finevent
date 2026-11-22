@@ -235,7 +235,9 @@ function remember(event: MouseEvent, id: string) {
   if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   const article = root.value?.closest('article');
   const expanded = Array.from(
-    article?.querySelectorAll<HTMLDetailsElement>('details[open][data-disclosure]') ?? [],
+    article?.querySelectorAll<HTMLElement>(
+      'details[open][data-disclosure], [data-disclosure][data-expanded="true"]',
+    ) ?? [],
     (el) => el.dataset.disclosure!,
   );
   router.options.history.replace(route.fullPath, {
