@@ -178,7 +178,7 @@ for (const mobile of [false, true]) {
       await page.goto('./news/1');
       const article = page.getByRole('article');
       const toggle = article.getByRole('button', { name: '收录记录' });
-      const record = article.getByRole('region', { name: '收录记录' });
+      const record = page.getByRole('dialog', { name: '收录记录' });
       await expect(article.getByText('规则分类：货币政策')).toBeVisible();
       await expect(article.getByText('规则重要性：关注')).toBeVisible();
       await expect(article.getByText('财联社深度 · TrendRadar')).toBeVisible();
@@ -197,11 +197,14 @@ for (const mobile of [false, true]) {
       await expect(record.getByText('规则版本 rules-v1')).toBeVisible();
       await expect(record.getByText(/相似标题 · 待核对/)).toBeVisible();
       await expect(record.getByText('仅列最近 30 版。')).toBeVisible();
-      const version = record.getByText('第 1 版 · 首发标题');
+      const version = record.getByRole('button', { name: '第 1 版 · 首发标题' });
       if (mobile) await version.tap();
       else await version.press('Enter');
-      await expect(record.getByText('首发正文')).toBeVisible();
-      await expect(record.getByRole('link', { name: '当时的来源原文' })).toHaveCount(0);
+      const revisionPanel = page.getByRole('dialog', { name: '历史版本' });
+      await expect(revisionPanel.getByText('首发正文')).toBeVisible();
+      await expect(revisionPanel.getByRole('link', { name: '当时的来源原文' })).toHaveCount(0);
+      await page.goBack();
+      await expect(version).toBeFocused();
       const related = record.getByRole('link', { name: peer.title });
       if (mobile) await related.tap();
       else await related.press('Enter');
@@ -213,8 +216,9 @@ for (const mobile of [false, true]) {
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       await page.goBack();
       await expect(related).toBeFocused();
-      await toggle.click();
+      await record.getByRole('button', { name: '返回上一步' }).click();
       await expect(record).toBeHidden();
+      await expect(toggle).toBeFocused();
     });
     test('主动请求解读，区分本文引文和修订前的冻结快照', async ({ page }) => {
       await feed(page);
@@ -251,7 +255,10 @@ for (const mobile of [false, true]) {
                     },
                   ],
                   result: {
-                    facts: [{ text: '引用正文', quote: '完整正文', evidence: 'e1' }],
+                    facts: [
+                      { text: '第一处引用', quote: '完整正文', evidence: 'e1' },
+                      { text: '第二处引用', quote: '完整正文', evidence: 'e1' },
+                    ],
                     impacts: [],
                     metrics: null,
                     uncertainty: '待核对',
@@ -268,14 +275,28 @@ for (const mobile of [false, true]) {
       await area.getByRole('button', { name: '请求解读' }).click();
       const open = area.locator('summary').first();
       await open.press('Enter');
-      await area.getByRole('button', { name: '查看引用 1' }).click();
+      const citation = area.getByRole('button', { name: '查看引用 1' }).nth(1);
+      await citation.click();
       await expect(page.locator('.story-text mark')).toBeFocused();
+      await page.goBack();
+      await expect(citation).toBeFocused();
+      await citation.click();
+      await page.getByRole('button', { name: '返回解读', exact: true }).last().click();
+      await expect(citation).toBeFocused();
       stale = true;
       await page.reload();
       await open.click();
       await expect(area.getByText(/基于旧版本/)).toBeVisible();
-      await area.getByRole('button', { name: '查看引用 1' }).click();
-      await expect(area.locator('blockquote mark')).toBeFocused();
+      await citation.click();
+      const snapshot = page.getByRole('dialog', { name: '引用快照' });
+      await expect(snapshot.locator('blockquote mark')).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(citation).toBeFocused();
+      const all = area.getByRole('button', { name: /引用快照/ });
+      await all.click();
+      await expect(snapshot.getByText('完整正文', { exact: true })).toBeVisible();
+      await page.goBack();
+      await expect(all).toBeFocused();
       expect(requests).toEqual([{ retry: false }]);
     });
     test('日程人工确认保留冲突草稿，查看关联事件再返回并解除', async ({ page }) => {
@@ -319,8 +340,13 @@ for (const mobile of [false, true]) {
       await page.route('**/api/v1/calendar/event-1', (r) =>
         r.fulfill({ json: { event, revisions: [] } }),
       );
+      const events = Array.from({ length: 20 }, (_, i) => ({
+        ...event,
+        id: 'other-' + i,
+        title: '信贷安排 ' + i,
+      }));
       await page.route('**/api/v1/calendar-link-search?**', (r) =>
-        r.fulfill({ json: { items: [event], more: false } }),
+        r.fulfill({ json: { items: [...events, event], more: false } }),
       );
       const writes: unknown[] = [];
       await page.route('**/api/v1/news/1/calendar-links/event-1', (r) => {
@@ -339,16 +365,39 @@ for (const mobile of [false, true]) {
       });
       await page.goto('./news/1');
       const area = page.getByRole('region', { name: '关联日程' });
-      await area.getByRole('button', { name: '关联已有事件' }).click();
-      await area.getByRole('button', { name: event.title }).click();
-      const input = area.getByRole('textbox', { name: '关联依据' });
-      const save = area.getByRole('button', { name: '确认关联' });
+      const add = area.getByRole('button', { name: '关联已有事件' });
+      const dialog = page.getByRole('dialog');
+      await add.click();
+      const query = dialog.getByRole('textbox', { name: '日程标题或基金代码' });
+      await query.fill('信贷');
+      await dialog.getByRole('button', { name: '搜索日程' }).click();
+      const choice = dialog.getByRole('button', { name: event.title });
+      await choice.scrollIntoViewIfNeeded();
+      const resultTop = await choice.evaluate((el) => el.getBoundingClientRect().top);
+      await choice.click();
+      await expect(dialog.getByRole('textbox', { name: '关联依据' })).toBeVisible();
+      await page.reload();
+      await expect(dialog.getByRole('textbox', { name: '关联依据' })).toBeVisible();
+      await page.goBack();
+      await expect(choice).toBeFocused();
+      await expect
+        .poll(async () =>
+          Math.abs((await choice.evaluate((el) => el.getBoundingClientRect().top)) - resultTop),
+        )
+        .toBeLessThan(2);
+      await expect(query).toHaveValue('信贷');
+      await page.goBack();
+      await expect(add).toBeFocused();
+      await add.click();
+      await choice.click();
+      const input = dialog.getByRole('textbox', { name: '关联依据' });
+      const save = dialog.getByRole('button', { name: '确认关联' });
       await expect(save).toBeDisabled();
       const basis = '两份材料都列有信贷安排。';
       await input.fill(basis);
       await save.click();
-      await expect(area.getByRole('alert')).toContainText('日程已修订');
-      await area.getByRole('button', { name: '读取最新版本并核对' }).click();
+      await expect(dialog.getByRole('alert')).toContainText('日程已修订');
+      await dialog.getByRole('button', { name: '读取最新版本并核对' }).click();
       await expect(input).toHaveValue(basis);
       await save.click();
       const target = area.getByRole('link', { name: event.title });
@@ -357,11 +406,17 @@ for (const mobile of [false, true]) {
       await page.reload();
       await page.getByRole('link', { name: item.title }).click();
       await expect(target).toBeFocused();
-      await area.getByRole('button', { name: '解除关联' }).click();
-      await area.getByRole('button', { name: '保留关联' }).click();
-      await expect(target).toBeVisible();
-      await area.getByRole('button', { name: '解除关联' }).click();
-      await area.getByRole('button', { name: '确认解除' }).click();
+      const more = area.getByRole('button', { name: /更多关联操作/ });
+      await more.click();
+      await dialog.getByRole('button', { name: '编辑关联' }).click();
+      await expect(input).toHaveValue(basis);
+      await page.goBack();
+      await expect(dialog.getByRole('button', { name: '编辑关联' })).toBeFocused();
+      await dialog.getByRole('button', { name: '解除关联' }).click();
+      await dialog.getByRole('button', { name: '保留关联' }).click();
+      await expect(dialog.getByRole('button', { name: '解除关联' })).toBeFocused();
+      await dialog.getByRole('button', { name: '解除关联' }).click();
+      await dialog.getByRole('button', { name: '确认解除' }).click();
       await expect(area).toContainText('尚无关联日程');
       expect(writes).toEqual([
         { revision: 0, news_version: 1, event_version: 1, note: basis },

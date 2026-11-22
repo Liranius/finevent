@@ -8,7 +8,7 @@ defineProps<{ result: NonNullable<AIJob['result']> }>();
     <li v-for="(fact, index) in result.facts" :key="index">
       <p>
         {{ fact.text }}
-        <slot :id="fact.evidence" name="citation" :quote="fact.quote" />
+        <slot :id="fact.evidence" :anchor="'fact-' + index" name="citation" :quote="fact.quote" />
       </p>
     </li>
   </ol>
@@ -30,13 +30,13 @@ defineProps<{ result: NonNullable<AIJob['result']> }>();
       <p class="caption impact-citations">
         依据
         <template v-for="id in impact.evidence" :key="id"
-          ><slot :id="id" name="citation" quote=""
+          ><slot :id="id" :anchor="'impact-' + index + '-' + id" name="citation" quote=""
         /></template>
       </p>
     </article>
     <section v-if="result.metrics?.length" aria-label="有来源的指标">
       <h4>指标与口径</h4>
-      <article v-for="metric in result.metrics" :key="metric.name" class="ai-metric">
+      <article v-for="(metric, index) in result.metrics" :key="metric.name" class="ai-metric">
         <h5>{{ metric.name }}</h5>
         <dl>
           <template v-for="field in ['actual', 'expected', 'previous'] as const" :key="field">
@@ -45,7 +45,12 @@ defineProps<{ result: NonNullable<AIJob['result']> }>();
               {{ metric[field]?.value ?? '来源未提供'
               }}<span v-if="metric[field]" class="caption">
                 ·
-                <slot :id="metric[field].evidence" name="citation" :quote="metric[field].quote" />
+                <slot
+                  :id="metric[field].evidence"
+                  :anchor="'metric-' + index + '-' + field"
+                  name="citation"
+                  :quote="metric[field].quote"
+                />
               </span>
             </dd>
           </template>

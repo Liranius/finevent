@@ -11,10 +11,14 @@ import { useRoute, useRouter } from 'vue-router';
 
 import { api } from '../api';
 import { returnToList, sectionBack } from '../workspace-navigation';
+import { useReportPanels } from './report-panels';
 
+const { panel, close } = useReportPanels();
 const router = useRouter();
 const route = useRoute();
 const back = computed(() => {
+  if (route.name === 'news-detail' && panel.value === 'quote')
+    return { label: '解读', go: () => close() };
   if (route.name === 'news-detail' || route.name === 'calendar-event')
     return sectionBack(router, route);
   if (
