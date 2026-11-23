@@ -38,11 +38,15 @@ body {
   background: var(--color-body);
 }
 
-.feed-search-entry {
-  display: grid;
+.feed-search-entry,
+.search-page {
   width: min(100%, 52rem);
   margin-inline: auto;
   padding: 0.5rem 1rem 0;
+}
+
+.feed-search-entry {
+  display: grid;
 }
 
 .feed-search-entry > * {
@@ -166,30 +170,35 @@ body {
   white-space: nowrap;
 }
 
-.search-page {
-  padding: 1rem;
-}
-
 .search-workspace {
   grid-row: 1 / -1;
   margin-block-start: env(safe-area-inset-top);
 }
 
 .search-page form,
-.search-fields,
-.search-fields label {
+.search-fields {
   display: grid;
   gap: 0.75rem;
 }
 
 .search-toolbar {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.5rem;
 }
 
-.search-toolbar .report-search-field {
+.recent-search-field {
   flex: 1;
+  min-width: 0;
+}
+
+.recent-search-field .report-search-field {
+  width: 100%;
+}
+
+.recent-search-options {
+  user-select: none;
+  touch-action: pan-y;
 }
 
 @media (width < 850px) {
@@ -205,40 +214,13 @@ body {
   gap: 0.5rem;
 }
 
-@media (width >= 45rem) {
-  .search-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .search-fields p {
-    grid-column: 1 / -1;
-  }
-
-  .search-fields label:first-of-type {
-    grid-column-start: 1;
-  }
+.search-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.search-actions,
-.search-page li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.search-page ul {
-  padding: 0;
-  list-style: none;
-}
-
-.search-page li > :first-child {
-  max-width: 80%;
-  overflow-wrap: anywhere;
-}
-
-.search-page h2 {
-  font-size: 1rem;
+.search-fields p,
+.search-wide {
+  grid-column: 1 / -1;
 }
 
 .search-fields input {

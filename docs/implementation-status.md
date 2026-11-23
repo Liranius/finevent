@@ -48,7 +48,7 @@
 
 #### 搜索页
 
-搜索工作从顶部操作开始。手机的返回、关键词框和筛选图标在同一行，桌面把返回放在框内，右侧用文字「筛选」。从列表进入时返回原栏目，修改搜索时点返回可放弃草稿并恢复原结果；实际提交才应用新条件。[搜索表单](../apps/web/src/varlet-reader/PilotSearch.vue) · [搜索回归](../apps/web/e2e/reader.spec.ts)
+关键词框与列表页对齐。用键盘搜索键提交，或在聚焦时点选最近搜索。长按历史词后可确认删除。手机返回键在框外，桌面可用 Escape，历史词菜单展开时先收起菜单。高级筛选使用填充控件，首次记录的起止日期在同一范围框内选择或输入。修改搜索时可放弃草稿并恢复原结果，提交才应用新条件。本轮待小米真机验收。[搜索表单](../apps/web/src/varlet-reader/PilotSearch.vue) · [历史词交互](../apps/web/src/varlet-reader/RecentSearchField.vue) · [搜索回归](../apps/web/e2e/reader.spec.ts)
 
 ### Vuetify 迁移记录
 
