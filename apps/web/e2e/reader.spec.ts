@@ -64,6 +64,13 @@ async function feed(page: Page, failMore = true) {
   return () => refreshCount;
 }
 
+function historyEntry(page: Page) {
+  return page.evaluate(() => ({
+    position: history.state.position as number,
+    length: history.length,
+  }));
+}
+
 function popupMoved(page: Page, title: string) {
   return page.evaluate(async (label) => {
     const popup = await new Promise<HTMLElement>((resolve) => {
@@ -1118,8 +1125,13 @@ for (const mobile of [false, true]) {
       await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
       const edit = page.getByRole('button', { name: '修改搜索，当前关键词：报道', exact: true });
       await expect(edit).toBeInViewport();
+      const resultEntry = await historyEntry(page);
       await activate(edit);
       await expect(keyword).toBeFocused();
+      expect(await historyEntry(page)).toEqual({
+        ...resultEntry,
+        position: resultEntry.position - 1,
+      });
       await expect(keyword).toHaveValue('报道');
       await expect(source).toHaveAccessibleName('来源，华尔街见闻快讯');
       await expect(dates).toHaveValue('2026-11-19 至 2026-11-21');
@@ -1132,21 +1144,22 @@ for (const mobile of [false, true]) {
         await keyword.press('Escape');
         await expect(page.getByRole('list', { name: '最近搜索' })).toBeHidden();
         await keyword.press('Escape');
-        await expect(page).toHaveURL(resultsUrl);
-        await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
       } else {
-        await page.getByRole('button', { name: '返回搜索结果' }).tap();
-        await expect(page).toHaveURL(resultsUrl);
-        await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
+        await page.getByRole('button', { name: '返回报道列表' }).tap();
       }
-      await page.goBack();
-      await expect(keyword).toHaveValue('报道');
-      await expect(source).toHaveAccessibleName('来源，华尔街见闻快讯');
-      await expect(dates).toHaveValue('2026-11-19 至 2026-11-21');
-      await page.goBack();
       await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect.poll(() => top(sourceRow)).toBeCloseTo(sourceTop, 0);
       await expect(search).toBeFocused();
+      expect(await historyEntry(page)).toEqual({
+        ...resultEntry,
+        position: resultEntry.position - 2,
+      });
+      await page.goForward();
+      await expect(keyword).toHaveValue('报道');
+      await expect(dates).toHaveValue('2026-11-19 至 2026-11-21');
+      await page.goForward();
+      await expect(page).toHaveURL(resultsUrl);
+      await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
     });
   });
 }
@@ -1410,7 +1423,12 @@ test('重新提交后，两次后退依次恢复最新表单和栏目，前进�
   const filter = page.getByRole('button', { name: '高级筛选' });
   await field.fill('利率');
   await field.press('Enter');
-  await page.getByRole('button', { name: '修改搜索' }).click();
+  const edit = page.getByRole('button', { name: '修改搜索' });
+  await edit.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(field).toHaveValue('利率');
   await field.fill('降准');
   await filter.click();
   await field.press('Enter');
@@ -1429,18 +1447,22 @@ test('重新提交后，两次后退依次恢复最新表单和栏目，前进�
   await expect(page).toHaveURL(resultUrl);
 });
 
-test('直接打开结果链接可从关键词框编辑条件，放弃修改后回到原结果', async ({ page }) => {
+test('直接打开结果链接时原地换成带条件的搜索页，退出回到报道列表', async ({ page }) => {
   await feed(page, false);
   await page.goto('./news/results?q=abc&importance=3');
   const results = page.getByRole('main', { name: '搜索结果' });
+  await expect(results).toBeVisible();
+  const directEntry = await historyEntry(page);
   await expect(results.getByRole('button', { name: '返回搜索页' })).toHaveCount(0);
   await results.getByRole('button', { name: '修改搜索，当前关键词：abc' }).click();
   const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
   await expect(field).toHaveValue('abc');
+  expect(await historyEntry(page)).toEqual(directEntry);
   await expect(page.getByRole('button', { name: '规则重要性，重要' })).toBeVisible();
   await field.fill('abcd');
   await field.press('Escape');
-  await expect(page).toHaveURL(/\/news\/results\?q=abc&importance=3$/);
+  await expect(page).toHaveURL(/\/news$/);
+  expect(await historyEntry(page)).toEqual(directEntry);
 });
 
 test('只按条件搜索时，结果页保留空的关键词入口并可直接编辑原筛选', async ({ page }) => {
