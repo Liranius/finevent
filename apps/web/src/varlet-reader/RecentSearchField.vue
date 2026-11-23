@@ -51,7 +51,7 @@ function moveBetweenWords(event: KeyboardEvent) {
   if (!props.desktop) return;
   // Arrow keys select search options. Each desktop delete button is reachable with Tab.
   const options = Array.from(
-    (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="button"]'),
+    (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[data-history-choice]'),
   );
   const index = options.indexOf(event.target as HTMLElement);
   if (index < 0) return;
@@ -111,7 +111,7 @@ function finishHold(event: MouseEvent | TouchEvent, word: string) {
     reference=".recent-search-anchor"
     :show="showMenu"
     trigger="manual"
-    placement="bottom-start"
+    placement="bottom"
     size="large"
     same-width
     scrollable
@@ -135,27 +135,38 @@ function finishHold(event: MouseEvent | TouchEvent, word: string) {
     />
     <template #options>
       <div
-        role="group"
+        role="list"
         aria-label="最近搜索"
         class="recent-search-options"
         @keydown.down="moveBetweenWords"
         @keydown.up="moveBetweenWords"
       >
-        <div v-for="word in matches" :key="word" class="recent-search-row">
-          <VarMenuOption
-            role="button"
-            :label="word"
-            :value="word"
+        <VarMenuOption
+          v-for="word in matches"
+          :key="word"
+          role="listitem"
+          :tabindex="undefined"
+          :label="word"
+          :value="word"
+          @pointerdown="startHold($event, word)"
+          @pointermove="move"
+          @pointercancel="press = undefined"
+          @pointerleave="$event.pointerType !== 'touch' && (press = undefined)"
+          @mousedown.prevent
+          @contextmenu.prevent
+          @touchend="finishHold($event, word)"
+          @click.capture="finishHold($event, word)"
+        >
+          <button
+            type="button"
+            class="recent-search-term"
+            data-history-choice
+            tabindex="-1"
             aria-keyshortcuts="Delete"
-            @pointerdown="startHold($event, word)"
-            @pointermove="move"
-            @pointercancel="press = undefined"
-            @pointerleave="$event.pointerType !== 'touch' && (press = undefined)"
-            @contextmenu.prevent
-            @touchend="finishHold($event, word)"
-            @click.capture="finishHold($event, word)"
             @keydown.delete.prevent.stop="removeWord(word)"
-          />
+          >
+            {{ word }}
+          </button>
           <VarButton
             v-if="desktop"
             native-type="button"
@@ -163,17 +174,21 @@ function finishHold(event: MouseEvent | TouchEvent, word: string) {
             round
             size="small"
             :aria-label="'删除关键词「' + word + '」'"
-            @click="removeWord(word)"
+            @pointerdown.stop
+            @click.stop="removeWord(word)"
           >
             <VarIcon name="window-close" aria-hidden="true" />
           </VarButton>
+        </VarMenuOption>
+        <div role="listitem">
+          <VarMenuOption
+            role="button"
+            data-history-choice
+            class="clear-recent-searches"
+            label="清空最近搜索"
+            :value="0"
+          />
         </div>
-        <VarMenuOption
-          role="button"
-          class="clear-recent-searches"
-          label="清空最近搜索"
-          :value="0"
-        />
       </div>
     </template>
   </VarMenuSelect>

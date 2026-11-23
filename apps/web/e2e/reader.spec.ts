@@ -1027,7 +1027,7 @@ for (const mobile of [false, true]) {
       await expect(field).toHaveValue('');
       await expect(
         page
-          .getByRole('group', { name: '最近搜索' })
+          .getByRole('list', { name: '最近搜索' })
           .getByRole('button', { name: '利率', exact: true }),
       ).toBeVisible();
       const back = form.getByRole('button', { name: '返回报道列表' });
@@ -1035,7 +1035,7 @@ for (const mobile of [false, true]) {
       else {
         await expect(back).toHaveCount(0);
         await field.press('Escape');
-        await expect(page.getByRole('group', { name: '最近搜索' })).toBeHidden();
+        await expect(page.getByRole('list', { name: '最近搜索' })).toBeHidden();
         await field.press('Escape');
       }
       await expect(important).toHaveAttribute('aria-selected', 'true');
@@ -1117,12 +1117,12 @@ for (const mobile of [false, true]) {
       await expect(dates).toHaveValue('2026-11-19 至 2026-11-21');
       await expect(
         page
-          .getByRole('group', { name: '最近搜索' })
+          .getByRole('list', { name: '最近搜索' })
           .getByRole('button', { name: '报道', exact: true }),
       ).toBeVisible();
       if (!mobile) {
         await keyword.press('Escape');
-        await expect(page.getByRole('group', { name: '最近搜索' })).toBeHidden();
+        await expect(page.getByRole('list', { name: '最近搜索' })).toBeHidden();
         await keyword.press('Escape');
         await expect(page).toHaveURL(resultsUrl);
         await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
@@ -1278,14 +1278,16 @@ test('正式策略下使用同源字体，颜色跟随系统并尊重已保存�
   await page.getByRole('button', { name: '搜索报道标题或正文' }).click();
   const filter = page.getByRole('button', { name: '高级筛选' });
   const idleBackground = await filter.evaluate((el) => getComputedStyle(el).backgroundColor);
-  const textColor = await filter.evaluate((el) => getComputedStyle(el).color);
+  await expect(filter).toHaveCSS('border-top-width', '0px');
   await filter.click();
   await page.getByRole('textbox', { name: '首次记录日期范围' }).focus();
   await page.mouse.move(0, 0);
-  await expect(filter).not.toHaveCSS('background-color', idleBackground);
-  await expect(filter).toHaveCSS('color', textColor);
-  await filter.click();
   await expect(filter).toHaveCSS('background-color', idleBackground);
+  await expect(filter).toHaveCSS('border-top-style', 'solid');
+  await expect(filter).not.toHaveCSS('border-top-width', '0px');
+  await page.getByRole('textbox', { name: '首次记录日期范围' }).fill('2026-11-10 至 2026-11-12');
+  await filter.click();
+  await expect(filter).toHaveCSS('border-top-width', '0px');
   await expect(page.locator('html')).not.toHaveAttribute('data-csp-error', /.+/);
 });
 
@@ -1391,15 +1393,20 @@ test('桌面可从历史词行末直接删除，保留搜索输入和其他记�
   );
   await page.getByRole('button', { name: '搜索报道标题或正文' }).click();
   const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
-  const history = page.getByRole('group', { name: '最近搜索' });
+  const history = page.getByRole('list', { name: '最近搜索' });
   await field.fill('降准');
   await field.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await expect(history.getByRole('button', { name: '降准公告', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Tab');
-  await expect(history.getByRole('button', { name: '删除关键词「降准观察」' })).toBeFocused();
-  await history.getByRole('button', { name: '删除关键词「降准观察」' }).click();
+  const row = history.getByRole('listitem').filter({
+    has: page.getByRole('button', { name: '降准观察', exact: true }),
+  });
+  const remove = row.getByRole('button', { name: '删除关键词「降准观察」' });
+  await expect(remove).toBeFocused();
+  await remove.click();
+  await expect(page).toHaveURL(/\/news\/search$/);
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('降准');
   await expect(history.getByRole('button', { name: '降准观察', exact: true })).toBeHidden();
@@ -1474,7 +1481,7 @@ test.describe('手机列表手势', () => {
     );
     await page.getByRole('button', { name: '搜索报道标题或正文' }).tap();
     const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
-    const history = page.getByRole('group', { name: '最近搜索' });
+    const history = page.getByRole('list', { name: '最近搜索' });
     const word = history.getByRole('button', { name: '降准' });
     const dialog = page.getByRole('alertdialog', { name: '清空最近搜索' });
     const touch = await page.context().newCDPSession(page);
