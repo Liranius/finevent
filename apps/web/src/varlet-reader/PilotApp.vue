@@ -10,30 +10,17 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { api } from '../api';
-import { returnToList, sectionBack } from '../workspace-navigation';
+import { sectionBack } from '../workspace-navigation';
 
 const router = useRouter();
 const route = useRoute();
-const back = computed(() => {
-  if (route.name === 'news-detail' || route.name === 'calendar-event')
-    return sectionBack(router, route);
-  if (
-    route.name === 'news-search' &&
-    typeof router.options.history.state.editingResults === 'string'
-  ) {
-    const original = router.options.history.state.editingResults;
-    return { label: '搜索结果', go: () => void router.replace(original) };
-  }
-  return { label: '报道列表', go: () => returnToList(router, 'news') };
-});
+const back = computed(() => sectionBack(router, route));
 const title = computed(() =>
-  route.name === 'news-search'
-    ? '搜索报道'
-    : route.name === 'news-results'
-      ? '搜索结果'
-      : route.name === 'calendar-event'
-        ? '关联日程'
-        : '报道',
+  route.name === 'news-results'
+    ? '搜索结果'
+    : route.name === 'calendar-event'
+      ? '关联日程'
+      : '报道',
 );
 const signedIn = ref(false);
 const checking = ref(true);
@@ -92,7 +79,7 @@ onUnmounted(() => system.removeEventListener('change', applyAppearance));
 
 <template>
   <VarAppBar
-    v-if="!signedIn || route.name !== 'news'"
+    v-if="!signedIn || (route.name !== 'news' && route.name !== 'news-search')"
     type="surface"
     safe-area-top
     :title="signedIn ? title : 'Finevent（财事）'"
@@ -107,7 +94,6 @@ onUnmounted(() => system.removeEventListener('change', applyAppearance));
     v-if="signedIn"
     :key="route.name === 'calendar-event' ? route.fullPath : 'reports'"
     @expired="signedIn = false"
-    @back="back.go()"
   />
   <main v-else class="login">
     <VarLoading v-if="checking" aria-label="检查登录状态" />

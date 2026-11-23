@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button as VarButton, DateInput as VarDateInput } from '@varlet/ui';
+import { Button as VarButton, DateInput as VarDateInput, Icon as VarIcon } from '@varlet/ui';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Directive } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -16,12 +16,24 @@ import {
   searchOrders,
   writeRecentSearches,
 } from '../news-search';
+import { returnToList } from '../workspace-navigation';
 import PilotSearchSelect from './PilotSearchSelect.vue';
 import ReportSearchField from './ReportSearchField.vue';
 
-const emit = defineEmits<{ expired: []; back: [] }>();
+const emit = defineEmits<{ expired: [] }>();
 const route = useRoute();
 const router = useRouter();
+const originalResults = router.options.history.state.editingResults;
+const backLabel = typeof originalResults === 'string' ? '返回搜索结果' : '返回报道列表';
+const viewport = matchMedia('(width >= 850px)');
+const desktop = ref(viewport.matches);
+function resize() {
+  desktop.value = viewport.matches;
+}
+function back() {
+  if (typeof originalResults === 'string') void router.replace(originalResults);
+  else returnToList(router, 'news');
+}
 const draft = ref(readSearch(route.query));
 const keyword = ref<InstanceType<typeof ReportSearchField>>();
 const recent = ref(recentSearches());
@@ -101,36 +113,60 @@ function clearFilters() {
   attempted.value = false;
 }
 onMounted(() => {
+  viewport.addEventListener('change', resize);
   if (invalid.value) void focusError();
   else keyword.value?.focus();
 });
 onUnmounted(() => {
+  viewport.removeEventListener('change', resize);
   disposed = true;
 });
 </script>
 
 <template>
-  <main class="reader-scroll" aria-label="搜索报道">
+  <main class="reader-scroll search-workspace" aria-label="搜索报道">
     <div class="reading-column search-page">
       <form role="search" novalidate @submit.prevent="submit()">
-        <ReportSearchField
-          ref="keyword"
-          v-model="draft.q"
-          maxlength="100"
-          @search="submit"
-          @compositionstart="composing = true"
-          @compositionend="composing = false"
-          @keydown.esc="!$event.isComposing && !composing && emit('back')"
-        />
-        <VarButton
-          class="search-disclosure"
-          :type="hasFilters ? 'primary' : 'default'"
-          text
-          :aria-expanded="expanded"
-          aria-controls="reader-filters"
-          @click="expanded = !expanded"
-          >高级筛选</VarButton
-        >
+        <div class="search-toolbar">
+          <VarButton
+            v-if="!desktop"
+            native-type="button"
+            text
+            round
+            :aria-label="backLabel"
+            @click="back"
+          >
+            <VarIcon name="arrow-left" aria-hidden="true" />
+          </VarButton>
+          <ReportSearchField
+            ref="keyword"
+            v-model="draft.q"
+            maxlength="100"
+            @search="submit"
+            @compositionstart="composing = true"
+            @compositionend="composing = false"
+            @keydown.esc="!$event.isComposing && !composing && back()"
+          >
+            <template v-if="desktop" #prepend-icon>
+              <VarButton native-type="button" text round :aria-label="backLabel" @click.stop="back">
+                <VarIcon name="arrow-left" aria-hidden="true" />
+              </VarButton>
+            </template>
+          </ReportSearchField>
+          <VarButton
+            native-type="button"
+            :type="hasFilters ? 'primary' : 'default'"
+            :round="!desktop"
+            text
+            aria-label="高级筛选"
+            :aria-expanded="expanded"
+            aria-controls="reader-filters"
+            @click="expanded = !expanded"
+          >
+            <template v-if="desktop">筛选</template>
+            <VarIcon v-else name="format-list-checkbox" aria-hidden="true" />
+          </VarButton>
+        </div>
         <div v-if="expanded" id="reader-filters" class="search-fields">
           <p v-if="loading" role="status">正在读取筛选选项…</p>
           <p v-else-if="metaError" role="alert">

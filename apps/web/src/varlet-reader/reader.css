@@ -170,6 +170,11 @@ body {
   padding: 1rem;
 }
 
+.search-workspace {
+  grid-row: 1 / -1;
+  margin-block-start: env(safe-area-inset-top);
+}
+
 .search-page form,
 .search-fields,
 .search-fields label {
@@ -177,22 +182,25 @@ body {
   gap: 0.75rem;
 }
 
-.search-page form {
-  grid-template-columns: minmax(0, 1fr) auto;
+.search-toolbar {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
 }
 
-.search-page form > :first-child,
-.search-fields {
-  grid-column: 1 / -1;
+.search-toolbar .report-search-field {
+  flex: 1;
 }
 
-.search-disclosure {
-  justify-self: start;
+@media (width < 850px) {
+  .search-toolbar > button {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
 }
 
 .search-submit {
   display: flex;
-  grid-column: 2;
   justify-content: flex-end;
   gap: 0.5rem;
 }
@@ -370,14 +378,29 @@ h1 {
   font-variant-numeric: tabular-nums;
 }
 
-.report-times a {
-  position: relative;
+.report-times a,
+.report-inline-action {
   color: var(--color-primary);
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-.report-times a:where(:focus-visible) {
+.report-times a {
+  position: relative;
+}
+
+.report-inline-action {
+  cursor: pointer;
+  justify-self: start;
+}
+
+.report-inline-action[aria-disabled='true'] {
+  color: var(--color-on-surface-variant);
+  cursor: default;
+}
+
+.report-times a:where(:focus-visible),
+.report-inline-action:focus-visible {
   outline: 2px solid currentcolor;
   outline-offset: 2px;
 }
@@ -697,19 +720,6 @@ h1 {
   cursor: pointer;
 }
 
-.report-inline-action {
-  color: var(--color-primary);
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-  justify-self: start;
-}
-
-.report-inline-action[aria-disabled='true'] {
-  color: var(--color-on-surface-variant);
-  cursor: default;
-}
-
 .report-panel blockquote {
   margin-inline: 0;
   padding-inline-start: 1rem;
@@ -767,8 +777,7 @@ h1 {
 .report-followup [role='button'][aria-expanded]:focus-visible,
 .calendar-event-link:focus-visible,
 .event-choice:focus-visible,
-.analysis-citation:focus-visible,
-.report-inline-action:focus-visible {
+.analysis-citation:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
 }
