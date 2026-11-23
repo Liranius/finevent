@@ -188,8 +188,19 @@ body {
 }
 
 .recent-search-field {
+  position: relative;
   flex: 1;
   min-width: 0;
+}
+
+.recent-search-anchor {
+  /* Each rounded end occupies half the height of the small, filled keyword field. */
+  position: absolute;
+  inset-block: 0;
+  inset-inline: calc(
+    var(--input-input-height) / 2 + var(--field-decorator-filled-small-non-hint-margin-top)
+  );
+  pointer-events: none;
 }
 
 .recent-search-field .report-search-field {
@@ -199,6 +210,24 @@ body {
 .recent-search-options {
   user-select: none;
   touch-action: pan-y;
+}
+
+.recent-search-row {
+  display: flex;
+  align-items: center;
+}
+
+.recent-search-row > [role='button'] {
+  flex: 1;
+  min-width: 0;
+}
+
+.recent-search-row > button {
+  margin-inline-end: 0.5rem;
+}
+
+.clear-recent-searches {
+  --menu-option-text-color: var(--color-danger);
 }
 
 @media (width < 850px) {

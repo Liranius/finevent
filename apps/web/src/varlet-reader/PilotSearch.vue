@@ -41,6 +41,7 @@ const hasFilters = computed(() =>
   Object.keys(searchLocation(draft.value)).some((key) => key !== 'q'),
 );
 const expanded = ref(hasFilters.value);
+const highlightFilters = computed(() => expanded.value || hasFilters.value);
 const invalid = computed(() => dateError(draft.value));
 const attempted = ref(!!invalid.value);
 const range = computed(() => [draft.value.from, draft.value.to]);
@@ -175,14 +176,17 @@ onUnmounted(() => {
             ref="keyword"
             v-model="draft.q"
             v-model:recent="recent"
+            :desktop="desktop"
             @search="submit"
             @back="back"
           />
           <VarButton
             native-type="button"
-            :type="expanded || hasFilters ? 'primary' : 'default'"
+            type="primary"
+            text-color="var(--color-text)"
             :round="!desktop"
-            text
+            :tonal="highlightFilters"
+            :text="!highlightFilters"
             aria-label="高级筛选"
             :aria-expanded="expanded"
             aria-controls="reader-filters"
@@ -214,6 +218,7 @@ onUnmounted(() => {
               v-date-range="attempted && !!invalid"
               :model-value="range"
               range
+              size="small"
               variant="filled"
               placeholder="首次记录日期范围"
               format="YYYY-MM-DD"

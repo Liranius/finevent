@@ -48,7 +48,7 @@
 
 #### 搜索页
 
-关键词框与列表页对齐。用键盘搜索键提交，或在聚焦时点选最近搜索。长按历史词后可确认删除。手机返回键在框外，桌面可用 Escape，历史词菜单展开时先收起菜单。高级筛选使用填充控件，首次记录的起止日期在同一范围框内选择或输入。修改搜索时可放弃草稿并恢复原结果，提交才应用新条件。本轮待小米真机验收。[搜索表单](../apps/web/src/varlet-reader/PilotSearch.vue) · [历史词交互](../apps/web/src/varlet-reader/RecentSearchField.vue) · [搜索回归](../apps/web/e2e/reader.spec.ts)
+关键词框与列表页对齐。用键盘搜索键提交，或在聚焦时点选最近搜索。桌面点行末删除按钮、手机长按历史词可直接删除单项，清空历史时需确认。手机返回键在框外，桌面可用 Escape，历史词菜单展开时先收起菜单。高级筛选使用小尺寸填充控件，展开或有条件生效时高亮按钮背景。首次记录的起止日期在同一范围框内选择或输入。修改搜索时可放弃草稿并恢复原结果，提交才应用新条件。本轮待小米真机验收。[搜索表单](../apps/web/src/varlet-reader/PilotSearch.vue) · [历史词交互](../apps/web/src/varlet-reader/RecentSearchField.vue) · [搜索回归](../apps/web/e2e/reader.spec.ts)
 
 ### Vuetify 迁移记录
 

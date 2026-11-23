@@ -18,6 +18,7 @@ function leaveField(event: FocusEvent) {
   <VarSelect
     ref="control"
     v-model="value"
+    size="small"
     variant="filled"
     :placeholder="label"
     role="button"
