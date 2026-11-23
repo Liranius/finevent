@@ -14,11 +14,10 @@ import {
   searchFields,
   searchLocation,
   searchOrders,
-  writeRecentSearches,
 } from '../news-search';
 import { returnToList } from '../workspace-navigation';
 import PilotSearchSelect from './PilotSearchSelect.vue';
-import ReportSearchField from './ReportSearchField.vue';
+import RecentSearchField from './RecentSearchField.vue';
 
 const emit = defineEmits<{ expired: [] }>();
 const route = useRoute();
@@ -35,7 +34,8 @@ function back() {
   else returnToList(router, 'news');
 }
 const draft = ref(readSearch(route.query));
-const keyword = ref<InstanceType<typeof ReportSearchField>>();
+const keyword = ref<InstanceType<typeof RecentSearchField>>();
+const dateInput = ref<InstanceType<typeof VarDateInput>>();
 const recent = ref(recentSearches());
 const hasFilters = computed(() =>
   Object.keys(searchLocation(draft.value)).some((key) => key !== 'q'),
@@ -43,13 +43,14 @@ const hasFilters = computed(() =>
 const expanded = ref(hasFilters.value);
 const invalid = computed(() => dateError(draft.value));
 const attempted = ref(!!invalid.value);
+const range = computed(() => [draft.value.from, draft.value.to]);
 const composing = ref(false);
 const meta = ref<NewsMeta>();
 const metaError = ref('');
 const loading = ref(false);
 let disposed = false;
-const fields = computed(() => [
-  ...searchFields(
+const fields = computed(() =>
+  searchFields(
     [
       { value: 'unclassified', label: '未分类' },
       ...(meta.value?.categories ?? []).map((t) => ({ value: t.id, label: t.name })),
@@ -59,8 +60,7 @@ const fields = computed(() => [
   ).flatMap(({ key, label, options }) =>
     key === 'range' || key === 'order' ? [] : [{ key, label, options }],
   ),
-  { key: 'order' as const, label: '排序', options: searchOrders },
-]);
+);
 async function loadMeta() {
   if (meta.value || loading.value) return;
   metaError.value = '';
@@ -83,18 +83,45 @@ watch(
   { immediate: true },
 );
 // DateInput forwards arbitrary attributes to its wrapper. Describe the editable field itself.
-const vDateError: Directive<HTMLElement, boolean> = (field, { value }) => {
+function describeRange(field: HTMLElement, invalid: boolean) {
   const input = field.querySelector('input');
   if (!input) return;
-  input.setAttribute('aria-invalid', String(value));
-  if (value) input.setAttribute('aria-describedby', 'search-date-error');
+  input.setAttribute('aria-label', '首次记录日期范围');
+  input.setAttribute('aria-invalid', String(invalid));
+  if (invalid) input.setAttribute('aria-describedby', 'search-date-error');
   else input.removeAttribute('aria-describedby');
+}
+const vDateRange: Directive<HTMLElement, boolean> = {
+  mounted(field, { value }) {
+    describeRange(field, value);
+    const input = field.querySelector('input');
+    if (!input || !invalid.value) return;
+    // DateInput omits invalid dates when formatting its model. Keep the original URL draft editable.
+    const { from, to } = draft.value;
+    const text = to ? from + ' 至 ' + to : from;
+    if (input.value !== text) {
+      input.value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  },
+  updated(field, { value }) {
+    describeRange(field, value);
+  },
 };
+function setRange(from = '', to = '') {
+  draft.value.from = from;
+  draft.value.to = to;
+}
+function typeRange(event: Event) {
+  if (!(event.target instanceof HTMLInputElement)) return;
+  // The picker emits only valid typed ranges. Validate the visible draft even before it commits.
+  const [from, ...end] = event.target.value.split('至');
+  setRange(from?.trim(), end.join('至').trim());
+}
 async function focusError() {
   expanded.value = true;
   await nextTick();
-  if (invalid.value)
-    document.querySelector<HTMLInputElement>('#search-' + invalid.value.field + ' input')?.focus();
+  dateInput.value?.focus();
 }
 async function submit(word = draft.value.q) {
   if (composing.value) return;
@@ -126,7 +153,13 @@ onUnmounted(() => {
 <template>
   <main class="reader-scroll search-workspace" aria-label="搜索报道">
     <div class="reading-column search-page">
-      <form role="search" novalidate @submit.prevent="submit()">
+      <form
+        role="search"
+        novalidate
+        @submit.prevent="submit()"
+        @compositionstart="composing = true"
+        @compositionend="composing = false"
+      >
         <div class="search-toolbar">
           <VarButton
             v-if="!desktop"
@@ -138,24 +171,16 @@ onUnmounted(() => {
           >
             <VarIcon name="arrow-left" aria-hidden="true" />
           </VarButton>
-          <ReportSearchField
+          <RecentSearchField
             ref="keyword"
             v-model="draft.q"
-            maxlength="100"
+            v-model:recent="recent"
             @search="submit"
-            @compositionstart="composing = true"
-            @compositionend="composing = false"
-            @keydown.esc="!$event.isComposing && !composing && back()"
-          >
-            <template v-if="desktop" #prepend-icon>
-              <VarButton native-type="button" text round :aria-label="backLabel" @click.stop="back">
-                <VarIcon name="arrow-left" aria-hidden="true" />
-              </VarButton>
-            </template>
-          </ReportSearchField>
+            @back="back"
+          />
           <VarButton
             native-type="button"
-            :type="hasFilters ? 'primary' : 'default'"
+            :type="expanded || hasFilters ? 'primary' : 'default'"
             :round="!desktop"
             text
             aria-label="高级筛选"
@@ -179,44 +204,38 @@ onUnmounted(() => {
             :label="field.label"
             :options="field.options"
           />
-          <label v-for="key in ['from', 'to'] as const" :id="'search-' + key" :key="key">
-            {{ key === 'from' ? '首次记录 · 开始' : '首次记录 · 结束' }}
+          <div
+            class="search-wide"
+            @input="typeRange"
+            @change.capture="invalid && $event.stopPropagation()"
+          >
             <VarDateInput
-              v-date-error="attempted && invalid?.field === key"
-              :model-value="draft[key]"
-              :hint="false"
-              placeholder="YYYY-MM-DD"
+              ref="dateInput"
+              v-date-range="attempted && !!invalid"
+              :model-value="range"
+              range
+              variant="filled"
+              placeholder="首次记录日期范围"
               format="YYYY-MM-DD"
               value-format="YYYY-MM-DD"
-              @update:model-value="draft[key] = typeof $event === 'string' ? $event : ''"
+              range-separator=" 至 "
+              @update:model-value="Array.isArray($event) && setRange(...$event.map(String))"
             />
-          </label>
+          </div>
           <p v-if="attempted && invalid" id="search-date-error" role="alert">
             {{ invalid.message }}
           </p>
+          <PilotSearchSelect
+            v-model="draft.order"
+            class="search-wide"
+            label="排序"
+            :options="searchOrders"
+          />
         </div>
-        <div class="search-submit">
-          <VarButton v-if="expanded" text @click="clearFilters">清除筛选</VarButton>
-          <VarButton native-type="submit" type="primary">搜索</VarButton>
+        <div v-if="expanded" class="search-submit">
+          <VarButton native-type="button" text @click="clearFilters">清除筛选</VarButton>
         </div>
       </form>
-      <section v-if="recent.length" aria-label="最近搜索">
-        <div class="search-actions">
-          <h2>最近搜索</h2>
-          <VarButton text @click="recent = writeRecentSearches([])">清空</VarButton>
-        </div>
-        <ul>
-          <li v-for="word in recent" :key="word">
-            <VarButton text @click="submit(word)">{{ word }}</VarButton>
-            <VarButton
-              text
-              :aria-label="'删除关键词 ' + word"
-              @click="recent = writeRecentSearches(recent.filter((w) => w !== word))"
-              >删除</VarButton
-            >
-          </li>
-        </ul>
-      </section>
     </div>
   </main>
 </template>

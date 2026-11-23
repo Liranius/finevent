@@ -12,11 +12,14 @@ function focus() {
   field.value?.focus();
 }
 
-function onEnter(event: KeyboardEvent) {
+function onKey(event: KeyboardEvent) {
   if (!(event.target instanceof HTMLInputElement)) return;
-  event.preventDefault();
-  if (event.isComposing || composing.value) return;
-  emit('search', query.value.trim());
+  if (event.key === 'Enter') event.preventDefault();
+  if (event.isComposing || composing.value || event.keyCode === 229) {
+    event.stopPropagation();
+    return;
+  }
+  if (event.key === 'Enter') emit('search', query.value.trim());
 }
 
 defineExpose({ focus });
@@ -31,6 +34,7 @@ defineExpose({ focus });
     variant="filled"
     :line="false"
     :hint="false"
+    :is-show-form-details="false"
     clearable
     aria-label="搜索报道标题或正文"
     placeholder="搜索报道标题或正文"
@@ -40,12 +44,10 @@ defineExpose({ focus });
     @clear="focus"
     @compositionstart="composing = true"
     @compositionend="composing = false"
-    @keydown.enter="onEnter"
+    @keydown="onKey"
   >
     <template #prepend-icon>
-      <slot name="prepend-icon">
-        <VarIcon name="magnify" class="search-symbol" :size="24" aria-hidden="true" />
-      </slot>
+      <VarIcon name="magnify" class="search-symbol" :size="24" aria-hidden="true" />
     </template>
     <template #clear-icon="{ clear }">
       <button type="button" class="clear-query" aria-label="清空关键词" @click.stop="clear($event)">
@@ -68,6 +70,10 @@ defineExpose({ focus });
   border-radius: var(--field-decorator-filled-border-radius);
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+.report-search-field :deep(input::placeholder) {
+  color: var(--field-decorator-placeholder-color, var(--field-decorator-blur-color));
 }
 
 .search-symbol {

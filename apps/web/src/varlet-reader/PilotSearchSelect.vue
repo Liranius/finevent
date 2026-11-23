@@ -18,6 +18,7 @@ function leaveField(event: FocusEvent) {
   <VarSelect
     ref="control"
     v-model="value"
+    variant="filled"
     :placeholder="label"
     role="button"
     :aria-label="label + '，' + (options.find((option) => option.value === value)?.label ?? value)"
