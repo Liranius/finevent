@@ -39,7 +39,7 @@ import ReportInlineAction from './ReportInlineAction.vue';
 import ReportSearchField from './ReportSearchField.vue';
 import ReportSourceLink from './ReportSourceLink.vue';
 
-const emit = defineEmits<{ expired: []; back: [] }>();
+const emit = defineEmits<{ expired: [] }>();
 const router = useRouter();
 const route = useRoute();
 const { panel } = useReportPanels();
@@ -541,7 +541,6 @@ onUnmounted(() => {
     v-if="route.name === 'news-search'"
     :key="route.fullPath"
     @expired="emit('expired')"
-    @back="emit('back')"
   />
   <main
     v-show="listing"

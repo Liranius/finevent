@@ -1017,6 +1017,11 @@ for (const mobile of [false, true]) {
           .getByRole('region', { name: '最近搜索' })
           .getByRole('button', { name: '利率', exact: true }),
       ).toBeVisible();
+      const back = form.getByRole('button', { name: '返回报道列表' });
+      if (mobile) await back.tap();
+      else await back.press('Enter');
+      await expect(important).toHaveAttribute('aria-selected', 'true');
+      await expect(entry).toBeFocused();
     });
     test('从重要第二页搜索全部，读完详情再修改搜索并回到原栏目', async ({ page }) => {
       await feed(page, false);
@@ -1099,6 +1104,10 @@ for (const mobile of [false, true]) {
       ).toBeVisible();
       if (!mobile) {
         await keyword.press('Escape');
+        await expect(page).toHaveURL(resultsUrl);
+        await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
+      } else {
+        await page.getByRole('button', { name: '返回搜索结果' }).tap();
         await expect(page).toHaveURL(resultsUrl);
         await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
       }

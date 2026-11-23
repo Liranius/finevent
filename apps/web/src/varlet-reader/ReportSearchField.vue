@@ -43,7 +43,9 @@ defineExpose({ focus });
     @keydown.enter="onEnter"
   >
     <template #prepend-icon>
-      <VarIcon name="magnify" class="search-symbol" :size="24" aria-hidden="true" />
+      <slot name="prepend-icon">
+        <VarIcon name="magnify" class="search-symbol" :size="24" aria-hidden="true" />
+      </slot>
     </template>
     <template #clear-icon="{ clear }">
       <button type="button" class="clear-query" aria-label="清空关键词" @click.stop="clear($event)">
