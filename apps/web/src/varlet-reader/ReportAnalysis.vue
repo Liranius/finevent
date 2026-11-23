@@ -10,6 +10,7 @@ import { useReportAnalysis } from '../use-report-analysis';
 import { useReportPanels } from './report-panels';
 import ReportAnalysisStatus from './ReportAnalysisStatus.vue';
 import ReportCollapse from './ReportCollapse.vue';
+import ReportInlineAction from './ReportInlineAction.vue';
 import ReportPanel from './ReportPanel.vue';
 
 const props = defineProps<{ article: NewsEntry; openSections?: string[] }>();
@@ -27,7 +28,7 @@ watch(loaded, () => {
   expanded.value ??= !result.value;
 });
 // Existing quote URLs address the same frozen passage as snapshot URLs.
-const { visible, item, open, close } = useReportPanels(['snapshot', 'quote']);
+const { visible, view, item, open, close } = useReportPanels(['snapshot', 'quote', 'calls']);
 const selected = computed(() => {
   const split = item.value.lastIndexOf(':');
   const source = sources.value.find(
@@ -69,8 +70,8 @@ watch(
       :enabled="info?.settings.enabled"
       :busy="busy"
       :needs-update="needsUpdate"
-      :calls-open="openSections?.includes('calls')"
       @request="request"
+      @calls="open('calls', $event)"
     />
     <ReportCollapse
       v-if="job && result"
@@ -117,14 +118,13 @@ watch(
           @click="open('snapshot', $event)"
           >引用快照 · {{ sources.length }} 份</VarButton
         >
-        <details
+        <ReportInlineAction
           v-if="job.calls?.length"
-          data-disclosure="calls"
-          :open="openSections?.includes('calls')"
+          id="open-analysis-calls"
+          aria-haspopup="dialog"
+          @activate="open('calls', $event)"
+          >调用与费用记录</ReportInlineAction
         >
-          <summary>调用与费用记录</summary>
-          <AnalysisCallRecords :calls="job.calls" />
-        </details>
         <VarButton
           v-if="info?.configured && info.settings.enabled && needsUpdate"
           text
@@ -135,44 +135,59 @@ watch(
         >
       </div>
     </ReportCollapse>
-    <ReportPanel :show="visible" title="引用快照" :step="item" :ready="loaded" @back="close()">
+    <ReportPanel
+      :show="visible"
+      :title="view === 'calls' ? '调用与费用记录' : '引用快照'"
+      :step="view + item"
+      :ready="loaded || !!error"
+      @back="close()"
+    >
       <p v-if="error" role="alert">
         {{ error }} <VarButton text @click="refresh(true)">重新读取解读</VarButton>
       </p>
-      <p v-else-if="!loaded">正在读取引用…</p>
-      <p v-else-if="!sources.length || (item && !selected)">当前解读中找不到这份引用。</p>
-      <section v-for="source in sources" :key="source.id">
-        <h3
-          :data-panel-focus="selected?.source === source && !selected.quote ? '' : undefined"
-          tabindex="-1"
-        >
-          [{{ number(source.id) }}] {{ source.title }}
-        </h3>
-        <p class="byline">
-          {{ sourceName(source.source) }} · 第 {{ source.version }} 版 · 来源发布
-          {{ newsTime(source.published_at) }}
+      <template v-if="view === 'calls'">
+        <p v-if="!loaded && !error">正在读取调用记录…</p>
+        <AnalysisCallRecords v-if="job?.calls?.length" :calls="job.calls" />
+        <p v-else-if="loaded && !error">这份解读还没有调用记录。</p>
+      </template>
+      <template v-else>
+        <p v-if="!loaded && !error">正在读取引用…</p>
+        <p v-else-if="!error && (!sources.length || (item && !selected))">
+          当前解读中找不到这份引用。
         </p>
-        <p v-if="!source.quotes.length">此来源用于模型推断，未指定逐字引文。</p>
-        <blockquote v-for="quote in source.quotes" :key="quote">
-          <mark
-            v-if="selected?.source === source && selected.quote === quote"
-            data-panel-focus
+        <section v-for="source in sources" :key="source.id">
+          <h3
+            :data-panel-focus="selected?.source === source && !selected.quote ? '' : undefined"
             tabindex="-1"
-            >{{ quote }}</mark
-          ><template v-else>{{ quote }}</template>
-        </blockquote>
-        <a
-          v-if="safeNewsURL(source.url)"
-          :href="safeNewsURL(source.url)"
-          target="_blank"
-          rel="noopener noreferrer"
-          >查看引用原文</a
-        >
-      </section>
-      <p v-if="job" class="byline">
-        提示词 {{ job.prompt_version }} · 快照保留至
-        {{ newsTime(job.expires) }}。缓存复用保留首次解读使用的来源版本。
-      </p>
+          >
+            [{{ number(source.id) }}] {{ source.title }}
+          </h3>
+          <p class="byline">
+            {{ sourceName(source.source) }} · 第 {{ source.version }} 版 · 来源发布
+            {{ newsTime(source.published_at) }}
+          </p>
+          <p v-if="!source.quotes.length">此来源用于模型推断，未指定逐字引文。</p>
+          <blockquote v-for="quote in source.quotes" :key="quote">
+            <mark
+              v-if="selected?.source === source && selected.quote === quote"
+              data-panel-focus
+              tabindex="-1"
+              >{{ quote }}</mark
+            ><template v-else>{{ quote }}</template>
+          </blockquote>
+          <a
+            v-if="safeNewsURL(source.url)"
+            :href="safeNewsURL(source.url)"
+            target="_blank"
+            rel="noopener noreferrer"
+            >查看引用原文</a
+          >
+        </section>
+        <p v-if="job" class="byline">
+          提示词 {{ job.prompt_version }} · 快照保留至
+          {{ newsTime(job.expires) }}。缓存复用保留首次解读使用的来源版本。
+        </p>
+      </template>
     </ReportPanel>
   </section>
 </template>

@@ -35,6 +35,7 @@ import { useReportPanels, restoreReportFocus } from './report-panels';
 import ReportAnalysis from './ReportAnalysis.vue';
 import ReportCalendarLinks from './ReportCalendarLinks.vue';
 import ReportCollectionRecord from './ReportCollectionRecord.vue';
+import ReportInlineAction from './ReportInlineAction.vue';
 import ReportSearchField from './ReportSearchField.vue';
 import ReportSourceLink from './ReportSourceLink.vue';
 
@@ -137,6 +138,13 @@ const articleTitle = computed(
     '报道详情',
 );
 const detailError = ref('');
+const retryText = computed(() => {
+  const message = detailError.value;
+  const index = message.lastIndexOf('重试');
+  return index < 0
+    ? { before: message.replace(/[。，！？]+$/u, '') + '，请', after: '。' }
+    : { before: message.slice(0, index), after: message.slice(index + '重试'.length) };
+});
 const inFlight = new WeakMap<Feed, Promise<boolean>>();
 let disposed = false;
 let navigation = 0;
@@ -731,7 +739,8 @@ onUnmounted(() => {
           {{ article.item.content || '来源未提供正文，仅保留标题。' }}
         </p>
         <div v-else-if="detailError" role="alert">
-          {{ detailError }} <VarButton text @click="retryDetail">重试</VarButton>
+          {{ retryText.before }}<ReportInlineAction @activate="retryDetail">重试</ReportInlineAction
+          >{{ retryText.after }}
         </div>
         <VarLoading v-else class="reader-status" aria-label="读取报道" />
         <div v-if="article" class="report-followup">

@@ -9,9 +9,16 @@ import {
   MenuSelect as VarMenuSelect,
   Icon as VarIcon,
   Input as VarInput,
+  Snackbar,
 } from '@varlet/ui';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
+import {
+  onBeforeRouteLeave,
+  onBeforeRouteUpdate,
+  RouterLink,
+  useRoute,
+  useRouter,
+} from 'vue-router';
 
 import { api, ApiError } from '../api';
 import {
@@ -30,6 +37,7 @@ import { restoreReportFocus, useModalBackground, useReportPanels } from './repor
 import ReportPanel from './ReportPanel.vue';
 
 const VarDialog = Dialog.Component;
+const VarSnackbar = Snackbar.Component;
 const props = defineProps<{ article: NewsEntry }>();
 const emit = defineEmits<{ expired: []; ready: [] }>();
 const route = useRoute();
@@ -46,6 +54,7 @@ const links = ref<CalendarLink[]>();
 const problem = ref('');
 const actionError = ref('');
 const notice = ref('');
+const showUnlinked = ref(false);
 const steps = {
   'link-search': '查找日程',
   'link-confirm': '核对关联',
@@ -106,7 +115,11 @@ const chosen = ref<CalendarEvent>();
 const editing = ref<CalendarLink>();
 const basis = ref('');
 const news = ref(props.article);
-const saving = ref(false);
+const writing = ref(false);
+const rechecking = ref(false);
+const saving = computed(() => writing.value || rechecking.value);
+onBeforeRouteUpdate(() => !writing.value);
+onBeforeRouteLeave(() => !writing.value);
 const conflict = ref(false);
 const searching = ref(false);
 const busy = ref(false);
@@ -225,7 +238,7 @@ watch(
 async function reread() {
   if (!chosen.value || saving.value) return;
   const origin = route.fullPath;
-  saving.value = true;
+  rechecking.value = true;
   try {
     const [article, detail, page] = await Promise.all([
       api<NewsDetail>(base),
@@ -242,12 +255,12 @@ async function reread() {
     if (phase.value === 'link-remove' && !editing.value) {
       afterSave = 'link-add';
       close(true);
-      notice.value = '关联已解除。';
+      showUnlinked.value = true;
     }
   } catch (e) {
     if (!disposed && route.fullPath === origin) actionError.value = message(e);
   } finally {
-    saving.value = false;
+    rechecking.value = false;
   }
 }
 async function save() {
@@ -256,7 +269,7 @@ async function save() {
   const remove = phase.value === 'link-remove';
   if (!event || saving.value || conflict.value || (remove ? !editing.value : !canSave.value))
     return;
-  saving.value = true;
+  writing.value = true;
   ++listId;
   try {
     const revision = editing.value?.id ?? 0;
@@ -274,11 +287,12 @@ async function save() {
     );
     if (disposed) return;
     actionError.value = '';
-    notice.value = remove ? '关联已解除。' : '关联已确认。';
     await load();
     if (!disposed && route.fullPath === submitted) {
       afterSave = remove ? 'link-add' : 'linked-event-' + event.id;
       close(true);
+      if (remove) showUnlinked.value = true;
+      else notice.value = '关联已确认。';
     }
   } catch (e) {
     if (!disposed && route.fullPath === submitted) {
@@ -286,7 +300,7 @@ async function save() {
       conflict.value = e instanceof ApiError && e.status === 409;
     }
   } finally {
-    saving.value = false;
+    writing.value = false;
   }
 }
 function focusRemoval() {
@@ -350,6 +364,9 @@ onUnmounted(() => {
       {{ problem }} <VarButton text @click="load">重试读取关联</VarButton>
     </VarAlert>
     <p v-if="notice" role="status">{{ notice }}</p>
+    <VarSnackbar v-model:show="showUnlinked" position="bottom"
+      ><span role="status">关联已解除。</span></VarSnackbar
+    >
 
     <p v-if="!links && busy" role="status">正在读取关联…</p>
     <p v-else-if="links && !links.length" class="caption">尚无关联日程。</p>
@@ -433,6 +450,7 @@ onUnmounted(() => {
       @back="close()"
     >
       <p v-if="actionError" role="alert">{{ actionError }}</p>
+      <p v-else-if="sheet !== 'link-search' && !chosen" role="status">正在读取日程…</p>
       <div v-if="sheet === 'link-search'">
         <form class="link-search" role="search" aria-label="查找日程" @submit.prevent="search()">
           <VarInput
@@ -531,6 +549,7 @@ onUnmounted(() => {
       @before-close="onRemovalAction"
     >
       <p v-if="chosen">解除这篇报道与「{{ chosen.title }}」的关联？日程和提醒会保留。</p>
+      <p v-else-if="!actionError" role="status">正在读取关联…</p>
       <p v-if="editing">人工依据：{{ editing.note }} · {{ newsTime(editing.confirmed_at) }}</p>
       <p v-if="actionError" role="alert">{{ actionError }}</p>
       <VarButton v-if="conflict" text :disabled="saving" @click="reread"
