@@ -1277,8 +1277,15 @@ test('正式策略下使用同源字体，颜色跟随系统并尊重已保存�
   await expect(activeTab).toHaveCSS('color', dayPrimary);
   await page.getByRole('button', { name: '搜索报道标题或正文' }).click();
   const filter = page.getByRole('button', { name: '高级筛选' });
+  const idleBackground = await filter.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const textColor = await filter.evaluate((el) => getComputedStyle(el).color);
   await filter.click();
-  await expect(filter).toHaveCSS('color', dayPrimary);
+  await page.getByRole('textbox', { name: '首次记录日期范围' }).focus();
+  await page.mouse.move(0, 0);
+  await expect(filter).not.toHaveCSS('background-color', idleBackground);
+  await expect(filter).toHaveCSS('color', textColor);
+  await filter.click();
+  await expect(filter).toHaveCSS('background-color', idleBackground);
   await expect(page.locator('html')).not.toHaveAttribute('data-csp-error', /.+/);
 });
 
@@ -1369,10 +1376,37 @@ test('搜索直达、日期校验、空结果与重试保留条件', async ({ pa
   const word = page.getByRole('button', { name: 'absent', exact: true });
   await expect(word).toBeFocused();
   await word.press('Delete');
-  await page.getByRole('alertdialog').getByRole('button', { name: '删除', exact: true }).click();
+  await expect(keyword).toBeFocused();
+  await expect(page.getByRole('alertdialog')).toBeHidden();
   await page.reload();
   await expect(keyword).toBeFocused();
   await expect(word).toBeHidden();
+});
+
+test('桌面可从历史词行末直接删除，保留搜索输入和其他记录', async ({ page }) => {
+  await feed(page, false);
+  await page.goto('./news');
+  await page.evaluate(() =>
+    localStorage.setItem('finevent.recent-searches', JSON.stringify(['降准观察', '降准公告'])),
+  );
+  await page.getByRole('button', { name: '搜索报道标题或正文' }).click();
+  const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
+  const history = page.getByRole('group', { name: '最近搜索' });
+  await field.fill('降准');
+  await field.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(history.getByRole('button', { name: '降准公告', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Tab');
+  await expect(history.getByRole('button', { name: '删除关键词「降准观察」' })).toBeFocused();
+  await history.getByRole('button', { name: '删除关键词「降准观察」' }).click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('降准');
+  await expect(history.getByRole('button', { name: '降准观察', exact: true })).toBeHidden();
+  await expect(page.getByRole('alertdialog')).toBeHidden();
+  await history.getByRole('button', { name: '降准公告', exact: true }).click();
+  await expect(page).toHaveURL(/news\/results\?q=/);
+  expect(new URL(page.url()).searchParams.get('q')).toBe('降准公告');
 });
 
 test('正文迟到时保留读者已移至返回按钮的焦点', async ({ page }) => {
@@ -1432,7 +1466,7 @@ test.describe('触摸登录', () => {
 
 test.describe('手机列表手势', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test('最近搜索可点选，长按后可取消或确认删除', async ({ page }) => {
+  test('最近搜索可点选，长按只删除当前词，清空时确认', async ({ page }) => {
     await feed(page, false);
     await page.goto('./news');
     await page.evaluate(() =>
@@ -1442,37 +1476,36 @@ test.describe('手机列表手势', () => {
     const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
     const history = page.getByRole('group', { name: '最近搜索' });
     const word = history.getByRole('button', { name: '降准' });
-    const dialog = page.getByRole('alertdialog', { name: '删除搜索记录' });
+    const dialog = page.getByRole('alertdialog', { name: '清空最近搜索' });
     const touch = await page.context().newCDPSession(page);
-    async function hold() {
-      await expect(word).toBeVisible();
-      const box = (await word.boundingBox())!;
-      await touch.send('Input.dispatchTouchEvent', {
-        type: 'touchStart',
-        touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
-      });
-      await expect(dialog).toBeVisible();
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await expect(dialog).toContainText('降准');
-    }
-    await hold();
-    await dialog.getByRole('button', { name: '取消' }).tap();
-    await expect(field).toBeFocused();
-    await hold();
-    await page.goBack();
-    await expect(field).toBeFocused();
     await expect(word).toBeVisible();
-    await hold();
-    await dialog.getByRole('button', { name: '删除' }).tap();
+    await expect(history.getByRole('button', { name: /^删除关键词/ })).toHaveCount(0);
+    await page.clock.install();
+    const box = (await word.boundingBox())!;
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+    });
+    await page.clock.fastForward(700);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(dialog).toBeHidden();
     await expect(field).toBeFocused();
     await expect(word).toBeHidden();
     await history.getByRole('button', { name: '利率' }).tap();
     await expect(page).toHaveURL(/news\/results\?q=/);
     expect(new URL(page.url()).searchParams.get('q')).toBe('利率');
     await page.getByRole('button', { name: '修改搜索' }).tap();
-    await history.getByRole('button', { name: '清空最近搜索' }).tap();
+    const clear = history.getByRole('button', { name: '清空最近搜索' });
+    await clear.tap();
+    await dialog.getByRole('button', { name: '取消' }).tap();
+    await expect(field).toBeFocused();
+    await clear.tap();
+    await page.goBack();
+    await expect(field).toBeFocused();
+    await expect(history.getByRole('button', { name: '利率' })).toBeVisible();
+    await clear.tap();
     await expect(dialog).toContainText('清空全部最近搜索');
-    await dialog.getByRole('button', { name: '删除' }).tap();
+    await dialog.getByRole('button', { name: '清空' }).tap();
     await expect(field).toBeFocused();
     await expect(history).toBeHidden();
   });
