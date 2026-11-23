@@ -22,17 +22,13 @@ import RecentSearchField from './RecentSearchField.vue';
 const emit = defineEmits<{ expired: [] }>();
 const route = useRoute();
 const router = useRouter();
-const originalResults = router.options.history.state.editingResults;
-const backLabel = typeof originalResults === 'string' ? '返回搜索结果' : '返回报道列表';
 const viewport = matchMedia('(width >= 850px)');
 const desktop = ref(viewport.matches);
 function resize() {
   desktop.value = viewport.matches;
 }
 function back() {
-  if (typeof originalResults !== 'string') return returnToList(router, 'news');
-  if (router.options.history.state.forward === originalResults) router.forward();
-  else void router.replace(originalResults);
+  returnToList(router, 'news');
 }
 const draft = ref(readSearch(route.query));
 const keyword = ref<InstanceType<typeof RecentSearchField>>();
@@ -135,10 +131,7 @@ async function submit(word = draft.value.q) {
   const query = searchLocation(draft.value);
   // Save the submitted form in its own history entry, including after a results refresh.
   const form = router.resolve({ name: 'news-search', query });
-  router.options.history.replace(form.fullPath, {
-    filtersExpanded: expanded.value,
-    editingResults: null,
-  });
+  router.options.history.replace(form.fullPath, { filtersExpanded: expanded.value });
   await router.push({
     name: 'news-results',
     query,
@@ -177,7 +170,7 @@ onUnmounted(() => {
             native-type="button"
             text
             round
-            :aria-label="backLabel"
+            aria-label="返回报道列表"
             @click="back"
           >
             <VarIcon name="arrow-left" aria-hidden="true" />

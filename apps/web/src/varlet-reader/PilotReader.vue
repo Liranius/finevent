@@ -283,11 +283,12 @@ function syncSearchEntry() {
     });
   }
 }
-let editingResults: string | null = null;
+let returningViaSearchField = false;
 function openSearch() {
+  if (returningViaSearchField) return;
   remember(section.value, undefined, true);
   if (results.value) {
-    editingResults = route.fullPath;
+    returningViaSearchField = true;
     returnToSearch(router);
   } else void router.push({ name: 'news-search' });
 }
@@ -419,7 +420,6 @@ async function showRoute(returning = false) {
       await router.replace({
         name: 'news-search',
         query: route.query,
-        state: { editingResults: null },
       });
       return;
     }
@@ -513,13 +513,13 @@ watch(
   () => (route.name === 'news-detail' ? route.path : route.fullPath),
   (_current, previous) => {
     if (route.name === 'news-search') {
-      // Opening the editor from results lets the reader discard edits and resume those results.
+      // Tapping the field requests input focus. System Back just restores the form.
       router.options.history.replace(route.fullPath, {
-        editingResults,
-        returningToSearch: !editingResults && router.resolve(previous).name === 'news-results',
+        returningToSearch:
+          !returningViaSearchField && router.resolve(previous).name === 'news-results',
       });
     }
-    editingResults = null;
+    returningViaSearchField = false;
     void showRoute(true);
   },
 );
