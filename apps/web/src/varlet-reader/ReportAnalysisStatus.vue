@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Alert as VarAlert, Button as VarButton, Loading as VarLoading } from '@varlet/ui';
+import { Alert as VarAlert, Loading as VarLoading } from '@varlet/ui';
 import { computed } from 'vue';
 
 import { aiState, canRetry, type AIJob } from '../ai';
-import AnalysisCallRecords from '../components/AnalysisCallRecords.vue';
 import { newsTime } from '../news';
+import ReportInlineAction from './ReportInlineAction.vue';
 
 const props = defineProps<{
   job: AIJob | null;
@@ -13,9 +13,8 @@ const props = defineProps<{
   enabled?: boolean;
   busy?: boolean;
   needsUpdate?: boolean | null;
-  callsOpen?: boolean;
 }>();
-defineEmits<{ request: [] }>();
+defineEmits<{ request: []; calls: [event: MouseEvent] }>();
 
 const failed = computed(() =>
   ['http_error', 'request_failed', 'invalid_output'].includes(props.job?.status ?? ''),
@@ -34,36 +33,34 @@ const title = computed(() => {
     <template v-if="job?.status === 'running'" #icon>
       <VarLoading class="analysis-progress" size="small" aria-hidden="true" />
     </template>
-    <template v-if="loaded && !job">
-      <VarButton
-        v-if="configured && enabled"
-        text
-        size="small"
-        type="primary"
-        :disabled="busy"
-        @click="$emit('request')"
-        >{{ busy ? '正在安排…' : '请求解读' }}</VarButton
-      >
-      <template v-else>{{
-        configured ? 'AI 解读尚未启用。' : '服务端 AI 配置尚未就绪。'
-      }}</template>
+    <template v-if="loaded && !job && configured && enabled" #title>
+      {{ title
+      }}<ReportInlineAction :disabled="busy" @activate="$emit('request')">{{
+        busy ? '正在安排…' : '请求解读'
+      }}</ReportInlineAction>
     </template>
+    <template v-if="loaded && !job && !(configured && enabled)">{{
+      configured ? 'AI 解读尚未启用。' : '服务端 AI 配置尚未就绪。'
+    }}</template>
     <template v-else-if="job">
       <div v-if="job.error || failed">{{ job.error || aiState[job.status] }}</div>
       <div>{{ job.model }} · {{ newsTime(job.completed || job.created) }}</div>
       <div v-if="job.stale">来源已修订，本次解读对应旧版本。</div>
-      <details v-if="job.calls?.length" data-disclosure="calls" :open="callsOpen">
-        <summary>调用与费用记录</summary>
-        <AnalysisCallRecords :calls="job.calls" />
-      </details>
-      <template v-if="configured && enabled && (needsUpdate || canRetry(job))">
-        <div v-if="!needsUpdate">
+      <ReportInlineAction
+        v-if="job.calls?.length"
+        id="open-analysis-calls"
+        aria-haspopup="dialog"
+        @activate="$emit('calls', $event)"
+        >调用与费用记录</ReportInlineAction
+      >
+      <div v-if="configured && enabled && (needsUpdate || canRetry(job))">
+        <template v-if="!needsUpdate">
           重试可能产生新费用，原调用的未结预留仍计入预算。每份内容最多尝试 3 次。
-        </div>
-        <VarButton text size="small" type="primary" :disabled="busy" @click="$emit('request')">{{
+        </template>
+        <ReportInlineAction :disabled="busy" @activate="$emit('request')">{{
           busy ? '正在安排…' : needsUpdate ? '解读最新版本' : '重试解读'
-        }}</VarButton>
-      </template>
+        }}</ReportInlineAction>
+      </div>
     </template>
   </VarAlert>
 </template>

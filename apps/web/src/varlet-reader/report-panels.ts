@@ -7,6 +7,7 @@ const reportPanels = [
   'record',
   'revision',
   'snapshot',
+  'calls',
   'link-search',
   'link-confirm',
   'link-edit',

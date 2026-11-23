@@ -697,6 +697,19 @@ h1 {
   cursor: pointer;
 }
 
+.report-inline-action {
+  color: var(--color-primary);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  justify-self: start;
+}
+
+.report-inline-action[aria-disabled='true'] {
+  color: var(--color-on-surface-variant);
+  cursor: default;
+}
+
 .report-panel blockquote {
   margin-inline: 0;
   padding-inline-start: 1rem;
@@ -754,7 +767,8 @@ h1 {
 .report-followup [role='button'][aria-expanded]:focus-visible,
 .calendar-event-link:focus-visible,
 .event-choice:focus-visible,
-.analysis-citation:focus-visible {
+.analysis-citation:focus-visible,
+.report-inline-action:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
 }

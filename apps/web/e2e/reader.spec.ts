@@ -1,5 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
 
+const sampleCall = {
+  started: 1795000000,
+  status: 'succeeded',
+  reserved_nano: 5000000,
+  estimated_nano: 1900000,
+  prompt_tokens: 320,
+  completion_tokens: 160,
+  price_version: '演示价格',
+  price_basis: 'peak',
+};
+
 function report(id: number) {
   return {
     id,
@@ -327,6 +338,8 @@ for (const mobile of [false, true]) {
                   result: null,
                   evidence: [],
                   error: status === 'running' ? '' : '样例服务超时',
+                  calls:
+                    status === 'running' ? [] : [{ ...sampleCall, status, estimated_nano: null }],
                 }
               : null,
           },
@@ -343,6 +356,13 @@ for (const mobile of [false, true]) {
       await expect(alert).toContainText('解读失败');
       await expect(alert).toContainText('样例服务超时');
       await expect(toggle).toHaveCount(0);
+      const fees = alert.getByRole('button', { name: '调用与费用记录' });
+      await fees.click();
+      await expect(page.getByRole('dialog', { name: '调用与费用记录' })).toContainText(
+        '费用未结，保留预留',
+      );
+      await page.goBack();
+      await expect(fees).toBeFocused();
       const retry = alert.getByRole('button', { name: '重试解读' });
       if (mobile) await retry.tap();
       else await retry.press('Enter');
@@ -377,7 +397,7 @@ for (const mobile of [false, true]) {
                   prompt_version: 'v2',
                   expires: item.first_seen + 86400,
                   created: item.first_seen,
-                  calls: [],
+                  calls: [sampleCall],
                   evidence: [
                     {
                       id: 'e1',
@@ -438,7 +458,9 @@ for (const mobile of [false, true]) {
       await expect(area.getByRole('alert')).toContainText('这篇报道尚无 AI 解读');
       await expect(open).toHaveCount(0);
       expect(requests).toEqual([]);
-      await area.getByRole('button', { name: '请求解读' }).click();
+      const request = area.getByRole('button', { name: '请求解读' });
+      if (mobile) await request.tap();
+      else await request.press('Space');
       await expect(area.getByRole('button', { name: '正在安排…' })).toBeDisabled();
       submitted.resolve();
       const facts = area.getByRole('heading', { name: /事实摘要/ });
@@ -517,6 +539,15 @@ for (const mobile of [false, true]) {
       await expect(snapshot.getByRole('heading').first()).toBeInViewport();
       await page.goBack();
       await expect(all).toBeFocused();
+      const fees = area.getByRole('button', { name: '调用与费用记录' });
+      const costs = page.getByRole('dialog', { name: '调用与费用记录' });
+      await Promise.all([popupMoved(page, '调用与费用记录'), fees.click()]);
+      await expect(costs).toContainText('输入 320 / 输出 160 token');
+      await expect(costs).toContainText('用量估算 ¥0.0019');
+      await page.reload();
+      await expect(costs).toContainText('用量估算 ¥0.0019');
+      await page.goBack();
+      await expect(fees).toBeFocused();
       const loading = Promise.withResolvers<void>();
       await page.route('**/api/v1/news/1/analysis', async (r) => {
         await loading.promise;
@@ -603,7 +634,8 @@ for (const mobile of [false, true]) {
         r.fulfill({ json: { items: [...events, event], more: false } }),
       );
       const writes: unknown[] = [];
-      await page.route('**/api/v1/news/1/calendar-links/event-1', (r) => {
+      const conflictResponse = Promise.withResolvers<void>();
+      await page.route('**/api/v1/news/1/calendar-links/event-1', async (r) => {
         const body = r.request().postDataJSON();
         writes.push(body);
         if (r.request().method() === 'DELETE') {
@@ -613,6 +645,7 @@ for (const mobile of [false, true]) {
           }
           revision = 0;
         } else if (conflict) {
+          await conflictResponse.promise;
           conflict = false;
           event.version++;
           return r.fulfill({ status: 409, json: { error: '日程已修订' } });
@@ -681,6 +714,11 @@ for (const mobile of [false, true]) {
       const basis = '两份材料都列有信贷安排。';
       await input.fill(basis);
       await save.click();
+      await expect(save).toBeDisabled();
+      await page.goBack();
+      await expect(page).toHaveURL(/panel=link-confirm/);
+      await expect(input).toHaveValue(basis);
+      conflictResponse.resolve();
       await expect(dialog.getByRole('alert')).toContainText('日程已修订');
       await dialog.getByRole('button', { name: '读取最新版本并核对' }).click();
       await expect(input).toHaveValue(basis);
@@ -749,6 +787,9 @@ for (const mobile of [false, true]) {
       await confirmation.getByRole('button', { name: '读取最新版本并核对' }).click();
       await confirmRemoval.click();
       await expect(area).toContainText('尚无关联日程');
+      const unlinked = page.getByRole('status').filter({ hasText: '关联已解除' });
+      await expect(unlinked).toBeVisible();
+      await expect(unlinked).toBeHidden({ timeout: 6000 });
       expect(writes).toEqual([
         { revision: 0, news_version: 1, event_version: 1, note: basis },
         { revision: 0, news_version: 1, event_version: 2, note: basis },
@@ -1322,11 +1363,11 @@ test('键盘重试详情后可从标题继续阅读', async ({ page }) => {
   await feed(page);
   await page.route(
     '**/api/v1/news/3',
-    (route) => route.fulfill({ status: 503, json: { error: '暂时无法读取报道' } }),
+    (route) => route.fulfill({ status: 503, json: { error: '暂时无法读取报道，请重试。' } }),
     { times: 1 },
   );
   await page.goto('./news/3');
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('暂时无法读取报道，请重试。');
   await page.getByRole('button', { name: '重试' }).press('Enter');
   await expect(page.getByText(report(3).content)).toBeVisible();
   await expect(page.getByRole('heading', { name: report(3).title })).toBeFocused();
