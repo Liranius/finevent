@@ -10,22 +10,12 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { api } from '../api';
-import { returnToSearch, sectionBack } from '../workspace-navigation';
+import { sectionBack } from '../workspace-navigation';
 
 const router = useRouter();
 const route = useRoute();
-const back = computed(() =>
-  route.name === 'news-results'
-    ? { label: '搜索页', go: () => returnToSearch(router) }
-    : sectionBack(router, route),
-);
-const title = computed(() =>
-  route.name === 'news-results'
-    ? '搜索结果'
-    : route.name === 'calendar-event'
-      ? '关联日程'
-      : '报道',
-);
+const back = computed(() => sectionBack(router, route));
+const title = computed(() => (route.name === 'calendar-event' ? '关联日程' : '报道'));
 const signedIn = ref(false);
 const checking = ref(true);
 const sessionFailed = ref(false);
@@ -83,7 +73,7 @@ onUnmounted(() => system.removeEventListener('change', applyAppearance));
 
 <template>
   <VarAppBar
-    v-if="!signedIn || (route.name !== 'news' && route.name !== 'news-search')"
+    v-if="!signedIn || route.name === 'news-detail' || route.name === 'calendar-event'"
     type="surface"
     safe-area-top
     :title="signedIn ? title : 'Finevent（财事）'"

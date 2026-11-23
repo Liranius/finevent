@@ -24,9 +24,6 @@ body {
 
 .reader-list {
   min-height: 0;
-}
-
-.feed-home {
   grid-row: 1 / -1;
   margin-block-start: env(safe-area-inset-top);
 }
@@ -45,11 +42,13 @@ body {
   padding: 0.5rem 1rem 0;
 }
 
-.feed-search-entry {
+.feed-search-control {
   display: grid;
+  flex: 1;
+  min-width: 0;
 }
 
-.feed-search-entry > * {
+.feed-search-control > * {
   grid-area: 1 / 1;
 }
 
@@ -163,13 +162,6 @@ body {
   margin-inline-end: auto;
 }
 
-.result-query {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .search-workspace {
   grid-row: 1 / -1;
   margin-block-start: env(safe-area-inset-top);
@@ -238,7 +230,8 @@ body {
 }
 
 @media (width < 850px) {
-  .search-toolbar > button {
+  .search-toolbar > button,
+  .result-heading > button {
     min-inline-size: 44px;
     min-block-size: 44px;
   }

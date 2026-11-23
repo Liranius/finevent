@@ -1015,9 +1015,11 @@ for (const mobile of [false, true]) {
       );
       await field.press('Enter');
       expect(new URL((await response).url()).searchParams.get('importance')).toBe('0');
-      await expect(
-        page.getByRole('main', { name: '搜索结果' }).getByRole('link').first(),
-      ).toContainText('报道 1');
+      const results = page.getByRole('main', { name: '搜索结果' });
+      await expect(results.getByRole('link').first()).toContainText('报道 1');
+      const resultField = results.getByPlaceholder('搜索报道标题或正文');
+      await expect(resultField).toHaveValue('利率');
+      expect((await resultField.boundingBox())!.y).toBeCloseTo(inputTop, 0);
       await page.goBack();
       await expect(field).toHaveValue('利率');
       if (mobile) await expect(field).not.toBeFocused();
@@ -1114,7 +1116,10 @@ for (const mobile of [false, true]) {
       await expect(page).toHaveURL(resultsUrl);
       await expect(resultRow).toBeFocused();
       await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
-      await activate(page.getByRole('button', { name: '修改搜索' }));
+      const edit = page.getByRole('button', { name: '修改搜索，当前关键词：报道', exact: true });
+      await expect(edit).toBeInViewport();
+      await activate(edit);
+      await expect(keyword).toBeFocused();
       await expect(keyword).toHaveValue('报道');
       await expect(source).toHaveAccessibleName('来源，华尔街见闻快讯');
       await expect(dates).toHaveValue('2026-11-19 至 2026-11-21');
@@ -1433,6 +1438,18 @@ test('直接打开结果链接可从页内返回带条件的搜索页，再退�
   await expect(page.getByRole('button', { name: '规则重要性，重要' })).toBeVisible();
   await field.press('Escape');
   await expect(page).toHaveURL(/\/news$/);
+});
+
+test('只按条件搜索时，结果页保留空的关键词入口并可直接编辑原筛选', async ({ page }) => {
+  await feed(page, false);
+  await page.goto('./news/results?importance=3');
+  const results = page.getByRole('main', { name: '搜索结果' });
+  await expect(results.getByPlaceholder('搜索报道标题或正文')).toHaveValue('');
+  await results.getByRole('button', { name: '修改搜索条件' }).press('Enter');
+  const input = page.getByRole('textbox', { name: '搜索报道标题或正文' });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('');
+  await expect(page.getByRole('button', { name: '规则重要性，重要' })).toBeVisible();
 });
 
 test('桌面可从历史词行末直接删除，保留搜索输入和其他记录', async ({ page }) => {
