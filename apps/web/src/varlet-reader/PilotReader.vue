@@ -28,7 +28,7 @@ import {
   type Topic,
 } from '../news';
 import { dateError, feedQuery, readSearch } from '../news-search';
-import type { ReaderPosition } from '../workspace-navigation';
+import { returnToSearch, type ReaderPosition } from '../workspace-navigation';
 import PilotArticlePager, { type ArticleSequence } from './PilotArticlePager.vue';
 import PilotSearch from './PilotSearch.vue';
 import { useReportPanels, restoreReportFocus } from './report-panels';
@@ -283,15 +283,13 @@ function syncSearchEntry() {
     });
   }
 }
+let editingResults: string | null = null;
 function openSearch() {
   remember(section.value, undefined, true);
-  if (results.value)
-    void router.replace({
-      name: 'news-search',
-      query: route.query,
-      state: { editingResults: route.fullPath },
-    });
-  else void router.push({ name: 'news-search' });
+  if (results.value) {
+    editingResults = route.fullPath;
+    returnToSearch(router);
+  } else void router.push({ name: 'news-search' });
 }
 function shortcut(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey)
@@ -513,7 +511,17 @@ function refresh() {
 }
 watch(
   () => (route.name === 'news-detail' ? route.path : route.fullPath),
-  () => showRoute(true),
+  (_current, previous) => {
+    if (route.name === 'news-search') {
+      // Only “修改搜索” offers to discard edits and reopen the previous results.
+      router.options.history.replace(route.fullPath, {
+        editingResults,
+        returningToSearch: !editingResults && router.resolve(previous).name === 'news-results',
+      });
+    }
+    editingResults = null;
+    void showRoute(true);
+  },
 );
 function rememberOnExit() {
   if (listing.value) remember(section.value);

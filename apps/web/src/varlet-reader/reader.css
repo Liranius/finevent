@@ -187,6 +187,10 @@ body {
   gap: 0.5rem;
 }
 
+.search-filter-toggle[aria-expanded='true']:not(:focus-visible) > .var-hover-overlay {
+  opacity: var(--hover-overlay-opacity);
+}
+
 .recent-search-field {
   position: relative;
   flex: 1;

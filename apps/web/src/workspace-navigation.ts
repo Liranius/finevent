@@ -35,6 +35,15 @@ export function returnToList(router: Router, name: 'calendar' | 'news' | 'settin
   else void router.replace(target);
 }
 
+export function returnToSearch(router: Router) {
+  const previous = router.options.history.state.back;
+  if (typeof previous === 'string' && router.resolve(previous).name === 'news-search') {
+    router.back();
+  } else {
+    void router.replace({ name: 'news-search', query: router.currentRoute.value.query });
+  }
+}
+
 // All routed pages share this scrollport, including during history restoration.
 export function workspaceScroll(): HTMLElement {
   const scrollport = document.getElementById('workspace-scroll');

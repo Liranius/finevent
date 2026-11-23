@@ -971,7 +971,7 @@ for (const mobile of [false, true]) {
         .poll(() => selected.evaluate((el) => el.getBoundingClientRect().top))
         .toBeCloseTo(top, 0);
     });
-    test('从栏目打开搜索页后可直接输入、清空和搜索，一次返回原栏目', async ({ page }) => {
+    test('从栏目打开搜索，结果先返回已提交的搜索页，再返回原栏目', async ({ page }) => {
       await feed(page, false);
       await page.goto('./news');
       const list = page.getByRole('main', { name: '报道列表' });
@@ -1018,6 +1018,9 @@ for (const mobile of [false, true]) {
       await expect(
         page.getByRole('main', { name: '搜索结果' }).getByRole('link').first(),
       ).toContainText('报道 1');
+      await page.goBack();
+      await expect(field).toHaveValue('利率');
+      if (mobile) await expect(field).not.toBeFocused();
       await page.goBack();
       await expect(page).toHaveURL(/\/news$/);
       await expect(important).toHaveAttribute('aria-selected', 'true');
@@ -1131,6 +1134,10 @@ for (const mobile of [false, true]) {
         await expect(page).toHaveURL(resultsUrl);
         await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
       }
+      await activate(page.getByRole('button', { name: '返回搜索页' }));
+      await expect(keyword).toHaveValue('报道');
+      await expect(source).toHaveAccessibleName('来源，华尔街见闻快讯');
+      await expect(dates).toHaveValue('2026-11-19 至 2026-11-21');
       await page.goBack();
       await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect.poll(() => top(sourceRow)).toBeCloseTo(sourceTop, 0);
@@ -1277,17 +1284,22 @@ test('正式策略下使用同源字体，颜色跟随系统并尊重已保存�
   await expect(activeTab).toHaveCSS('color', dayPrimary);
   await page.getByRole('button', { name: '搜索报道标题或正文' }).click();
   const filter = page.getByRole('button', { name: '高级筛选' });
-  const idleBackground = await filter.evaluate((el) => getComputedStyle(el).backgroundColor);
-  await expect(filter).toHaveCSS('border-top-width', '0px');
+  const overlay = filter.locator('.var-hover-overlay');
+  await filter.hover();
+  const hoverOpacity = await overlay.evaluate((el) =>
+    getComputedStyle(el).getPropertyValue('--hover-overlay-opacity').trim(),
+  );
+  await expect(overlay).toHaveCSS('opacity', String(Number(hoverOpacity)));
   await filter.click();
   await page.getByRole('textbox', { name: '首次记录日期范围' }).focus();
   await page.mouse.move(0, 0);
-  await expect(filter).toHaveCSS('background-color', idleBackground);
-  await expect(filter).toHaveCSS('border-top-style', 'solid');
-  await expect(filter).not.toHaveCSS('border-top-width', '0px');
+  await expect(overlay).toHaveCSS('opacity', String(Number(hoverOpacity)));
+  await expect(filter).toHaveCSS('border-top-width', '0px');
   await page.getByRole('textbox', { name: '首次记录日期范围' }).fill('2026-11-10 至 2026-11-12');
   await filter.click();
-  await expect(filter).toHaveCSS('border-top-width', '0px');
+  await page.getByRole('textbox', { name: '搜索报道标题或正文' }).focus();
+  await page.mouse.move(0, 0);
+  await expect(overlay).toHaveCSS('opacity', '0');
   await expect(page.locator('html')).not.toHaveAttribute('data-csp-error', /.+/);
 });
 
@@ -1383,6 +1395,44 @@ test('搜索直达、日期校验、空结果与重试保留条件', async ({ pa
   await page.reload();
   await expect(keyword).toBeFocused();
   await expect(word).toBeHidden();
+});
+
+test('重新提交后，两次后退依次恢复最新表单和栏目，前进可重开结果', async ({ page }) => {
+  await feed(page, false);
+  await page.goto('./news');
+  await page.getByRole('button', { name: '搜索报道标题或正文' }).click();
+  const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
+  const filter = page.getByRole('button', { name: '高级筛选' });
+  await field.fill('利率');
+  await field.press('Enter');
+  await page.getByRole('button', { name: '修改搜索' }).click();
+  await field.fill('降准');
+  await filter.click();
+  await field.press('Enter');
+  await expect(page.getByRole('main', { name: '搜索结果' })).toBeVisible();
+  const resultUrl = page.url();
+  await page.reload();
+  await expect(page.getByRole('main', { name: '搜索结果' })).toBeVisible();
+  await page.goBack();
+  await expect(field).toHaveValue('降准');
+  await expect(filter).toHaveAttribute('aria-expanded', 'true');
+  await page.goBack();
+  await expect(page).toHaveURL(/\/news$/);
+  await page.goForward();
+  await expect(field).toHaveValue('降准');
+  await page.goForward();
+  await expect(page).toHaveURL(resultUrl);
+});
+
+test('直接打开结果链接可从页内返回带条件的搜索页，再退到报道列表', async ({ page }) => {
+  await feed(page, false);
+  await page.goto('./news/results?q=abc&importance=3');
+  await page.getByRole('button', { name: '返回搜索页' }).click();
+  const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
+  await expect(field).toHaveValue('abc');
+  await expect(page.getByRole('button', { name: '规则重要性，重要' })).toBeVisible();
+  await field.press('Escape');
+  await expect(page).toHaveURL(/\/news$/);
 });
 
 test('桌面可从历史词行末直接删除，保留搜索输入和其他记录', async ({ page }) => {

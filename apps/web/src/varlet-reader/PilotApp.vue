@@ -10,11 +10,15 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { api } from '../api';
-import { sectionBack } from '../workspace-navigation';
+import { returnToSearch, sectionBack } from '../workspace-navigation';
 
 const router = useRouter();
 const route = useRoute();
-const back = computed(() => sectionBack(router, route));
+const back = computed(() =>
+  route.name === 'news-results'
+    ? { label: '搜索页', go: () => returnToSearch(router) }
+    : sectionBack(router, route),
+);
 const title = computed(() =>
   route.name === 'news-results'
     ? '搜索结果'
