@@ -212,18 +212,21 @@ body {
   touch-action: pan-y;
 }
 
-.recent-search-row {
-  display: flex;
-  align-items: center;
-}
-
-.recent-search-row > [role='button'] {
+.recent-search-term {
+  position: relative;
   flex: 1;
   min-width: 0;
-}
-
-.recent-search-row > button {
-  margin-inline-end: 0.5rem;
+  align-self: stretch;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .clear-recent-searches {

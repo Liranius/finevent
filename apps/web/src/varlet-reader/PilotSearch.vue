@@ -37,11 +37,7 @@ const draft = ref(readSearch(route.query));
 const keyword = ref<InstanceType<typeof RecentSearchField>>();
 const dateInput = ref<InstanceType<typeof VarDateInput>>();
 const recent = ref(recentSearches());
-const hasFilters = computed(() =>
-  Object.keys(searchLocation(draft.value)).some((key) => key !== 'q'),
-);
-const expanded = ref(hasFilters.value);
-const highlightFilters = computed(() => expanded.value || hasFilters.value);
+const expanded = ref(Object.keys(searchLocation(draft.value)).some((key) => key !== 'q'));
 const invalid = computed(() => dateError(draft.value));
 const attempted = ref(!!invalid.value);
 const range = computed(() => [draft.value.from, draft.value.to]);
@@ -185,8 +181,8 @@ onUnmounted(() => {
             type="primary"
             text-color="var(--color-text)"
             :round="!desktop"
-            :tonal="highlightFilters"
-            :text="!highlightFilters"
+            text
+            :outline="expanded"
             aria-label="高级筛选"
             :aria-expanded="expanded"
             aria-controls="reader-filters"
