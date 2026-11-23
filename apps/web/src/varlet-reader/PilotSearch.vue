@@ -30,14 +30,20 @@ function resize() {
   desktop.value = viewport.matches;
 }
 function back() {
-  if (typeof originalResults === 'string') void router.replace(originalResults);
-  else returnToList(router, 'news');
+  if (typeof originalResults !== 'string') return returnToList(router, 'news');
+  if (router.options.history.state.forward === originalResults) router.forward();
+  else void router.replace(originalResults);
 }
 const draft = ref(readSearch(route.query));
 const keyword = ref<InstanceType<typeof RecentSearchField>>();
 const dateInput = ref<InstanceType<typeof VarDateInput>>();
 const recent = ref(recentSearches());
-const expanded = ref(Object.keys(searchLocation(draft.value)).some((key) => key !== 'q'));
+const savedExpanded = router.options.history.state.filtersExpanded;
+const expanded = ref(
+  typeof savedExpanded === 'boolean'
+    ? savedExpanded
+    : Object.keys(searchLocation(draft.value)).some((key) => key !== 'q'),
+);
 const invalid = computed(() => dateError(draft.value));
 const attempted = ref(!!invalid.value);
 const range = computed(() => [draft.value.from, draft.value.to]);
@@ -126,10 +132,17 @@ async function submit(word = draft.value.q) {
   attempted.value = true;
   if (invalid.value) return focusError();
   if (draft.value.q) recent.value = addRecentSearch(recent.value, draft.value.q);
-  await router.replace({
+  const query = searchLocation(draft.value);
+  // Save the submitted form in its own history entry, including after a results refresh.
+  const form = router.resolve({ name: 'news-search', query });
+  router.options.history.replace(form.fullPath, {
+    filtersExpanded: expanded.value,
+    editingResults: null,
+  });
+  await router.push({
     name: 'news-results',
-    query: searchLocation(draft.value),
-    state: { editingResults: null, resultPosition: null, freshResults: true, searchFocus: false },
+    query,
+    state: { freshResults: true },
   });
 }
 function clearFilters() {
@@ -139,7 +152,8 @@ function clearFilters() {
 onMounted(() => {
   viewport.addEventListener('change', resize);
   if (invalid.value) void focusError();
-  else keyword.value?.focus();
+  // A phone's Back action should reveal the saved form without reopening the keyboard.
+  else if (desktop.value || !router.options.history.state.returningToSearch) keyword.value?.focus();
 });
 onUnmounted(() => {
   viewport.removeEventListener('change', resize);
@@ -177,12 +191,12 @@ onUnmounted(() => {
             @back="back"
           />
           <VarButton
+            class="search-filter-toggle"
             native-type="button"
             type="primary"
             text-color="var(--color-text)"
             :round="!desktop"
             text
-            :outline="expanded"
             aria-label="高级筛选"
             :aria-expanded="expanded"
             aria-controls="reader-filters"
