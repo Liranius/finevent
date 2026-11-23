@@ -36,7 +36,7 @@ import ReportAnalysis from './ReportAnalysis.vue';
 import ReportCalendarLinks from './ReportCalendarLinks.vue';
 import ReportCollectionRecord from './ReportCollectionRecord.vue';
 import ReportInlineAction from './ReportInlineAction.vue';
-import ReportSearchField from './ReportSearchField.vue';
+import ReportSearchEntry from './ReportSearchEntry.vue';
 import ReportSourceLink from './ReportSourceLink.vue';
 
 const emit = defineEmits<{ expired: [] }>();
@@ -55,7 +55,6 @@ const query = computed(() => readSearch(route.query));
 const byPublication = computed(() => results.value && query.value.order === 'published');
 const scrollport = ref<HTMLElement>();
 const searchEntry = ref<HTMLElement>();
-const searchTrigger = ref<HTMLButtonElement>();
 const feedHeading = ref<HTMLElement>();
 const searchCollapse = ref(0);
 const compactSearch = computed(() => searchCollapse.value >= 0.5);
@@ -254,8 +253,9 @@ function remember(next: Section, selected?: HTMLElement, searchFocus = false) {
   });
 }
 function visibleSearchControl() {
-  if (results.value) return document.getElementById('reader-edit-search');
-  return compactSearch.value ? document.getElementById('reader-search-icon') : searchTrigger.value;
+  return !results.value && compactSearch.value
+    ? document.getElementById('reader-search-icon')
+    : scrollport.value?.querySelector<HTMLButtonElement>('.feed-search-trigger');
 }
 function syncSearchEntry() {
   const rect = searchEntry.value?.getBoundingClientRect();
@@ -513,7 +513,7 @@ watch(
   () => (route.name === 'news-detail' ? route.path : route.fullPath),
   (_current, previous) => {
     if (route.name === 'news-search') {
-      // Only “修改搜索” offers to discard edits and reopen the previous results.
+      // Opening the editor from results lets the reader discard edits and resume those results.
       router.options.history.replace(route.fullPath, {
         editingResults,
         returningToSearch: !editingResults && router.resolve(previous).name === 'news-results',
@@ -554,7 +554,6 @@ onUnmounted(() => {
     v-show="listing"
     ref="scrollport"
     class="reader-list reader-scroll"
-    :class="{ 'feed-home': route.name === 'news' }"
     :aria-label="results ? '搜索结果' : '报道列表'"
     @scroll.passive="syncSearchEntry"
   >
@@ -566,16 +565,9 @@ onUnmounted(() => {
         :inert="compactSearch"
         :aria-hidden="compactSearch"
       >
-        <ReportSearchField model-value="" inert aria-hidden="true" />
-        <button
-          ref="searchTrigger"
-          type="button"
-          class="feed-search-trigger"
-          aria-label="搜索报道标题或正文"
-          @click="openSearch"
-        ></button>
+        <ReportSearchEntry label="搜索报道标题或正文" @open="openSearch" />
       </div>
-      <div ref="feedHeading" class="feed-heading">
+      <div ref="feedHeading" class="feed-heading" :class="{ 'result-heading': results }">
         <VarTabs
           v-if="route.name === 'news'"
           role="tablist"
@@ -596,10 +588,16 @@ onUnmounted(() => {
             >{{ label }}</VarTab
           >
         </VarTabs>
-        <strong v-else-if="results" class="result-query">{{ query.q || '全部匹配报道' }}</strong>
-        <VarButton v-if="results" id="reader-edit-search" text @click="openSearch">
-          <VarIcon name="magnify" aria-hidden="true" />修改搜索
-        </VarButton>
+        <template v-if="results">
+          <VarButton text round aria-label="返回搜索页" @click="returnToSearch(router)">
+            <VarIcon name="arrow-left" aria-hidden="true" />
+          </VarButton>
+          <ReportSearchEntry
+            :keyword="query.q"
+            :label="query.q ? '修改搜索，当前关键词：' + query.q : '修改搜索条件'"
+            @open="openSearch"
+          />
+        </template>
         <VarButton
           v-else
           id="reader-search-icon"

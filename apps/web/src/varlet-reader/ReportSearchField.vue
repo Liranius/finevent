@@ -2,7 +2,10 @@
 import { Icon as VarIcon, Input as VarInput } from '@varlet/ui';
 import { ref } from 'vue';
 
-withDefaults(defineProps<{ size?: 'normal' | 'small' }>(), { size: 'small' });
+withDefaults(defineProps<{ size?: 'normal' | 'small'; clearable?: boolean }>(), {
+  size: 'small',
+  clearable: true,
+});
 const query = defineModel<string>({ required: true });
 const emit = defineEmits<{ search: [keyword: string] }>();
 const field = ref<InstanceType<typeof VarInput>>();
@@ -35,7 +38,7 @@ defineExpose({ focus });
     :line="false"
     :hint="false"
     :is-show-form-details="false"
-    clearable
+    :clearable="clearable"
     aria-label="搜索报道标题或正文"
     placeholder="搜索报道标题或正文"
     enterkeyhint="search"
