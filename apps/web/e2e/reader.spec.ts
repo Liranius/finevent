@@ -1139,7 +1139,7 @@ for (const mobile of [false, true]) {
         await expect(page).toHaveURL(resultsUrl);
         await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
       }
-      await activate(page.getByRole('button', { name: '返回搜索页' }));
+      await page.goBack();
       await expect(keyword).toHaveValue('报道');
       await expect(source).toHaveAccessibleName('来源，华尔街见闻快讯');
       await expect(dates).toHaveValue('2026-11-19 至 2026-11-21');
@@ -1429,15 +1429,18 @@ test('重新提交后，两次后退依次恢复最新表单和栏目，前进�
   await expect(page).toHaveURL(resultUrl);
 });
 
-test('直接打开结果链接可从页内返回带条件的搜索页，再退到报道列表', async ({ page }) => {
+test('直接打开结果链接可从关键词框编辑条件，放弃修改后回到原结果', async ({ page }) => {
   await feed(page, false);
   await page.goto('./news/results?q=abc&importance=3');
-  await page.getByRole('button', { name: '返回搜索页' }).click();
+  const results = page.getByRole('main', { name: '搜索结果' });
+  await expect(results.getByRole('button', { name: '返回搜索页' })).toHaveCount(0);
+  await results.getByRole('button', { name: '修改搜索，当前关键词：abc' }).click();
   const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
   await expect(field).toHaveValue('abc');
   await expect(page.getByRole('button', { name: '规则重要性，重要' })).toBeVisible();
+  await field.fill('abcd');
   await field.press('Escape');
-  await expect(page).toHaveURL(/\/news$/);
+  await expect(page).toHaveURL(/\/news\/results\?q=abc&importance=3$/);
 });
 
 test('只按条件搜索时，结果页保留空的关键词入口并可直接编辑原筛选', async ({ page }) => {

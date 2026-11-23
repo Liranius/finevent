@@ -588,16 +588,12 @@ onUnmounted(() => {
             >{{ label }}</VarTab
           >
         </VarTabs>
-        <template v-if="results">
-          <VarButton text round aria-label="返回搜索页" @click="returnToSearch(router)">
-            <VarIcon name="arrow-left" aria-hidden="true" />
-          </VarButton>
-          <ReportSearchEntry
-            :keyword="query.q"
-            :label="query.q ? '修改搜索，当前关键词：' + query.q : '修改搜索条件'"
-            @open="openSearch"
-          />
-        </template>
+        <ReportSearchEntry
+          v-if="results"
+          :keyword="query.q"
+          :label="query.q ? '修改搜索，当前关键词：' + query.q : '修改搜索条件'"
+          @open="openSearch"
+        />
         <VarButton
           v-else
           id="reader-search-icon"
