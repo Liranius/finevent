@@ -39,6 +39,9 @@ async function feed(page: Page, failMore = true) {
   await page.route('**/api/v1/news/meta', (route) =>
     route.fulfill({ json: { categories: [], industries: [], sources: [] } }),
   );
+  await page.route('**/api/v1/news/changes?**', (r) =>
+    r.fulfill({ json: { watermark: 1, changed: 0, reset: false } }),
+  );
   await page.route(/\/api\/v1\/news(?:\?.*)?$/, (route) => {
     const query = new URL(route.request().url()).searchParams;
     const cursor = query.get('cursor');
@@ -53,6 +56,7 @@ async function feed(page: Page, failMore = true) {
       json: {
         // A report can arrive ahead of the cursor between the two requests.
         total: (important ? 40 : 60) + (cursor ? 1 : 0),
+        watermark: 1,
         items: Array.from({ length: important && cursor ? 10 : 30 }, (_, i) => report(start + i)),
         next: cursor ? '' : 'second',
       },
@@ -63,6 +67,97 @@ async function feed(page: Page, failMore = true) {
   );
   return () => refreshCount;
 }
+
+test('栏目和详情回到前台检查更新，读取失败保留原文，确认后显示修订', async ({ page }) => {
+  await feed(page, false);
+  await page.clock.install();
+  let watermark = 1;
+  let failCheck = false;
+  let failArticle = false;
+  const current = () => ({ ...report(1), title: '第 ' + watermark + ' 版报道' });
+  await page.route('**/api/v1/news/changes?**', (r) => {
+    const after = Number(new URL(r.request().url()).searchParams.get('after'));
+    return failCheck
+      ? r.fulfill({ status: 503, json: { error: '稍后再试' } })
+      : r.fulfill({ json: { watermark, changed: watermark - after, reset: false } });
+  });
+  await page.route('**/api/v1/news?*', (r) =>
+    r.fulfill({ json: { items: [current()], next: '', watermark } }),
+  );
+  await page.route('**/api/v1/news/1', (r) =>
+    failArticle
+      ? r.fulfill({ status: 503, json: { error: '暂时无法读取修订' } })
+      : r.fulfill({ json: { item: current() } }),
+  );
+  const foreground = () =>
+    page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const apply = page.getByRole('button', { name: '更新当前内容' });
+  const checks = page.waitForResponse('**/news/changes?after=1');
+  await page.goto('./news');
+  await checks;
+  watermark++;
+  await page.clock.fastForward(31000);
+  await expect(apply).toBeVisible();
+  await expect(page.getByRole('link', { name: /第 1 版报道/ })).toBeVisible();
+  await apply.click();
+  const baseline = page.waitForResponse('**/news/changes?after=0');
+  await page.getByRole('link', { name: /第 2 版报道/ }).click();
+  await baseline;
+  const heading = page.getByRole('heading', { name: '第 2 版报道' });
+  await expect(heading).toBeVisible();
+  failCheck = true;
+  await foreground();
+  const retry = page.getByRole('button', { name: '重试更新检查' });
+  await expect(retry).toBeVisible();
+  failCheck = false;
+  watermark++;
+  await retry.click();
+  await expect(apply).toBeVisible();
+  await expect(heading).toBeVisible();
+  failArticle = true;
+  await apply.click();
+  await expect(page.getByText('更新未完成。', { exact: false })).toBeVisible();
+  await expect(heading).toBeVisible();
+  failArticle = false;
+  await apply.click();
+  await expect(page.getByRole('heading', { name: '第 3 版报道' })).toBeVisible();
+  await expect(apply).toHaveCount(0);
+});
+
+test('分类字典迟到时仍可阅读，收录记录原地重试显示名称', async ({ page }) => {
+  await feed(page, false);
+  const waiting = Promise.withResolvers<void>();
+  await page.route('**/api/v1/news/meta', (r) =>
+    r.fulfill({ json: { categories: [{ id: 'pending-code', name: '货币政策' }], industries: [] } }),
+  );
+  await page.route(
+    '**/api/v1/news/meta',
+    async (r) => {
+      await waiting.promise;
+      await r.fulfill({ status: 503, json: { error: '暂时无法读取分类' } });
+    },
+    { times: 1 },
+  );
+  await page.route('**/api/v1/news/1', (r) =>
+    r.fulfill({
+      json: {
+        item: {
+          ...report(1),
+          classification: { categories: ['pending-code'], industries: [], importance: 2 },
+        },
+      },
+    }),
+  );
+  await page.goto('./news/1');
+  await expect(page.getByText(report(1).content)).toBeVisible();
+  await page.getByRole('link', { name: '查看详情' }).click();
+  const record = page.getByRole('dialog', { name: '收录记录' });
+  await expect(record.getByRole('heading', { name: '规则依据' })).toBeVisible();
+  await expect(record).not.toContainText('pending-code');
+  waiting.resolve();
+  await record.getByRole('alert').getByRole('button', { name: '重试' }).click();
+  await expect(record.getByText('货币政策')).toBeVisible();
+});
 
 function historyEntry(page: Page) {
   return page.evaluate(() => ({
@@ -97,6 +192,33 @@ for (const mobile of [false, true]) {
     test.use({
       viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 900 },
       hasTouch: mobile,
+    });
+    test('报道行按当前排序显示主时间，桌面给出另一时间，手机标出跨日发布', async ({ page }) => {
+      await feed(page, false);
+      const first = report(1);
+      const items = [
+        { ...first, published_at: first.first_seen - 120 },
+        { ...report(2), published_at: first.first_seen },
+        { ...report(3), published_at: 0 },
+      ];
+      await page.route('**/api/v1/news?*', (r) => r.fulfill({ json: { items, next: '' } }));
+      await page.goto('./news');
+      const row = page.getByRole('link', { name: /^报道 1\b/ });
+      await expect(row).toContainText(mobile ? '11月20日发布' : '发布 11月20日 23:59');
+      const sameDay = page.getByRole('link', { name: /^报道 2\b/ });
+      const unknown = page.getByRole('link', { name: /^报道 3\b/ });
+      if (mobile) {
+        await expect(sameDay).not.toContainText('发布');
+        await expect(unknown).not.toContainText('发布');
+      } else {
+        await expect(sameDay).toContainText('发布 00:01');
+        await expect(unknown).toContainText('发布时间未知');
+      }
+      await page.goto('./news/results?order=published');
+      await expect(row).toContainText('23:59');
+      if (mobile) await expect(row).not.toContainText(/首次记录|11月20日发布/);
+      else await expect(row).toContainText('首次记录 11月21日 00:01');
+      await expect(page.getByRole('heading', { name: '发布时间未知' })).toBeVisible();
     });
     test('按规则显示重要与分类，整条报道可打开并查看完整行业', async ({ page }) => {
       await feed(page, false);
@@ -646,11 +768,13 @@ for (const mobile of [false, true]) {
         const body = r.request().postDataJSON();
         writes.push(body);
         if (r.request().method() === 'DELETE') {
-          if (revision === 7) {
-            revision = 8;
+          if (revision === 8) {
+            revision = 9;
             return r.fulfill({ status: 409, json: { error: '关联依据已修订' } });
           }
           revision = 0;
+        } else if (body.revision !== revision) {
+          return r.fulfill({ status: 409, json: { error: '关联依据已修订' } });
         } else if (conflict) {
           await conflictResponse.promise;
           conflict = false;
@@ -727,12 +851,15 @@ for (const mobile of [false, true]) {
       await expect(input).toHaveValue(basis);
       conflictResponse.resolve();
       await expect(dialog.getByRole('alert')).toContainText('日程已修订');
-      await dialog.getByRole('button', { name: '读取最新版本并核对' }).click();
+      await dialog.getByRole('alert').getByRole('button', { name: '刷新' }).click();
       await expect(input).toHaveValue(basis);
       await save.click();
       const target = area.getByRole('link', { name: event.title });
       await expect(target).toContainText('手工补录 · 预定 · 2026-11-20 · 仅日期');
       await expect(target).toContainText(basis);
+      const confirmed = page.getByRole('status').filter({ hasText: '关联已确认' });
+      await expect(confirmed).toBeVisible();
+      await expect(confirmed).toBeHidden({ timeout: 6000 });
       await add.click();
       await expect(choice).toBeDisabled();
       await expect(choice).toContainText('已关联');
@@ -772,8 +899,10 @@ for (const mobile of [false, true]) {
         'href',
         event.url,
       );
-      await dialog.getByText(/确认时的依据/).click();
-      const snapshot = dialog.locator('details');
+      await input.fill('保留尚未提交的核对草稿');
+      const evidence = page.getByRole('button', { name: /确认时的依据/ });
+      await evidence.click();
+      const snapshot = page.getByRole('dialog', { name: '确认时的依据' });
       await expect(snapshot).toContainText('报道第 1 版');
       await expect(snapshot).toContainText('第 2 版');
       await expect(snapshot).toContainText(confirmedEvent.conditions);
@@ -782,6 +911,19 @@ for (const mobile of [false, true]) {
         confirmedEvent.url,
       );
       await page.goBack();
+      await expect(evidence).toBeFocused();
+      await expect(input).toHaveValue('保留尚未提交的核对草稿');
+      note = '另一位读者已经更新了关联依据。';
+      revision++;
+      await save.click();
+      await expect(dialog.getByRole('alert')).toContainText('关联依据已修订');
+      await dialog.getByRole('alert').getByRole('button', { name: '刷新' }).click();
+      await expect(input).toHaveValue(note);
+      await evidence.click();
+      await expect(snapshot).toContainText(note);
+      await page.goBack();
+      await expect(input).toHaveValue(note);
+      await page.goBack();
       await expect(edit).toBeFocused();
       await remove.click();
       await confirmation.getByRole('button', { name: '保留关联' }).click();
@@ -789,9 +931,9 @@ for (const mobile of [false, true]) {
       await remove.click();
       const confirmRemoval = confirmation.getByRole('button', { name: '确认解除' });
       await confirmRemoval.click();
-      await expect(confirmation.getByRole('alert')).toHaveText('关联依据已修订');
+      await expect(confirmation.getByRole('alert')).toContainText('关联依据已修订');
       await expect(confirmRemoval).toBeDisabled();
-      await confirmation.getByRole('button', { name: '读取最新版本并核对' }).click();
+      await confirmation.getByRole('alert').getByRole('button', { name: '刷新' }).click();
       await confirmRemoval.click();
       await expect(area).toContainText('尚无关联日程');
       const unlinked = page.getByRole('status').filter({ hasText: '关联已解除' });
@@ -800,8 +942,9 @@ for (const mobile of [false, true]) {
       expect(writes).toEqual([
         { revision: 0, news_version: 1, event_version: 1, note: basis },
         { revision: 0, news_version: 1, event_version: 2, note: basis },
-        { revision: 7 },
+        { revision: 7, news_version: 1, event_version: 3, note: '保留尚未提交的核对草稿' },
         { revision: 8 },
+        { revision: 9 },
       ]);
     });
     test('按来源顺序跨页换篇，刷新后仍可换篇并一次返回进入时的条目', async ({ page }) => {
@@ -845,6 +988,25 @@ for (const mobile of [false, true]) {
         await read(id);
       }
       await read(240);
+      if (mobile) {
+        const pager = page.getByRole('navigation', { name: '报道换篇' });
+        const [bar, left, right] = await Promise.all([
+          pager.boundingBox(),
+          previous.boundingBox(),
+          next.boundingBox(),
+        ]);
+        expect(bar!.width).toBe(page.viewportSize()!.width);
+        expect(bar!.y + bar!.height).toBeCloseTo(page.viewportSize()!.height, 0);
+        expect(left!.x).toBe(bar!.x);
+        expect(left!.width).toBeCloseTo(bar!.width / 2, 0);
+        expect(right!.x).toBeCloseTo(bar!.x + bar!.width / 2, 0);
+        expect(right!.width).toBeCloseTo(bar!.width / 2, 0);
+        expect(left!.height).toBeGreaterThanOrEqual(44);
+        await page.touchscreen.tap(bar!.x + bar!.width - 2, right!.y + 2);
+        await read(ids[21]);
+        await page.touchscreen.tap(bar!.x + 2, left!.y + 2);
+        await read(240);
+      }
       for (const id of ids.slice(21)) await turn(true, id);
       await page.reload();
       await read(ids[29]);
@@ -871,8 +1033,15 @@ for (const mobile of [false, true]) {
       await page.goBack();
       await expect(page).toHaveURL(source);
       if (mobile) await expect(important).toHaveAttribute('aria-selected', 'true');
+      await expect(row.getByText('刚读到这里')).toHaveCount(0);
       await expect(row).toBeFocused();
       await expect.poll(top).toBeCloseTo(before, 0);
+      await page.getByRole('main').getByRole('link').last().scrollIntoViewIfNeeded();
+      await expect(
+        page.getByRole('link', { name: /^报道 47\b/ }).getByText('刚读到这里'),
+      ).toBeVisible();
+      await expect(page.getByText('刚读到这里')).toHaveCount(1);
+      await expect(page.getByText('刚读到这里')).toHaveCSS('color', 'rgb(24, 90, 188)');
       await page.goForward();
       await read(47);
       await turn(false, ids[29]);
@@ -902,6 +1071,7 @@ for (const mobile of [false, true]) {
       await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect(rows.first()).toContainText('报道 16');
       await expect(page.getByRole('heading', { name: '今天' })).toHaveCount(0);
+      await expect(page.getByText('刚读到这里')).toHaveCount(0);
       await rows.last().scrollIntoViewIfNeeded();
       await expect(rows).toHaveCount(40);
       const importantRow = page.getByRole('link', { name: /^报道 49\b/ });
@@ -912,8 +1082,7 @@ for (const mobile of [false, true]) {
       // Reloading the detail discards both in-memory feeds.
       await page.reload();
       await expect(page.getByText(report(49).content)).toBeVisible();
-      if (mobile) await page.goBack();
-      else await page.getByRole('button', { name: '返回报道列表' }).press('Enter');
+      await page.goBack();
       await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect(importantRow).toBeFocused();
       await expect.poll(() => top(importantRow)).toBeCloseTo(importantTop, 0);
@@ -931,8 +1100,14 @@ for (const mobile of [false, true]) {
       }
       await expect(rows).toHaveCount(60);
       await expect.poll(() => top(allRow)).toBeCloseTo(allTop, 0);
+      await expect(page.getByText('刚读到这里')).toHaveCount(0);
+      await activate(allRow);
+      await expect(page.getByText(report(41).content)).toBeVisible();
+      await page.goBack();
+      await expect(allRow.getByText('刚读到这里')).toBeVisible();
       await activate(important);
       await expect(rows).toHaveCount(40);
+      await expect(importantRow.getByText('刚读到这里')).toBeVisible();
       await expect.poll(() => top(importantRow)).toBeCloseTo(importantTop, 0);
     });
     test('第二页失败后重试，详情刷新返回到原报道', async ({ page }) => {
@@ -972,7 +1147,8 @@ for (const mobile of [false, true]) {
       await selected.press('Enter');
       await page.reload();
       await expect(page.getByRole('heading', { name: '报道 41' })).toBeVisible();
-      await page.getByRole('button', { name: '返回报道列表' }).click();
+      if (mobile) await page.getByRole('button', { name: '返回报道列表' }).tap();
+      else await page.goBack();
       await expect(selected).toBeFocused();
       await expect
         .poll(() => selected.evaluate((el) => el.getBoundingClientRect().top))
@@ -985,8 +1161,9 @@ for (const mobile of [false, true]) {
       const important = list.getByRole('tab', { name: '重要' });
       await important.click();
       await expect(list.getByRole('link').first()).toContainText('报道 16');
-      const entry = list.getByRole('button', { name: '搜索报道标题或正文' });
-      const listInput = list.getByPlaceholder('搜索报道标题或正文');
+      const entry = page.getByRole('button', { name: '搜索报道标题或正文' });
+      const placeholder = mobile ? '搜索报道标题或正文' : '按 / 搜索报道';
+      const listInput = page.getByPlaceholder(placeholder);
       const inputTop = (await listInput.boundingBox())!.y;
       const placeholderColor = await listInput.evaluate(
         (el) => getComputedStyle(el, '::placeholder').color,
@@ -1000,18 +1177,19 @@ for (const mobile of [false, true]) {
       }
       await expect(page).toHaveURL(/\/news\/search$/);
       const form = page.getByRole('search');
-      const field = form.getByRole('textbox', { name: '搜索报道标题或正文' });
+      const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
       await expect(field).toBeFocused();
+      await expect(field).toHaveAttribute('placeholder', placeholder);
       expect((await field.boundingBox())!.y).toBeCloseTo(inputTop, 0);
       expect(await field.evaluate((el) => getComputedStyle(el, '::placeholder').color)).toBe(
         placeholderColor,
       );
       await field.pressSequentially('a'.repeat(101));
       await expect(field).toHaveValue('a'.repeat(100));
-      await expect(form.getByText(/100\s*\/\s*100/)).toHaveCount(0);
+      await expect(page.getByText(/100\s*\/\s*100/)).toHaveCount(0);
       await field.fill('');
       await page.keyboard.insertText('旧词');
-      const clear = form.getByRole('button', { name: '清空关键词' });
+      const clear = page.getByRole('button', { name: '清空关键词' });
       if (mobile) await clear.tap();
       else await clear.press('Enter');
       await expect(field).toBeFocused();
@@ -1024,7 +1202,7 @@ for (const mobile of [false, true]) {
       expect(new URL((await response).url()).searchParams.get('importance')).toBe('0');
       const results = page.getByRole('main', { name: '搜索结果' });
       await expect(results.getByRole('link').first()).toContainText('报道 1');
-      const resultField = results.getByPlaceholder('搜索报道标题或正文');
+      const resultField = page.getByPlaceholder(placeholder);
       await expect(resultField).toHaveValue('利率');
       expect((await resultField.boundingBox())!.y).toBeCloseTo(inputTop, 0);
       await page.goBack();
@@ -1087,6 +1265,26 @@ for (const mobile of [false, true]) {
       await keyword.fill('报道');
       await activate(page.getByRole('button', { name: '高级筛选' }));
       const source = page.getByRole('button', { name: /^来源，/ });
+      await expect(source).toBeVisible();
+      const layout = await page.locator('#reader-filters').evaluate((grid) => {
+        const rows = new Map<number, string[]>();
+        for (const field of grid.children) {
+          const label =
+            field.getAttribute('aria-label')?.split('，')[0] ??
+            field.querySelector('input')?.getAttribute('aria-label');
+          const top = field.getBoundingClientRect().top;
+          rows.set(top, [...(rows.get(top) ?? []), label ?? '']);
+        }
+        return [...rows.values()];
+      });
+      expect(layout).toEqual(
+        mobile
+          ? [['类别', '提及行业'], ['规则重要性', '来源'], ['首次记录日期范围'], ['排序']]
+          : [
+              ['类别', '提及行业', '规则重要性'],
+              ['来源', '首次记录日期范围', '排序'],
+            ],
+      );
       await activate(source);
       const option = page.getByRole('button', { name: '华尔街见闻快讯', exact: true });
       if (mobile) await option.tap();
@@ -1118,8 +1316,7 @@ for (const mobile of [false, true]) {
       await activate(resultRow);
       await page.reload();
       await expect(page.getByText(report(41).content)).toBeVisible();
-      if (mobile) await page.goBack();
-      else await activate(page.getByRole('button', { name: '返回搜索结果' }));
+      await page.goBack();
       await expect(page).toHaveURL(resultsUrl);
       await expect(resultRow).toBeFocused();
       await expect.poll(() => top(resultRow)).toBeCloseTo(resultTop, 0);
@@ -1206,9 +1403,14 @@ test('长文换篇从篇首开始，等待跨页续载时可以直接返回', as
   }
   const heading = page.getByRole('heading', { name: '报道 29' });
   await expect(next).toBeEnabled();
+  const pagerBox = (await next.boundingBox())!;
+  const articleBox = (await page.locator('.report-page').boundingBox())!;
+  expect(pagerBox.x + pagerBox.width).toBeCloseTo(articleBox.x + articleBox.width, 0);
+  expect(pagerBox.y).toBeGreaterThan(page.viewportSize()!.height * 0.8);
   await heading.press('End');
   await expect(heading).not.toBeInViewport();
   await expect(next).toBeInViewport();
+  expect((await next.boundingBox())!.y).toBeCloseTo(pagerBox.y, 0);
   await next.press('Enter');
   await expect(page.getByRole('heading', { name: '报道 30' })).toBeInViewport();
   await expect(next).toBeEnabled();
@@ -1315,9 +1517,16 @@ test('正式策略下使用同源字体，颜色跟随系统并尊重已保存�
   await expect(filter).toHaveCSS('border-top-width', '0px');
   await page.getByRole('textbox', { name: '首次记录日期范围' }).fill('2026-11-10 至 2026-11-12');
   await filter.click();
-  await page.getByRole('textbox', { name: '搜索报道标题或正文' }).focus();
   await page.mouse.move(0, 0);
+  await expect(filter).toHaveAttribute('aria-expanded', 'false');
+  await expect(filter).toBeFocused();
   await expect(overlay).toHaveCSS('opacity', '0');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(filter).toBeFocused();
+  await expect(overlay).not.toHaveCSS('opacity', '0');
+  await filter.press('Enter');
+  await expect(filter).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('html')).not.toHaveAttribute('data-csp-error', /.+/);
 });
 
@@ -1344,7 +1553,10 @@ test('冷启动列表和直接打开、刷新详情均保留地址和初始焦�
   await page.reload();
   await expect(page.getByText(report(41).content)).toBeVisible();
   await expect(page).toHaveURL(/\/finevent\/news\/41$/);
-  await page.getByRole('button', { name: '返回报道列表' }).click();
+  await page
+    .getByRole('navigation', { name: '主导航' })
+    .getByRole('link', { name: '报道' })
+    .click();
   await expect(page).toHaveURL(/\/finevent\/news$/);
   await page.goBack();
   await expect(page).toHaveURL('about:blank');
@@ -1454,7 +1666,7 @@ test('直接打开结果链接时原地换成带条件的搜索页，退出回�
   await expect(results).toBeVisible();
   const directEntry = await historyEntry(page);
   await expect(results.getByRole('button', { name: '返回搜索页' })).toHaveCount(0);
-  await results.getByRole('button', { name: '修改搜索，当前关键词：abc' }).click();
+  await page.getByRole('banner').getByRole('button', { name: '修改搜索，当前关键词：abc' }).click();
   const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
   await expect(field).toHaveValue('abc');
   expect(await historyEntry(page)).toEqual(directEntry);
@@ -1468,13 +1680,49 @@ test('直接打开结果链接时原地换成带条件的搜索页，退出回�
 test('只按条件搜索时，结果页保留空的关键词入口并可直接编辑原筛选', async ({ page }) => {
   await feed(page, false);
   await page.goto('./news/results?importance=3');
-  const results = page.getByRole('main', { name: '搜索结果' });
-  await expect(results.getByPlaceholder('搜索报道标题或正文')).toHaveValue('');
-  await results.getByRole('button', { name: '修改搜索条件' }).press('Enter');
+  const header = page.getByRole('banner');
+  await expect(header.getByPlaceholder('按 / 搜索报道')).toHaveValue('');
+  await header.getByRole('button', { name: '修改搜索条件' }).press('Enter');
   const input = page.getByRole('textbox', { name: '搜索报道标题或正文' });
   await expect(input).toBeFocused();
   await expect(input).toHaveValue('');
   await expect(page.getByRole('button', { name: '规则重要性，重要' })).toBeVisible();
+});
+
+test('桌面斜杠打开或聚焦搜索，保留弹层、文字输入和原历史记录', async ({ page }) => {
+  await feed(page, false);
+  await page.goto('./news/1');
+  const header = page.getByRole('banner');
+  await expect(header.getByPlaceholder('按 / 搜索报道')).toBeVisible();
+  const record = page.getByRole('link', { name: '查看详情' });
+  await record.click();
+  const dialog = page.getByRole('dialog', { name: '收录记录' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('/');
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(record).toBeFocused();
+  await page.keyboard.press('/');
+  const keyword = page.getByRole('textbox', { name: '搜索报道标题或正文' });
+  await expect(keyword).toBeFocused();
+  const searchEntry = await historyEntry(page);
+  await keyword.fill('降准');
+  const filters = page.getByRole('button', { name: '高级筛选' });
+  await filters.press('Enter');
+  await filters.press('/');
+  await expect(keyword).toBeFocused();
+  await expect(keyword).toHaveValue('降准');
+  expect(await historyEntry(page)).toEqual(searchEntry);
+  await keyword.press('/');
+  await expect(keyword).toHaveValue('降准/');
+  await keyword.press('Enter');
+  await expect(page.getByRole('main', { name: '搜索结果' })).toBeVisible();
+  await page.keyboard.press('/');
+  await expect(keyword).toBeFocused();
+  await expect(keyword).toHaveValue('降准/');
+  expect(await historyEntry(page)).toEqual({ ...searchEntry, length: searchEntry.length + 1 });
+  await page.goBack();
+  await expect(page).toHaveURL(/\/news\/1$/);
 });
 
 test('桌面可从历史词行末直接删除，保留搜索输入和其他记录', async ({ page }) => {
@@ -1508,7 +1756,105 @@ test('桌面可从历史词行末直接删除，保留搜索输入和其他记�
   expect(new URL(page.url()).searchParams.get('q')).toBe('降准公告');
 });
 
-test('正文迟到时保留读者已移至返回按钮的焦点', async ({ page }) => {
+test('桌面按钮刷新过程中仅在按钮上反馈，列表顶端不显示下拉控件', async ({ page }) => {
+  await feed(page, false);
+  await page.goto('./news');
+  const button = page.getByRole('button', { name: '刷新报道' });
+  await expect(button).toBeEnabled();
+  const response = Promise.withResolvers<void>();
+  await page.route(
+    /\/api\/v1\/news(?:\?.*)?$/,
+    async (r) => {
+      await response.promise;
+      await r.fallback();
+    },
+    { times: 1 },
+  );
+  const indicatorVisible = page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const start = performance.now();
+        function check() {
+          const control = document.querySelector('.var-pull-refresh__control');
+          if (
+            control &&
+            control.getBoundingClientRect().bottom >
+              control.parentElement!.getBoundingClientRect().top + 1
+          )
+            resolve(true);
+          else if (performance.now() - start > 1600) resolve(false);
+          else requestAnimationFrame(check);
+        }
+        check();
+      }),
+  );
+  await button.click();
+  try {
+    await expect(button).toBeDisabled();
+  } finally {
+    response.resolve();
+  }
+  await expect(button).toBeEnabled();
+  expect(await indicatorVisible).toBe(false);
+});
+
+test('桌面列表在滚动区右下角刷新，主导航跨列表、搜索和详情保持可用', async ({ page }) => {
+  const requests = await feed(page, false);
+  await page.goto('./news');
+  const nav = page.getByRole('navigation', { name: '主导航' });
+  const header = page.getByRole('banner');
+  const search = header.getByRole('button', { name: '搜索报道标题或正文' });
+  const list = page.getByRole('main', { name: '报道列表' });
+  const refresh = list.getByRole('button', { name: '刷新报道' });
+  await expect(refresh).toBeEnabled();
+  const box = (await refresh.boundingBox())!;
+  expect(box.y).toBeGreaterThan(page.viewportSize()!.height * 0.8);
+  const row = list.getByRole('link').nth(17);
+  const brand = header.getByRole('link', { name: /返回报道/ });
+  const category = nav.getByRole('link', { name: '报道' });
+  for (const width of [850, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [mark, link, field, content] = await Promise.all([
+      brand.boundingBox(),
+      category.boundingBox(),
+      search.boundingBox(),
+      row.boundingBox(),
+    ]);
+    expect(content!.width).toBe(Math.min(880, width - 48));
+    expect(mark!.x).toBeCloseTo(content!.x, 0);
+    expect(link!.x).toBeGreaterThan(mark!.x + mark!.width);
+    expect(field!.x).toBeGreaterThan(link!.x + link!.width);
+    expect(field!.y).toBeLessThan(mark!.y + mark!.height);
+  }
+  const alignedBox = (await refresh.boundingBox())!;
+  await row.scrollIntoViewIfNeeded();
+  const column = (await row.boundingBox())!;
+  expect(alignedBox.x + alignedBox.width).toBeCloseTo(column.x + column.width, 0);
+  expect((await refresh.boundingBox())!.y).toBeCloseTo(alignedBox.y, 0);
+  await refresh.click();
+  await expect.poll(requests).toBe(2);
+  await row.scrollIntoViewIfNeeded();
+  const offset = await list.evaluate((el) => el.scrollTop);
+  await search.press('Enter');
+  const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
+  await expect(field).toBeFocused();
+  await expect(header.getByRole('textbox', { name: '搜索报道标题或正文' })).toBeFocused();
+  await expect(category).not.toHaveAttribute('aria-current');
+  await field.fill('报道');
+  await field.press('Enter');
+  await expect(page.getByRole('main', { name: '搜索结果' })).toBeVisible();
+  await header.getByRole('button', { name: /修改搜索/ }).click();
+  await expect(field).toHaveValue('报道');
+  await page.goBack();
+  await expect(list).toBeVisible();
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeCloseTo(offset, 0);
+  await row.click();
+  await expect(nav.getByRole('link', { name: '报道' })).toHaveAttribute('aria-current', 'location');
+  await expect(page.getByRole('button', { name: '返回报道列表' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '下一篇' })).toHaveText('');
+});
+
+test('正文迟到时保留读者已移至桌面主导航的焦点', async ({ page }) => {
   await feed(page);
   const response = Promise.withResolvers<void>();
   await page.route('**/api/v1/news/1', async (route) => {
@@ -1519,7 +1865,7 @@ test('正文迟到时保留读者已移至返回按钮的焦点', async ({ page 
   const row = page.getByRole('link', { name: /报道 1\b/ });
   await row.press('Enter');
   await expect(page.getByRole('heading', { name: report(1).title })).toBeFocused();
-  const back = page.getByRole('button', { name: '返回报道列表' });
+  const back = page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '报道' });
   await back.focus();
   response.resolve();
   await expect(page.getByText(report(1).content)).toBeVisible();
@@ -1639,6 +1985,39 @@ test.describe('手机列表手势', () => {
     await expect(entry).toBeFocused();
     await expect(page).toHaveURL(/\/news$/);
     await expect(search).toHaveCount(0);
+  });
+
+  test('触摸过的报道经过吸顶栏时，仍可点中上方的栏目', async ({ page }) => {
+    await feed(page, false);
+    await page.goto('./news');
+    const list = page.getByRole('main', { name: '报道列表' });
+    const row = list.getByRole('link').nth(10);
+    const tab = list.getByRole('tab', { name: '重要' });
+    await row.scrollIntoViewIfNeeded();
+    const box = (await row.boundingBox())!;
+    const input = await page.context().newCDPSession(page);
+    await input.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+    });
+    await expect(row.locator('.var-ripple')).toBeAttached();
+    await input.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await input.detach();
+    const button = (await tab.boundingBox())!;
+    const x = button.x + button.width / 2;
+    const y = button.y + button.height / 2;
+    await list.evaluate((el, delta) => el.scrollBy(0, delta), box.y + box.height / 2 - y);
+    const covered = (await row.boundingBox())!;
+    expect(covered.y).toBeLessThan(y);
+    expect(covered.y + covered.height).toBeGreaterThan(y);
+    expect(
+      await tab.evaluate((el, point) => el.contains(document.elementFromPoint(...point)), [
+        x,
+        y,
+      ] as const),
+    ).toBe(true);
+    await page.touchscreen.tap(x, y);
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
   });
 
   test('短拉和斜滑不刷新，顶部完整下拉只发一次请求', async ({ page }) => {

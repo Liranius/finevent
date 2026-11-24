@@ -1,17 +1,13 @@
-<script lang="ts">
-// Only IDs and the originating feed's cursor and filters travel with the detail history entry.
-export type ArticleSequence = { ids: number[]; cursor: string; query: string };
-</script>
-
 <script setup lang="ts">
-import { Button as VarButton } from '@varlet/ui';
+import { Button as VarButton, Icon as VarIcon } from '@varlet/ui';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { api, ApiError } from '../api';
 import type { NewsPage } from '../news';
+import type { ArticleSequence } from '../workspace-navigation';
 
-const props = defineProps<{ ready: boolean }>();
+const props = defineProps<{ ready: boolean; desktop: boolean }>();
 const emit = defineEmits<{ keyboardTurn: [id: number]; expired: [] }>();
 const router = useRouter();
 const route = useRoute();
@@ -102,15 +98,25 @@ onBeforeUnmount(() => {
       :disabled="!ready || !!pending || index === 0"
       :loading="pending === -1"
       aria-keyshortcuts="K"
+      :round="desktop"
+      :text="!desktop"
+      :type="desktop ? undefined : 'primary'"
+      title="上一篇"
+      aria-label="上一篇"
       @click="turn(-1, $event)"
-      >上一篇</VarButton
-    >
+      ><VarIcon name="chevron-left" aria-hidden="true"
+    /></VarButton>
     <VarButton
       :disabled="!ready || !!pending || !hasNext"
       :loading="pending === 1"
       aria-keyshortcuts="J"
+      :round="desktop"
+      :text="!desktop"
+      :type="desktop ? undefined : 'primary'"
+      title="下一篇"
+      aria-label="下一篇"
       @click="turn(1, $event)"
-      >下一篇</VarButton
-    >
+      ><VarIcon name="chevron-right" aria-hidden="true"
+    /></VarButton>
   </nav>
 </template>

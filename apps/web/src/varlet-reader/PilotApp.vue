@@ -4,18 +4,30 @@ import {
   Button as VarButton,
   Icon as VarIcon,
   Input as VarInput,
+  Link as VarLink,
   Loading as VarLoading,
 } from '@varlet/ui';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { api } from '../api';
-import { sectionBack } from '../workspace-navigation';
+import { returnToList, sectionBack } from '../workspace-navigation';
+import ReportSearchEntry from './ReportSearchEntry.vue';
 
 const router = useRouter();
 const route = useRoute();
 const back = computed(() => sectionBack(router, route));
 const title = computed(() => (route.name === 'calendar-event' ? '关联日程' : '报道'));
+const reportsCurrent = computed(() =>
+  route.name === 'news' ? 'page' : route.name === 'news-detail' ? 'location' : undefined,
+);
+function openReports(event: Event) {
+  if (route.name === 'news-detail') {
+    // The shared header stays mounted. Release its focus so the returning list can focus the row.
+    (event.currentTarget as HTMLAnchorElement).blur();
+    returnToList(router, 'news');
+  } else void router.push({ name: 'news' });
+}
 const signedIn = ref(false);
 const checking = ref(true);
 const sessionFailed = ref(false);
@@ -63,17 +75,86 @@ async function login() {
     busy.value = false;
   }
 }
+function searchShortcut(event: KeyboardEvent) {
+  if (
+    event.key !== '/' ||
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.repeat ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    route.query.panel ||
+    (event.target instanceof HTMLElement &&
+      (event.target.isContentEditable ||
+        event.target.closest('input, textarea, select, [aria-modal="true"], .var-menu__menu')))
+  )
+    return;
+  // Use the displayed search control so results follow the same history as a click.
+  const controls = document.querySelectorAll<HTMLElement>(
+    'button[aria-keyshortcuts="/"], #reader-desktop-search input',
+  );
+  const control = Array.from(controls).find(
+    (el) => !el.closest('[inert]') && el.getClientRects().length,
+  );
+  if (!control) return;
+  event.preventDefault();
+  if (control instanceof HTMLInputElement) control.focus();
+  else control.click();
+}
 onMounted(() => {
   applyAppearance();
   system.addEventListener('change', applyAppearance);
+  window.addEventListener('keydown', searchShortcut);
   void session();
 });
-onUnmounted(() => system.removeEventListener('change', applyAppearance));
+onUnmounted(() => {
+  system.removeEventListener('change', applyAppearance);
+  window.removeEventListener('keydown', searchShortcut);
+});
 </script>
 
 <template>
+  <header v-if="signedIn" class="desktop-header">
+    <VarAppBar type="surface" :elevation="0" class="desktop-topbar">
+      <template #left>
+        <div class="desktop-header-row">
+          <VarLink
+            class="reader-brand"
+            underline="none"
+            text-color="inherit"
+            :href="router.resolve({ name: 'news' }).href"
+            aria-label="Finevent（财事），返回报道"
+            @click.exact.prevent="openReports"
+          >
+            <img :src="'/finevent/icon.svg'" width="30" height="30" alt="" />Finevent（财事）
+          </VarLink>
+          <nav aria-label="主导航">
+            <VarLink
+              class="desktop-destination"
+              underline="none"
+              :type="reportsCurrent ? 'primary' : 'default'"
+              :href="router.resolve({ name: 'news' }).href"
+              :aria-current="reportsCurrent"
+              @click.exact.prevent="openReports"
+              >报道</VarLink
+            >
+          </nav>
+          <div id="reader-desktop-search">
+            <ReportSearchEntry
+              v-if="route.name === 'news-detail' || route.name === 'calendar-event'"
+              desktop
+              label="搜索报道标题或正文"
+              @open="router.push({ name: 'news-search' })"
+            />
+          </div>
+        </div>
+      </template>
+    </VarAppBar>
+  </header>
   <VarAppBar
     v-if="!signedIn || route.name === 'news-detail' || route.name === 'calendar-event'"
+    :class="{ 'phone-detail-bar': signedIn }"
     type="surface"
     safe-area-top
     :title="signedIn ? title : 'Finevent（财事）'"
@@ -84,11 +165,13 @@ onUnmounted(() => system.removeEventListener('change', applyAppearance));
       /></VarButton>
     </template>
   </VarAppBar>
-  <RouterView
-    v-if="signedIn"
-    :key="route.name === 'calendar-event' ? route.fullPath : 'reports'"
-    @expired="signedIn = false"
-  />
+  <RouterView v-if="signedIn" v-slot="{ Component }">
+    <component
+      :is="Component"
+      :key="route.name === 'calendar-event' ? route.fullPath : 'reports'"
+      @expired="signedIn = false"
+    />
+  </RouterView>
   <main v-else class="login">
     <VarLoading v-if="checking" aria-label="检查登录状态" />
     <div v-else-if="sessionFailed" role="alert">

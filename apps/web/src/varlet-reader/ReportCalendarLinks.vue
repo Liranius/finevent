@@ -34,7 +34,9 @@ import type { CalendarLink, CalendarLinkPage } from '../calendar-links';
 import { newsTime, type NewsDetail, type NewsEntry } from '../news';
 import LinkedEventInfo from './LinkedEventInfo.vue';
 import { restoreReportFocus, useModalBackground, useReportPanels } from './report-panels';
+import ReportInlineAction from './ReportInlineAction.vue';
 import ReportPanel from './ReportPanel.vue';
+import ReportRecheckAlert from './ReportRecheckAlert.vue';
 
 const VarDialog = Dialog.Component;
 const VarSnackbar = Snackbar.Component;
@@ -54,11 +56,17 @@ const links = ref<CalendarLink[]>();
 const problem = ref('');
 const actionError = ref('');
 const notice = ref('');
-const showUnlinked = ref(false);
+const snackbarText = ref('');
+const snackbarOpen = ref(false);
+function notifySaved(text: string) {
+  snackbarText.value = text;
+  snackbarOpen.value = true;
+}
 const steps = {
   'link-search': '查找日程',
   'link-confirm': '核对关联',
   'link-edit': '编辑关联',
+  'link-evidence': '确认时的依据',
   'link-remove': '解除关联',
   'link-menu': '关联操作',
 } as const;
@@ -121,6 +129,7 @@ const saving = computed(() => writing.value || rechecking.value);
 onBeforeRouteUpdate(() => !writing.value);
 onBeforeRouteLeave(() => !writing.value);
 const conflict = ref(false);
+const reviewed = ref(false);
 const searching = ref(false);
 const busy = ref(false);
 let searchId = 0;
@@ -185,14 +194,24 @@ function choose(event: CalendarEvent, trigger: Event) {
 }
 watch(
   [phase, item, ready],
-  async ([step, id, loaded], _, onCleanup) => {
+  async ([step, id, loaded], [previous, previousId], onCleanup) => {
     let current = true;
     onCleanup(() => {
       current = false;
     });
     if (!loaded) return;
+    // Both panels belong to the same draft. Inspecting the frozen evidence
+    // must preserve the versions under review, unsaved text and any conflict.
+    if (
+      id === previousId &&
+      chosen.value &&
+      (step === 'link-evidence' || previous === 'link-evidence') &&
+      (step === 'link-edit' || step === 'link-confirm' || step === 'link-evidence')
+    )
+      return;
     actionError.value = '';
     conflict.value = false;
+    reviewed.value = false;
     if (!step) {
       if (afterSave) {
         await nextTick();
@@ -249,13 +268,16 @@ async function reread() {
     news.value = article.item;
     chosen.value = detail.event;
     links.value = page.items ?? [];
-    editing.value = links.value.find((link) => link.event.id === detail.event.id);
+    const latest = links.value.find((link) => link.event.id === detail.event.id);
+    if (latest && latest.note !== editing.value?.note) basis.value = latest.note;
+    editing.value = latest;
+    reviewed.value = true;
     conflict.value = false;
     actionError.value = '';
     if (phase.value === 'link-remove' && !editing.value) {
       afterSave = 'link-add';
       close(true);
-      showUnlinked.value = true;
+      notifySaved('关联已解除。');
     }
   } catch (e) {
     if (!disposed && route.fullPath === origin) actionError.value = message(e);
@@ -291,8 +313,7 @@ async function save() {
     if (!disposed && route.fullPath === submitted) {
       afterSave = remove ? 'link-add' : 'linked-event-' + event.id;
       close(true);
-      if (remove) showUnlinked.value = true;
-      else notice.value = '关联已确认。';
+      notifySaved(remove ? '关联已解除。' : '关联已确认。');
     }
   } catch (e) {
     if (!disposed && route.fullPath === submitted) {
@@ -364,8 +385,8 @@ onUnmounted(() => {
       {{ problem }} <VarButton text @click="load">重试读取关联</VarButton>
     </VarAlert>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <VarSnackbar v-model:show="showUnlinked" position="bottom"
-      ><span role="status">关联已解除。</span></VarSnackbar
+    <VarSnackbar v-model:show="snackbarOpen" position="bottom"
+      ><span role="status">{{ snackbarText }}</span></VarSnackbar
     >
 
     <p v-if="!links && busy" role="status">正在读取关联…</p>
@@ -449,7 +470,9 @@ onUnmounted(() => {
       :ready="sheet === 'link-search' ? !!results : !!chosen"
       @back="close()"
     >
-      <p v-if="actionError" role="alert">{{ actionError }}</p>
+      <p v-if="actionError && (sheet === 'link-search' || !chosen)" role="alert">
+        {{ actionError }}
+      </p>
       <p v-else-if="sheet !== 'link-search' && !chosen" role="status">正在读取日程…</p>
       <div v-if="sheet === 'link-search'">
         <form class="link-search" role="search" aria-label="查找日程" @submit.prevent="search()">
@@ -512,14 +535,15 @@ onUnmounted(() => {
         <p>核对报道第 {{ news.version }} 版 · {{ news.title }}</p>
         <p class="byline">请核对国家、指标、发布月份或基金代码。</p>
         <p v-if="news.version !== article.version" class="story-text">{{ news.content }}</p>
-        <details v-if="editing">
-          <summary>确认时的依据 · {{ newsTime(editing.confirmed_at) }}</summary>
-          <p>报道第 {{ editing.news_snapshot.version }} 版 · {{ editing.news_snapshot.title }}</p>
-          <p class="story-text">{{ editing.news_snapshot.content || '来源未提供正文' }}</p>
-          <h4>{{ editing.event_snapshot.title }}</h4>
-          <LinkedEventInfo :event="editing.event_snapshot" source-label="确认时的日程原文" />
-          <p>人工依据：{{ editing.note }}</p>
-        </details>
+        <ReportInlineAction
+          v-if="editing"
+          id="open-link-evidence"
+          aria-haspopup="dialog"
+          :disabled="saving"
+          @activate="open('link-evidence', $event, editing.event.id)"
+        >
+          确认时的依据 · {{ newsTime(editing.confirmed_at) }}
+        </ReportInlineAction>
         <VarInput
           v-model="basis"
           variant="outlined"
@@ -528,12 +552,36 @@ onUnmounted(() => {
           aria-label="关联依据"
           :maxlength="1000"
         />
+        <ReportRecheckAlert
+          v-if="conflict || (editing?.changed && !reviewed)"
+          :message="actionError"
+          :busy="saving"
+          @refresh="reread"
+        />
+        <VarAlert v-else-if="actionError" type="danger" variant="tonal" role="alert">{{
+          actionError
+        }}</VarAlert>
         <VarButton text :disabled="saving" @click="close()">取消核对</VarButton>
         <VarButton native-type="submit" type="primary" :disabled="!canSave">确认关联</VarButton>
       </form>
-      <VarButton v-if="conflict" text :disabled="saving" @click="reread"
-        >读取最新版本并核对</VarButton
-      >
+    </ReportPanel>
+    <ReportPanel
+      :show="phase === 'link-evidence'"
+      title="确认时的依据"
+      step="link-evidence"
+      :ready="!!editing"
+      @back="close()"
+    >
+      <template v-if="editing">
+        <p>确认时间 · {{ newsTime(editing.confirmed_at) }}</p>
+        <p>报道第 {{ editing.news_snapshot.version }} 版 · {{ editing.news_snapshot.title }}</p>
+        <p class="story-text">{{ editing.news_snapshot.content || '来源未提供正文' }}</p>
+        <h3>{{ editing.event_snapshot.title }}</h3>
+        <LinkedEventInfo :event="editing.event_snapshot" source-label="确认时的日程原文" />
+        <p>人工依据：{{ editing.note }}</p>
+      </template>
+      <p v-else-if="actionError || problem" role="alert">{{ actionError || problem }}</p>
+      <p v-else role="status">正在读取确认时的依据…</p>
     </ReportPanel>
     <VarDialog
       :show="phase === 'link-remove'"
@@ -551,10 +599,8 @@ onUnmounted(() => {
       <p v-if="chosen">解除这篇报道与「{{ chosen.title }}」的关联？日程和提醒会保留。</p>
       <p v-else-if="!actionError" role="status">正在读取关联…</p>
       <p v-if="editing">人工依据：{{ editing.note }} · {{ newsTime(editing.confirmed_at) }}</p>
-      <p v-if="actionError" role="alert">{{ actionError }}</p>
-      <VarButton v-if="conflict" text :disabled="saving" @click="reread"
-        >读取最新版本并核对</VarButton
-      >
+      <ReportRecheckAlert v-if="conflict" :message="actionError" :busy="saving" @refresh="reread" />
+      <p v-else-if="actionError" role="alert">{{ actionError }}</p>
     </VarDialog>
   </section>
 </template>
