@@ -121,7 +121,7 @@ export default defineConfig({
       'Cache-Control': 'no-cache',
     },
     proxy: {
-      '^/finevent/api/v1/(?:session|login|logout|ai|calendar-link-search|calendar/[a-f0-9]{32}(?:/news-links)?|news(?:/meta|/[1-9][0-9]*(?:/analysis|/calendar-links(?:/[a-f0-9]{32})?)?)?)(?:\\?|$)':
+      '^/finevent/api/v1/(?:session|login|logout|ai|calendar-link-search|calendar/[a-f0-9]{32}(?:/news-links)?|news(?:/meta|/changes|/[1-9][0-9]*(?:/analysis|/calendar-links(?:/[a-f0-9]{32})?)?)?)(?:\\?|$)':
         process.env.FINEVENT_API_TARGET ?? 'http://127.0.0.1:8787',
     },
   },

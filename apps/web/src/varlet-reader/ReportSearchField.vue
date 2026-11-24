@@ -2,7 +2,7 @@
 import { Icon as VarIcon, Input as VarInput } from '@varlet/ui';
 import { ref } from 'vue';
 
-withDefaults(defineProps<{ size?: 'normal' | 'small'; clearable?: boolean }>(), {
+withDefaults(defineProps<{ size?: 'normal' | 'small'; clearable?: boolean; desktop?: boolean }>(), {
   size: 'small',
   clearable: true,
 });
@@ -40,7 +40,7 @@ defineExpose({ focus });
     :is-show-form-details="false"
     :clearable="clearable"
     aria-label="搜索报道标题或正文"
-    placeholder="搜索报道标题或正文"
+    :placeholder="desktop ? '按 / 搜索报道' : '搜索报道标题或正文'"
     enterkeyhint="search"
     autocomplete="off"
     @click="focus"

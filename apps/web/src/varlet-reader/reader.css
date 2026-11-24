@@ -12,6 +12,8 @@ body {
 }
 
 #app {
+  --reader-column: 100%;
+
   height: 100dvh;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -22,6 +24,11 @@ body {
   overscroll-behavior-y: contain;
 }
 
+.desktop-header,
+.feed-refresh.var-button {
+  display: none;
+}
+
 .reader-list {
   min-height: 0;
   grid-row: 1 / -1;
@@ -29,15 +36,12 @@ body {
 }
 
 .feed-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   background: var(--color-body);
 }
 
 .feed-search-entry,
 .search-page {
-  width: min(100%, 52rem);
+  width: var(--reader-column);
   margin-inline: auto;
   padding: 0.5rem 1rem 0;
 }
@@ -90,11 +94,7 @@ body {
 .article-pager {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   gap: 0.5rem;
-  width: min(100%, 52rem);
-  margin-inline: auto;
-  padding: 0.5rem 1rem max(0.5rem, env(safe-area-inset-bottom));
 }
 
 .article-pager p {
@@ -102,17 +102,16 @@ body {
   margin: 0;
 }
 
-@media (pointer: fine) {
-  .article-pager {
-    justify-content: flex-end;
-  }
-}
-
 .reading-column {
-  max-width: 52rem;
+  width: var(--reader-column);
   margin-inline: auto;
   padding-bottom: max(24px, env(safe-area-inset-bottom));
   overflow-wrap: anywhere;
+}
+
+#reader-feed-panel {
+  /* Keep positioned Varlet ripple targets beneath the sticky toolbar. */
+  isolation: isolate;
 }
 
 .feed-heading,
@@ -125,21 +124,37 @@ body {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  width: min(100%, 52rem);
+  width: var(--reader-column);
   margin-inline: auto;
   padding-block: 0.5rem;
 }
 
 @media (width < 850px) {
-  .feed-toolbar {
-    display: contents;
+  .article-pager {
+    --button-border-radius: 0px;
+
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+    background: var(--app-bar-surface-color);
+    border-top: var(--app-bar-surface-border-bottom);
+  }
+
+  .article-pager > button {
+    min-height: calc(50px + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .article-pager > button + button {
+    border-inline-start: var(--app-bar-surface-border-bottom);
+  }
+
+  .article-pager p {
+    grid-column: 1 / -1;
   }
 
   .feed-heading {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    background: var(--color-body);
     overflow-x: clip;
   }
 
@@ -247,9 +262,14 @@ body {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.search-fields p,
-.search-wide {
+.search-fields > p {
   grid-column: 1 / -1;
+}
+
+@media (width < 850px) {
+  .search-wide {
+    grid-column: 1 / -1;
+  }
 }
 
 .search-fields input {
@@ -283,6 +303,12 @@ body {
   margin-inline: 0.6em 0;
 }
 
+.report-read-marker {
+  color: var(--color-primary);
+  margin-inline-start: 0.6em;
+  white-space: nowrap;
+}
+
 @media (width < 850px) {
   .report-industries {
     display: none;
@@ -295,9 +321,129 @@ h1 {
   line-height: 1.35;
 }
 
-@media (pointer: coarse) {
-  .feed-refresh {
+@media (width >= 850px) {
+  .search-fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .search-filter-toggle[aria-expanded='false']:not(:hover, :focus-visible) {
+    --hover-overlay-focusing-opacity: 0;
+  }
+
+  #app {
+    --reader-column: min(880px, calc(100vw - 48px));
+  }
+
+  .reader-scroll {
+    scrollbar-gutter: stable both-edges;
+  }
+
+  .desktop-header {
+    display: grid;
+    grid-template-columns: var(--reader-column);
+    justify-content: center;
+    position: relative;
+    z-index: 2;
+    background: var(--app-bar-surface-color);
+    border-bottom: var(--app-bar-surface-border-bottom);
+  }
+
+  .desktop-topbar {
+    --app-bar-left-gap: 0px;
+    --app-bar-height: 72px;
+  }
+
+  .desktop-header-row {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    width: var(--reader-column);
+  }
+
+  .desktop-header .reader-brand {
+    gap: 0.5rem;
+    min-height: 44px;
+    font-family: Georgia, 'Noto Serif SC', serif;
+    font-size: 1.5rem;
+    font-weight: 600;
+  }
+
+  .desktop-destination {
+    min-height: 40px;
+    padding-inline: 1rem;
+    border-radius: 999px;
+  }
+
+  .desktop-destination[aria-current] {
+    background: var(--color-primary-container);
+    font-weight: 600;
+  }
+
+  .desktop-header a:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  #reader-desktop-search {
+    flex: 1;
+    min-width: 0;
+  }
+
+  #reader-desktop-search > .feed-search-control,
+  #reader-desktop-search .recent-search-field {
+    max-width: 270px;
+  }
+
+  .feed-heading,
+  .feed-day,
+  .search-page,
+  .reading-column.report-body {
+    padding-inline: 0;
+  }
+
+  .report-link {
+    --cell-padding: 10px 0;
+    --cell-border-left: 0px;
+    --cell-border-right: 0px;
+  }
+
+  .phone-detail-bar {
     display: none;
+  }
+
+  .reader-list,
+  .search-workspace {
+    grid-row: 2;
+    margin-block-start: 0;
+  }
+
+  .feed-refresh.var-button,
+  .article-pager {
+    position: fixed;
+    z-index: 1;
+    bottom: max(1rem, env(safe-area-inset-bottom));
+    right: calc((100vw - var(--reader-column)) / 2);
+  }
+
+  .feed-refresh.var-button {
+    display: inline-flex;
+  }
+
+  .article-pager {
+    width: auto;
+    max-width: calc(100% - 3rem);
+    padding: 0;
+    justify-content: flex-end;
+    pointer-events: none;
+  }
+
+  .article-pager > * {
+    pointer-events: auto;
+  }
+
+  #reader-feed-panel,
+  .reader-detail:has(.article-pager) .report-page {
+    padding-bottom: calc(3.5rem + max(1rem, env(safe-area-inset-bottom)));
   }
 }
 
@@ -307,7 +453,7 @@ h1 {
 }
 
 .report-page {
-  width: min(880px, calc(100% - 48px));
+  width: var(--reader-column);
   margin-inline: auto;
   padding-block: 28px max(2rem, env(safe-area-inset-bottom));
   overflow-wrap: anywhere;
@@ -614,10 +760,21 @@ h1 {
 }
 
 .report-link {
+  --ripple-color: var(--menu-option-text-color);
+
   display: block;
   scroll-margin-block-start: var(--feed-header-height, 0);
   text-decoration: none;
   color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.report-just-read {
+  background: color-mix(
+    in srgb,
+    var(--menu-option-text-color) calc(var(--hover-overlay-opacity) * 100%),
+    transparent
+  );
 }
 
 .report-link:focus-visible {

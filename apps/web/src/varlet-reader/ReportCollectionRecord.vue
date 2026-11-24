@@ -16,14 +16,16 @@ import {
   type NewsMeta,
 } from '../news';
 import { useReportPanels } from './report-panels';
+import ReportInlineAction from './ReportInlineAction.vue';
 import ReportPanel from './ReportPanel.vue';
 import ReportSourceLink from './ReportSourceLink.vue';
 
 const props = defineProps<{
   detail: NewsDetail;
   topics?: Pick<NewsMeta, 'categories' | 'industries'>;
+  topicsFailed: boolean;
 }>();
-const emit = defineEmits<{ keyboardOpen: [id: number] }>();
+const emit = defineEmits<{ keyboardOpen: [id: number]; retryTopics: [] }>();
 const {
   view,
   visible,
@@ -96,13 +98,21 @@ function rememberLink(event: MouseEvent, relatedId?: number) {
       </section>
       <section>
         <h3>规则依据</h3>
+        <p
+          v-if="topicsFailed && (rules?.categories?.length || rules?.industries?.length)"
+          role="alert"
+        >
+          暂时无法读取分类名称。<ReportInlineAction @activate="emit('retryTopics')"
+            >重试</ReportInlineAction
+          >
+        </p>
         <div class="record-labels">
-          <strong>
+          <strong v-if="!rules?.categories?.length || topics">
             {{
               rules ? topicNames(rules.categories, topics?.categories) || '未分类' : '分类处理中'
             }}
           </strong>
-          <span>
+          <span v-if="!rules?.industries?.length || topics">
             {{
               rules
                 ? topicNames(rules.industries, topics?.industries, '、') || '未匹配提及行业'

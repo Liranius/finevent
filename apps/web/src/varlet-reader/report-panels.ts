@@ -11,6 +11,7 @@ const reportPanels = [
   'link-search',
   'link-confirm',
   'link-edit',
+  'link-evidence',
   'link-remove',
   'link-menu',
   'quote',

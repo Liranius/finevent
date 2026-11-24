@@ -3,6 +3,7 @@ import type { Router, RouteLocationNormalizedLoaded } from 'vue-router';
 export interface ReaderPosition {
   lastSelected?: number;
   lastRead?: number;
+  readVisit?: string;
   focusRow?: boolean;
   rowTop?: number;
   anchorTime?: number;
@@ -10,6 +11,7 @@ export interface ReaderPosition {
   scrollTop?: number;
 }
 export type NewsNavigation = Record<string, ReaderPosition>;
+export type ArticleSequence = { ids: number[]; cursor: string; query: string; readVisit?: string };
 export interface CalendarNavigation {
   lastEvent?: string;
   rowTop?: number;

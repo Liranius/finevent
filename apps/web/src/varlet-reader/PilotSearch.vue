@@ -20,13 +20,9 @@ import PilotSearchSelect from './PilotSearchSelect.vue';
 import RecentSearchField from './RecentSearchField.vue';
 
 const emit = defineEmits<{ expired: [] }>();
+const props = defineProps<{ desktop: boolean }>();
 const route = useRoute();
 const router = useRouter();
-const viewport = matchMedia('(width >= 850px)');
-const desktop = ref(viewport.matches);
-function resize() {
-  desktop.value = viewport.matches;
-}
 function back() {
   returnToList(router, 'news');
 }
@@ -143,13 +139,11 @@ function clearFilters() {
   attempted.value = false;
 }
 onMounted(() => {
-  viewport.addEventListener('change', resize);
   if (invalid.value) void focusError();
   // A phone's Back action should reveal the saved form without reopening the keyboard.
-  else if (desktop.value || !router.options.history.state.returningToSearch) keyword.value?.focus();
+  else if (props.desktop || !router.options.history.state.returningToSearch) keyword.value?.focus();
 });
 onUnmounted(() => {
-  viewport.removeEventListener('change', resize);
   disposed = true;
 });
 </script>
@@ -164,48 +158,54 @@ onUnmounted(() => {
         @compositionstart="composing = true"
         @compositionend="composing = false"
       >
-        <div class="search-toolbar">
-          <VarButton
-            v-if="!desktop"
-            native-type="button"
-            text
-            round
-            aria-label="返回报道列表"
-            @click="back"
+        <Teleport to="#reader-desktop-search" :disabled="!desktop">
+          <div
+            class="search-toolbar"
+            @compositionstart="composing = true"
+            @compositionend="composing = false"
           >
-            <VarIcon name="arrow-left" aria-hidden="true" />
-          </VarButton>
-          <RecentSearchField
-            ref="keyword"
-            v-model="draft.q"
-            v-model:recent="recent"
-            :desktop="desktop"
-            @search="submit"
-            @back="back"
-          />
-          <VarButton
-            class="search-filter-toggle"
-            native-type="button"
-            type="primary"
-            text-color="var(--color-text)"
-            :round="!desktop"
-            text
-            aria-label="高级筛选"
-            :aria-expanded="expanded"
-            aria-controls="reader-filters"
-            @click="expanded = !expanded"
-          >
-            <template v-if="desktop">筛选</template>
-            <VarIcon v-else name="format-list-checkbox" aria-hidden="true" />
-          </VarButton>
-        </div>
+            <VarButton
+              v-if="!desktop"
+              native-type="button"
+              text
+              round
+              aria-label="返回报道列表"
+              @click="back"
+            >
+              <VarIcon name="arrow-left" aria-hidden="true" />
+            </VarButton>
+            <RecentSearchField
+              ref="keyword"
+              v-model="draft.q"
+              v-model:recent="recent"
+              :desktop="desktop"
+              @search="submit"
+              @back="back"
+            />
+            <VarButton
+              class="search-filter-toggle"
+              native-type="button"
+              type="primary"
+              text-color="var(--color-text)"
+              :round="!desktop"
+              text
+              aria-label="高级筛选"
+              :aria-expanded="expanded"
+              aria-controls="reader-filters"
+              @click="expanded = !expanded"
+            >
+              <template v-if="desktop">筛选</template>
+              <VarIcon v-else name="format-list-checkbox" aria-hidden="true" />
+            </VarButton>
+          </div>
+        </Teleport>
         <div v-if="expanded" id="reader-filters" class="search-fields">
           <p v-if="loading" role="status">正在读取筛选选项…</p>
           <p v-else-if="metaError" role="alert">
             {{ metaError }} <VarButton text @click="loadMeta">重试</VarButton>
           </p>
           <PilotSearchSelect
-            v-for="field in fields"
+            v-for="field in meta ? fields : []"
             :key="field.key"
             v-model="draft[field.key]"
             :label="field.label"
@@ -229,10 +229,10 @@ onUnmounted(() => {
               range-separator=" 至 "
               @update:model-value="Array.isArray($event) && setRange(...$event.map(String))"
             />
+            <p v-if="attempted && invalid" id="search-date-error" role="alert">
+              {{ invalid.message }}
+            </p>
           </div>
-          <p v-if="attempted && invalid" id="search-date-error" role="alert">
-            {{ invalid.message }}
-          </p>
           <PilotSearchSelect
             v-model="draft.order"
             class="search-wide"

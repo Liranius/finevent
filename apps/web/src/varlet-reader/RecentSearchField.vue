@@ -126,6 +126,7 @@ function finishHold(event: MouseEvent | TouchEvent, word: string) {
     <ReportSearchField
       ref="field"
       v-model="query"
+      :desktop="desktop"
       maxlength="100"
       @focus="active = true"
       @click="active = true"
