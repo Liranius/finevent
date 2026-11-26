@@ -27,15 +27,8 @@ const props = defineProps<{
   topicsFailed: boolean;
 }>();
 const emit = defineEmits<{ keyboardOpen: [id: number]; retryTopics: [] }>();
-const {
-  view,
-  visible,
-  item: selected,
-  panelRoute,
-  open,
-  close,
-  remember,
-} = useReportPanels(['record', 'revision']);
+const { visible: recordVisible, panelRoute, open, close, remember } = useReportPanels(['record']);
+const { visible: revisionVisible, item: selected } = useReportPanels(['revision']);
 const revision = computed(() =>
   props.detail.revisions?.find((row) => String(row.version) === selected.value),
 );
@@ -60,19 +53,14 @@ function rememberLink(event: MouseEvent, relatedId?: number) {
       :to="panelRoute('record')"
       aria-current-value="false"
       aria-haspopup="dialog"
-      :aria-expanded="visible"
+      :aria-expanded="recordVisible"
       @click.capture="rememberLink($event)"
       @keydown.space.exact.prevent="open('record', $event)"
       >查看详情</RouterLink
     >
   </div>
-  <ReportPanel
-    :show="visible"
-    :title="view === 'record' ? '收录记录' : '历史修订'"
-    :step="view"
-    @back="close()"
-  >
-    <div v-if="view === 'record'" class="collection-record">
+  <ReportPanel :show="recordVisible" title="收录记录" step="record" @back="close()">
+    <div class="collection-record">
       <section>
         <h3>
           时间记录
@@ -203,15 +191,19 @@ function rememberLink(event: MouseEvent, relatedId?: number) {
         </RouterLink>
       </section>
     </div>
-    <article v-else-if="revision" class="record-revision">
+  </ReportPanel>
+  <ReportPanel :show="revisionVisible" title="历史修订" step="revision" @back="close()">
+    <article v-if="revision" class="record-revision">
       <h3>第 {{ revision.version }} 版 · {{ revision.title }}</h3>
-      <p class="record-note">
+      <p class="byline">
         归档 {{ newsTime(revision.saved_at) }} · 当时的来源发布时间
         {{ newsTime(revision.published_at) }}
       </p>
       <p class="story-text">{{ revision.content || '该版本未提供正文。' }}</p>
-      <ReportSourceLink v-if="revisionURL" :href="revisionURL">当时的来源原文</ReportSourceLink>
-      <p v-else class="record-note">旧版本未记录有效原文链接。</p>
+      <p v-if="revisionURL">
+        <ReportSourceLink :href="revisionURL">当时的来源原文</ReportSourceLink>
+      </p>
+      <p v-else class="byline">旧版本未记录有效原文链接。</p>
     </article>
     <p v-else>该历史版本已不在当前记录中。</p>
   </ReportPanel>

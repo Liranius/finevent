@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Popup as VarPopup } from '@varlet/ui';
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import { restoreReportFocus, useModalBackground } from './report-panels';
 
@@ -17,19 +17,23 @@ const props = withDefaults(
 const emit = defineEmits<{ back: [] }>();
 const viewport = matchMedia('(width < 850px)');
 const mobile = ref(viewport.matches);
+// Varlet transitions on a visibility change, including when a URL opens directly into a popup.
+const mounted = ref(false);
+const shown = computed(() => mounted.value && props.show);
 const body = ref<HTMLElement>();
 const resize = () => {
   mobile.value = viewport.matches;
 };
 useModalBackground(() => props.show);
 onMounted(() => {
+  mounted.value = true;
   viewport.addEventListener('change', resize);
 });
 onUnmounted(() => {
   viewport.removeEventListener('change', resize);
 });
 watch(
-  [() => props.show, () => props.step, () => props.ready],
+  [shown, () => props.step, () => props.ready],
   async ([show, step, ready], [wasShown, previous]) => {
     if (!show) return;
     await nextTick();
@@ -65,7 +69,7 @@ watch(
 </script>
 <template>
   <VarPopup
-    :show="show"
+    :show="shown"
     :inert="!show"
     :position="mobile ? 'bottom' : 'center'"
     safe-area

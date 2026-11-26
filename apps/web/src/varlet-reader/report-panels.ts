@@ -45,6 +45,7 @@ export function useReportPanels(names = reportPanels) {
     router.options.history.replace(route.fullPath, {
       reportFocus: target.id,
       reportTop: target.getBoundingClientRect().top,
+      panelScroll: target.closest('.report-panel-body')?.scrollTop ?? null,
       resultScroll: target.closest('.event-results')?.scrollTop ?? 0,
     });
   }
@@ -56,13 +57,16 @@ export function useReportPanels(names = reportPanels) {
 }
 
 export function restoreReportFocus(scope: HTMLElement) {
-  const { reportFocus, reportTop, resultScroll } = window.history.state ?? {};
+  const { reportFocus, reportTop, panelScroll, resultScroll } = window.history.state ?? {};
   const target = typeof reportFocus === 'string' && document.getElementById(reportFocus);
   if (!target || !scope.contains(target) || !target.getClientRects().length) return false;
   const results = target.closest('.event-results');
   if (results) results.scrollTop = resultScroll;
   const port = target.closest('.report-panel-body, .reader-scroll');
-  if (port && typeof reportTop === 'number')
+  // A returning popup may still be translating or scaling. Its scroll offset is in layout coordinates.
+  if (port?.classList.contains('report-panel-body') && typeof panelScroll === 'number')
+    port.scrollTop = panelScroll;
+  else if (port && typeof reportTop === 'number')
     port.scrollTop += target.getBoundingClientRect().top - reportTop;
   target.focus({ preventScroll: true });
   return true;

@@ -787,6 +787,25 @@
   display: block;
 }
 
+.event-report-description {
+  white-space: pre-line;
+}
+
+.event-confirmed {
+  margin: 0;
+  padding-inline: var(--cell-border-left);
+  min-height: 44px;
+}
+
+.report-times .report-inline-action {
+  font-size: inherit;
+}
+
+.event-confirmed a::after {
+  inset-block: 50% auto;
+  transform: translateY(-50%);
+}
+
 .record-row:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;

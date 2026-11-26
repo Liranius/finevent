@@ -33,6 +33,8 @@ import {
 } from '../calendar';
 import type { CalendarLink, CalendarLinkPage } from '../calendar-links';
 import { newsTime, type NewsDetail, type NewsEntry } from '../news';
+import { returnToLinkedItem } from '../workspace-navigation';
+import LinkConfirmationEvidence from './LinkConfirmationEvidence.vue';
 import LinkedEventInfo from './LinkedEventInfo.vue';
 import { restoreReportFocus, useModalBackground, useReportPanels } from './report-panels';
 import ReportInlineAction from './ReportInlineAction.vue';
@@ -80,12 +82,11 @@ const phase = computed(() =>
   Object.hasOwn(steps, panel.value) ? (panel.value as keyof typeof steps) : undefined,
 );
 useModalBackground(() => phase.value === 'link-remove');
-const sheetOpen = computed(
-  () =>
-    phase.value === 'link-search' || phase.value === 'link-confirm' || phase.value === 'link-edit',
-);
-const sheet = computed<keyof typeof steps>((previous) =>
-  sheetOpen.value ? phase.value! : (previous ?? 'link-search'),
+const reviewOpen = computed(() => phase.value === 'link-confirm' || phase.value === 'link-edit');
+const reviewStep = computed<'link-confirm' | 'link-edit'>((previous) =>
+  phase.value === 'link-edit' || phase.value === 'link-confirm'
+    ? phase.value
+    : (previous ?? 'link-confirm'),
 );
 function setRange(value: unknown) {
   dateRange.value = Array.isArray(value)
@@ -336,6 +337,7 @@ function onRemovalAction(action: string) {
 }
 function remember(event: MouseEvent, id: string) {
   if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if (returnToLinkedItem(router, event, { name: 'calendar-event', params: { id } })) return;
   const article = root.value?.closest('article');
   const expanded = Array.from(
     article?.querySelectorAll<HTMLElement>(
@@ -466,71 +468,76 @@ onUnmounted(() => {
       </li>
     </ul>
     <ReportPanel
-      :show="sheetOpen"
-      :title="steps[sheet]"
-      :step="sheet"
-      :busy="saving"
-      :ready="sheet === 'link-search' ? !!results : !!chosen"
+      :show="phase === 'link-search'"
+      title="查找日程"
+      step="link-search"
+      :ready="!!results"
       @back="close()"
     >
-      <p v-if="actionError && (sheet === 'link-search' || !chosen)" role="alert">
-        {{ actionError }}
-      </p>
-      <p v-else-if="sheet !== 'link-search' && !chosen" role="status">正在读取日程…</p>
-      <div v-if="sheet === 'link-search'">
-        <form class="link-search" role="search" aria-label="查找日程" @submit.prevent="search()">
-          <VarDateInput
-            :model-value="dateRange"
-            size="small"
-            range
-            variant="outlined"
-            placeholder="日期范围"
-            aria-label="日期范围"
-            format="YYYY-MM-DD"
-            value-format="YYYY-MM-DD"
-            range-separator=" 至 "
-            @update:model-value="setRange"
-          />
-          <VarInput
-            v-model="query"
-            size="small"
-            variant="outlined"
-            placeholder="日程标题或基金代码"
-            aria-label="日程标题或基金代码"
-            enterkeyhint="search"
-            :maxlength="100"
-            @keydown.enter="submitKeyword"
+      <p v-if="actionError" role="alert">{{ actionError }}</p>
+      <form class="link-search" role="search" aria-label="查找日程" @submit.prevent="search()">
+        <VarDateInput
+          :model-value="dateRange"
+          size="small"
+          range
+          variant="outlined"
+          placeholder="日期范围"
+          aria-label="日期范围"
+          format="YYYY-MM-DD"
+          value-format="YYYY-MM-DD"
+          range-separator=" 至 "
+          @update:model-value="setRange"
+        />
+        <VarInput
+          v-model="query"
+          size="small"
+          variant="outlined"
+          placeholder="日程标题或基金代码"
+          aria-label="日程标题或基金代码"
+          enterkeyhint="search"
+          :maxlength="100"
+          @keydown.enter="submitKeyword"
+        >
+          <template #prepend-icon>
+            <VarIcon name="magnify" aria-hidden="true" />
+          </template>
+        </VarInput>
+      </form>
+      <p v-if="searching" role="status">正在查询日程…</p>
+      <p v-if="results && !results.items?.length">此范围没有匹配日程。</p>
+      <p v-if="results?.more">仅显示前 30 项，请缩小查找范围。</p>
+      <ul v-if="results?.items?.length" class="event-results">
+        <li v-for="event in results.items" :key="event.id">
+          <button
+            :id="'link-result-' + event.id"
+            type="button"
+            class="event-choice"
+            :disabled="linkedIds.has(event.id)"
+            @click="choose(event, $event)"
           >
-            <template #prepend-icon>
-              <VarIcon name="magnify" aria-hidden="true" />
-            </template>
-          </VarInput>
-        </form>
-        <p v-if="searching" role="status">正在查询日程…</p>
-        <p v-if="results && !results.items?.length">此范围没有匹配日程。</p>
-        <p v-if="results?.more">仅显示前 30 项，请缩小查找范围。</p>
-        <ul v-if="results?.items?.length" class="event-results">
-          <li v-for="event in results.items" :key="event.id">
-            <button
-              :id="'link-result-' + event.id"
-              type="button"
-              class="event-choice"
-              :disabled="linkedIds.has(event.id)"
-              @click="choose(event, $event)"
-            >
-              <VarCell :description="eventSummary(event)">
-                <strong>{{ event.title }}</strong>
-                <template #extra>
-                  <small v-if="linkedIds.has(event.id)">已关联</small>
-                  <VarIcon v-else name="chevron-right" aria-hidden="true" />
-                </template>
-              </VarCell>
-            </button>
-          </li>
-        </ul>
-      </div>
+            <VarCell :description="eventSummary(event)">
+              <strong>{{ event.title }}</strong>
+              <template #extra>
+                <small v-if="linkedIds.has(event.id)">已关联</small>
+                <VarIcon v-else name="chevron-right" aria-hidden="true" />
+              </template>
+            </VarCell>
+          </button>
+        </li>
+      </ul>
+    </ReportPanel>
+    <ReportPanel
+      :show="reviewOpen"
+      :title="steps[reviewStep]"
+      :step="reviewStep"
+      :busy="saving"
+      :ready="!!chosen || !!actionError"
+      @back="close()"
+    >
+      <p v-if="actionError && !chosen" role="alert">{{ actionError }}</p>
+      <p v-else-if="!chosen" role="status">正在读取日程…</p>
       <form
-        v-if="(sheet === 'link-confirm' || sheet === 'link-edit') && chosen"
+        v-if="chosen"
         aria-label="核对关联"
         class="link-edit collection-record"
         @submit.prevent="save"
@@ -582,17 +589,7 @@ onUnmounted(() => {
       class="collection-record"
       @back="close()"
     >
-      <template v-if="editing">
-        <p class="byline">确认时间 · {{ newsTime(editing.confirmed_at) }}</p>
-        <p class="byline">
-          报道第 {{ editing.news_snapshot.version }} 版 · {{ editing.news_snapshot.title }}
-        </p>
-        <p class="story-text">{{ editing.news_snapshot.content || '来源未提供正文' }}</p>
-        <VarDivider />
-        <h3>{{ editing.event_snapshot.title }}</h3>
-        <LinkedEventInfo :event="editing.event_snapshot" source-label="确认时的日程原文" />
-        <p>人工依据：{{ editing.note }}</p>
-      </template>
+      <LinkConfirmationEvidence v-if="editing" :link="editing" />
       <p v-else-if="actionError || problem" role="alert">{{ actionError || problem }}</p>
       <p v-else role="status">正在读取确认时的依据…</p>
     </ReportPanel>
