@@ -66,7 +66,7 @@ export function sectionBack(router: Router, route: RouteLocationNormalizedLoaded
     };
   }
   if (
-    route.name === 'news-detail' &&
+    (route.name === 'news-detail' || route.name === 'news-search') &&
     typeof back === 'string' &&
     router.resolve(back).name === 'news-detail'
   )

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Cell as VarCell, Icon as VarIcon } from '@varlet/ui';
+import { Cell as VarCell, Divider as VarDivider, Icon as VarIcon } from '@varlet/ui';
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 
@@ -18,6 +18,7 @@ import {
 import { useReportPanels } from './report-panels';
 import ReportInlineAction from './ReportInlineAction.vue';
 import ReportPanel from './ReportPanel.vue';
+import ReportRecordHelp from './ReportRecordHelp.vue';
 import ReportSourceLink from './ReportSourceLink.vue';
 
 const props = defineProps<{
@@ -73,31 +74,47 @@ function rememberLink(event: MouseEvent, relatedId?: number) {
   >
     <div v-if="view === 'record'" class="collection-record">
       <section>
-        <h3>时间记录</h3>
-        <dl>
-          <dt>来源发布时间</dt>
-          <dd>{{ newsTime(item.published_at) }}</dd>
-          <dt>{{ firstSeenLabel }}</dt>
-          <dd>{{ newsTime(item.first_seen) }}</dd>
-          <dt>入库时间</dt>
-          <dd>{{ item.ingested_at ? newsTime(item.ingested_at) : '未知 · 旧数据未记录' }}</dd>
-          <dt>内容最近更新</dt>
-          <dd>{{ newsTime(item.updated_at) }}</dd>
-          <dt>最近采集到</dt>
-          <dd>{{ newsTime(item.last_seen) }}</dd>
-          <template v-if="item.source.startsWith('trendradar:')">
-            <dt>上游最近记录</dt>
-            <dd>{{ newsTime(item.source_observed_at) }}</dd>
-          </template>
-        </dl>
-        <p v-if="item.baseline" class="record-note">首次接入时的历史条目，不计入采集延迟样本。</p>
-        <p v-if="item.source.startsWith('trendradar:')" class="record-note">
-          TrendRadar 上游约 30 分钟采集一次。上游首次记录沿用其数据库时间，入库时间指 finevent
-          实际收到报道的时间。来源发布时间未知时，不以采集时刻替代。
-        </p>
+        <h3>
+          时间记录
+          <ReportRecordHelp
+            v-if="item.baseline || item.source.startsWith('trendradar:')"
+            label="时间记录说明"
+          >
+            <p v-if="item.baseline">首次接入时的历史条目，不计入采集延迟样本。</p>
+            <p v-if="item.source.startsWith('trendradar:')">
+              TrendRadar 上游约 30 分钟采集一次。上游首次记录沿用其数据库时间，入库时间指 finevent
+              实际收到报道的时间。来源发布时间未知时，不以采集时刻替代。
+            </p>
+          </ReportRecordHelp>
+        </h3>
+        <VarCell class="record-time-cell">
+          <dl>
+            <dt>来源发布时间</dt>
+            <dd>{{ newsTime(item.published_at) }}</dd>
+            <dt>{{ firstSeenLabel }}</dt>
+            <dd>{{ newsTime(item.first_seen) }}</dd>
+            <dt>入库时间</dt>
+            <dd>{{ item.ingested_at ? newsTime(item.ingested_at) : '未知 · 旧数据未记录' }}</dd>
+            <dt>内容最近更新</dt>
+            <dd>{{ newsTime(item.updated_at) }}</dd>
+            <dt>最近采集到</dt>
+            <dd>{{ newsTime(item.last_seen) }}</dd>
+            <template v-if="item.source.startsWith('trendradar:')">
+              <dt>上游最近记录</dt>
+              <dd>{{ newsTime(item.source_observed_at) }}</dd>
+            </template>
+          </dl>
+        </VarCell>
       </section>
+      <VarDivider />
       <section>
-        <h3>规则依据</h3>
+        <h3>
+          规则依据
+          <ReportRecordHelp v-if="rules" label="规则依据说明">
+            <p>主题与行业由规则按报道文字匹配。</p>
+            <p v-if="rules.rule_version">规则版本 {{ rules.rule_version }}</p>
+          </ReportRecordHelp>
+        </h3>
         <p
           v-if="topicsFailed && (rules?.categories?.length || rules?.industries?.length)"
           role="alert"
@@ -107,29 +124,28 @@ function rememberLink(event: MouseEvent, relatedId?: number) {
           >
         </p>
         <div class="record-labels">
-          <strong v-if="!rules?.categories?.length || topics">
-            {{
+          <span v-if="!rules?.categories?.length || topics">
+            分类：{{
               rules ? topicNames(rules.categories, topics?.categories) || '未分类' : '分类处理中'
             }}
-          </strong>
+          </span>
           <span v-if="!rules?.industries?.length || topics">
-            {{
+            行业：{{
               rules
                 ? topicNames(rules.industries, topics?.industries, '、') || '未匹配提及行业'
                 : '行业分类处理中'
             }}
           </span>
-          <span v-if="rules">{{ importanceName[rules.importance] || '未知' }} · 规则重要性</span>
+          <span v-if="rules">规则：{{ importanceName[rules.importance] || '未知' }}</span>
         </div>
-        <p class="record-note">主题与行业为文本匹配，不作为事实确认或投资方向判断。</p>
         <template v-if="rules">
           <ul v-if="rules.reasons?.length" class="record-reasons">
             <li v-for="reason in rules.reasons" :key="reason">{{ reason }}</li>
           </ul>
           <p v-else>尚未匹配规则。</p>
-          <p v-if="rules.rule_version" class="record-note">规则版本 {{ rules.rule_version }}</p>
         </template>
       </section>
+      <VarDivider />
       <section>
         <h3>跨来源报道</h3>
         <ul v-if="detail.related?.length" class="record-stories">
@@ -160,7 +176,7 @@ function rememberLink(event: MouseEvent, relatedId?: number) {
         </ul>
         <p v-else>当前范围未找到关联报道。</p>
         <p v-if="detail.relation_scope" class="record-note">
-          比对范围 · {{ detail.relation_scope }}
+          {{ detail.relation_scope }}
         </p>
       </section>
       <section>

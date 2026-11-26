@@ -50,20 +50,20 @@ describe('新闻来源与时间展示', () => {
     expect(newsRowTimes(item, false)).toEqual({
       day: '2027-01-01',
       clock: '00:00',
-      secondary: '发布 2026-12-31 23:59',
+      secondary: '2026-12-31 23:59 发布',
       earlierPublication: '2026-12-31发布',
     });
     expect(newsRowTimes(item, true)).toEqual({
       day: '2026-12-31',
       clock: '23:59',
-      secondary: '首次记录 2027-01-01 00:00',
+      secondary: '2027-01-01 00:00 首次记录',
       earlierPublication: '',
     });
   });
   it('北京时间同日及发布时间晚于首次记录时均不显示早先发布注记', () => {
     const first_seen = Date.parse('2026-11-11T17:00:00Z') / 1000;
     expect(newsRowTimes({ first_seen, published_at: first_seen - 1800 }, false).secondary).toBe(
-      '发布 00:30',
+      '00:30 发布',
     );
     expect(
       newsRowTimes({ first_seen, published_at: first_seen - 1800 }, false).earlierPublication,
@@ -88,6 +88,11 @@ describe('新闻来源与时间展示', () => {
     expect(sourceName('other')).toBe('other');
     expect(firstSeenName('wallstreetcn')).toBe('首次发现');
     expect(firstSeenName('trendradar:cls-telegraph')).toBe('上游首次记录');
-    expect(topicNames(['macro'], [{ id: 'macro', name: '宏观经济' }])).toBe('宏观经济');
+    const topics = [
+      { id: 'macro', name: '宏观经济' },
+      { id: 'rates', name: '货币政策' },
+    ];
+    expect(topicNames(['rates', 'macro'], topics)).toBe('货币政策 - 宏观经济');
+    expect(topicNames(['macro', 'rates'], topics, '、')).toBe('宏观经济、货币政策');
   });
 });

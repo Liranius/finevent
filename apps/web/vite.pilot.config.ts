@@ -89,12 +89,16 @@ export default defineConfig({
           return themeCSS('light', lightTheme) + themeCSS('dark', darkTheme);
       },
       transform(code, id) {
-        if (!id.endsWith('/icon/icon.css') || !id.includes('/@varlet/ui/')) return;
-        // Use the font shipped with the same release. The packaged CSS embeds it as a data URL.
-        return code.replace(
-          /url\("data:font\/truetype;[^"]+"\)/,
-          'url("@varlet/icons/dist/fonts/varlet-icons-webfont.ttf")',
-        );
+        if (!id.endsWith('.css') || !id.includes('/@varlet/ui/')) return;
+        if (id.endsWith('/icon/icon.css')) {
+          // Serve the packaged font from the same origin for the deployment CSP.
+          code = code.replace(
+            /url\("data:font\/truetype;[^"]+"\)/,
+            'url("@varlet/icons/dist/fonts/varlet-icons-webfont.ttf")',
+          );
+        }
+        // Either entry's CSS chunk can load first. Establish the order at first use.
+        return `@layer base, varlet;\n@layer varlet {\n${code}\n}`;
       },
     },
   ],

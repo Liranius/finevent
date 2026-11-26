@@ -29,6 +29,10 @@ function openReports(event: Event) {
   } else void router.push({ name: 'news' });
 }
 const signedIn = ref(false);
+const reportDetail = computed(() => signedIn.value && route.name === 'news-detail');
+function openReportSearch() {
+  void router.push({ name: 'news-search' });
+}
 const checking = ref(true);
 const sessionFailed = ref(false);
 const busy = ref(false);
@@ -124,10 +128,10 @@ onUnmounted(() => {
             underline="none"
             text-color="inherit"
             :href="router.resolve({ name: 'news' }).href"
-            aria-label="Finevent（财事），返回报道"
+            aria-label="财事，返回报道"
             @click.exact.prevent="openReports"
           >
-            <img :src="'/finevent/icon.svg'" width="30" height="30" alt="" />Finevent（财事）
+            <img :src="'/finevent/icon.svg'" width="30" height="30" alt="" />财事
           </VarLink>
           <nav aria-label="主导航">
             <VarLink
@@ -145,7 +149,7 @@ onUnmounted(() => {
               v-if="route.name === 'news-detail' || route.name === 'calendar-event'"
               desktop
               label="搜索报道标题或正文"
-              @open="router.push({ name: 'news-search' })"
+              @open="openReportSearch"
             />
           </div>
         </div>
@@ -155,14 +159,23 @@ onUnmounted(() => {
   <VarAppBar
     v-if="!signedIn || route.name === 'news-detail' || route.name === 'calendar-event'"
     :class="{ 'phone-detail-bar': signedIn }"
+    role="banner"
     type="surface"
+    :color="reportDetail ? 'transparent' : undefined"
+    :elevation="!reportDetail"
     safe-area-top
     :title="signedIn ? title : 'Finevent（财事）'"
+    :title-position="reportDetail ? 'center' : 'left'"
   >
     <template v-if="signedIn" #left>
       <VarButton :key="route.name" text round :aria-label="'返回' + back.label" @click="back.go()"
-        ><VarIcon name="arrow-left"
+        ><VarIcon name="arrow-left" aria-hidden="true"
       /></VarButton>
+    </template>
+    <template v-if="reportDetail" #right>
+      <VarButton text round aria-label="搜索报道" aria-keyshortcuts="/" @click="openReportSearch">
+        <VarIcon name="magnify" aria-hidden="true" />
+      </VarButton>
     </template>
   </VarAppBar>
   <RouterView v-if="signedIn" v-slot="{ Component }">

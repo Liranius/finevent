@@ -15,7 +15,7 @@ import {
   searchLocation,
   searchOrders,
 } from '../news-search';
-import { returnToList } from '../workspace-navigation';
+import { sectionBack } from '../workspace-navigation';
 import PilotSearchSelect from './PilotSearchSelect.vue';
 import RecentSearchField from './RecentSearchField.vue';
 
@@ -23,9 +23,7 @@ const emit = defineEmits<{ expired: [] }>();
 const props = defineProps<{ desktop: boolean }>();
 const route = useRoute();
 const router = useRouter();
-function back() {
-  returnToList(router, 'news');
-}
+const back = sectionBack(router, route);
 const draft = ref(readSearch(route.query));
 const keyword = ref<InstanceType<typeof RecentSearchField>>();
 const dateInput = ref<InstanceType<typeof VarDateInput>>();
@@ -169,8 +167,8 @@ onUnmounted(() => {
               native-type="button"
               text
               round
-              aria-label="返回报道列表"
-              @click="back"
+              :aria-label="'返回' + back.label"
+              @click="back.go()"
             >
               <VarIcon name="arrow-left" aria-hidden="true" />
             </VarButton>
@@ -180,7 +178,7 @@ onUnmounted(() => {
               v-model:recent="recent"
               :desktop="desktop"
               @search="submit"
-              @back="back"
+              @back="back.go()"
             />
             <VarButton
               class="search-filter-toggle"
