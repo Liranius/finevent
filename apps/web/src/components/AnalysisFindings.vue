@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { directionName, type AIJob } from '../ai';
+import AnalysisMetricValues from './AnalysisMetricValues.vue';
 defineProps<{ result: NonNullable<AIJob['result']>; showEmptyMetrics?: boolean }>();
 </script>
 <template>
@@ -39,23 +40,9 @@ defineProps<{ result: NonNullable<AIJob['result']>; showEmptyMetrics?: boolean }
       <p v-if="!result.metrics?.length" class="caption">本次解读没有可核对的数值指标。</p>
       <article v-for="(metric, index) in result.metrics" :key="metric.name" class="ai-metric">
         <h5>{{ metric.name }}</h5>
-        <dl>
-          <template v-for="field in ['actual', 'expected', 'previous'] as const" :key="field">
-            <dt>{{ { actual: '实际值', expected: '预期值', previous: '前值' }[field] }}</dt>
-            <dd>
-              {{ metric[field]?.value ?? '来源未提供'
-              }}<span v-if="metric[field]" class="caption">
-                ·
-                <slot
-                  :id="metric[field].evidence"
-                  :anchor="'metric-' + index + '-' + field"
-                  name="citation"
-                  :quote="metric[field].quote"
-                />
-              </span>
-            </dd>
-          </template>
-        </dl>
+        <AnalysisMetricValues :metric="metric" :index="index">
+          <template #citation="citation"><slot name="citation" v-bind="citation" /></template>
+        </AnalysisMetricValues>
       </article>
     </section>
     <slot name="uncertainty" :text="result.uncertainty">

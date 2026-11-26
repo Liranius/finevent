@@ -582,7 +582,7 @@ for (const device of readerDevices) {
       await expect(rows).toHaveText([unknown.title, overnight.title, sameDay.title]);
       await expect(clocks).toHaveText(['00:08', '00:04', '00:02']);
       await expect(desktopTimes).toHaveText(
-        device.hasTouch ? [] : ['发布时间未知', '发布 11月11日 23:58', '发布 00:01'],
+        device.hasTouch ? [] : ['发布时间未知', '11月11日 23:58 发布', '00:01 发布'],
       );
       await expect(mobileNotes).toHaveText(device.hasTouch ? ['11月11日发布'] : []);
       await expect(page.locator('.news-industries:visible')).toHaveText(
@@ -607,7 +607,7 @@ for (const device of readerDevices) {
       await expect(desktopTimes).toHaveText(
         device.hasTouch
           ? []
-          : ['首次记录 00:02', '首次记录 11月12日 00:04', '首次记录 2026-11-12 00:08'],
+          : ['00:02 首次记录', '11月12日 00:04 首次记录', '2026-11-12 00:08 首次记录'],
       );
       await expect(mobileNotes).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -626,7 +626,7 @@ for (const device of readerDevices) {
       await expect(page.locator('.reader-app-bar')).toHaveCount(device.hasTouch ? 1 : 0);
       await device.activate(page.getByRole('link', { name: '查看详情', exact: true }));
       const evidence = page.getByRole('complementary', { name: '分类与时间证据' });
-      await expect(evidence).toContainText('金融 · 科技 · 能源');
+      await expect(evidence).toContainText('金融 - 科技 - 能源');
       await expect(evidence).toContainText('上游首次记录');
       await expect(evidence).toContainText('2026-11-11 23:58:16');
       await page.goBack();

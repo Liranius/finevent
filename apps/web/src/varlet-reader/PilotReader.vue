@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import {
   Button as VarButton,
+  Card as VarCard,
   Cell as VarCell,
   Chip as VarChip,
+  Divider as VarDivider,
   Ellipsis as VarEllipsis,
   Icon as VarIcon,
   List as VarList,
@@ -712,61 +714,80 @@ onUnmounted(() => {
         >
           <section v-for="[day, rows] in groups" :key="day">
             <h2 class="feed-day">{{ day }}</h2>
-            <a
-              v-for="{ item, times } in rows"
-              :id="rowId(item.id)"
-              :key="item.id"
-              :data-report-id="item.id"
-              class="report-link"
-              :class="{ 'report-just-read': item.id === lastRead }"
-              :href="router.resolve({ name: 'news-detail', params: { id: item.id } }).href"
-              @click="enter($event, item)"
-            >
-              <VarCell border ripple>
-                <VarChip
-                  v-if="item.classification?.importance === 3"
-                  class="report-importance"
-                  type="primary"
-                  size="small"
-                  title="规则判定为重要"
-                  >重要</VarChip
-                >
-                <strong>{{ item.display_title || item.title }}</strong>
-                <VarEllipsis
-                  v-if="item.excerpt"
-                  class="report-excerpt"
-                  :line-clamp="2"
-                  :tooltip="false"
-                  >{{ item.excerpt }}</VarEllipsis
-                >
-                <template #description>
-                  <div class="report-metadata">
-                    <div>
-                      {{ sourceName(item.source) }} · {{ times.clock }}
-                      <span v-if="desktop || times.earlierPublication">
-                        · {{ desktop ? times.secondary : times.earlierPublication }}
-                      </span>
-                      <span v-if="item.id === lastRead" class="report-read-marker">刚读到这里</span>
-                    </div>
-                    <div>
-                      {{ categoryText(item) }}
-                      <span
-                        v-if="topics && item.classification?.industries?.length"
-                        class="report-industries"
+            <VarCard class="feed-day-card">
+              <template #extra>
+                <div class="feed-day-card-content">
+                  <a
+                    v-for="({ item, times }, index) in rows"
+                    :id="rowId(item.id)"
+                    :key="item.id"
+                    :data-report-id="item.id"
+                    class="report-link"
+                    :class="{ 'report-just-read': item.id === lastRead }"
+                    :href="router.resolve({ name: 'news-detail', params: { id: item.id } }).href"
+                    @click="enter($event, item)"
+                  >
+                    <VarCell ripple>
+                      <h3>
+                        <VarChip
+                          v-if="item.classification?.importance === 3"
+                          class="report-importance"
+                          type="primary"
+                          size="small"
+                          title="规则判定为重要"
+                          >重要</VarChip
+                        >
+                        {{ item.display_title || item.title }}
+                      </h3>
+                      <div class="report-metadata">
+                        <div>
+                          {{ categoryText(item) }}
+                          <span
+                            v-if="topics && item.classification?.industries?.length"
+                            class="report-industries"
+                          >
+                            行业 -
+                            {{
+                              topicNames(
+                                item.classification.industries.slice(0, 2),
+                                topics.industries,
+                                '、',
+                              )
+                            }}
+                          </span>
+                        </div>
+                        <div>
+                          {{ sourceName(item.source) }}
+                          <span v-if="desktop || times.earlierPublication">
+                            {{ desktop ? times.secondary : times.earlierPublication }}
+                          </span>
+                          {{
+                            sortTime(item)
+                              ? times.clock + (byPublication ? ' 发布' : ' 收录')
+                              : times.day
+                          }}
+                          <span v-if="item.id === lastRead" class="report-read-marker"
+                            >刚读到这里</span
+                          >
+                        </div>
+                      </div>
+                      <VarEllipsis
+                        v-if="item.excerpt"
+                        class="report-excerpt"
+                        :line-clamp="3"
+                        :tooltip="false"
+                        >{{ item.excerpt }}</VarEllipsis
                       >
-                        提及：{{
-                          topicNames(
-                            item.classification.industries.slice(0, 2),
-                            topics.industries,
-                            '、',
-                          )
-                        }}
-                      </span>
-                    </div>
-                  </div>
-                </template>
-              </VarCell>
-            </a>
+                    </VarCell>
+                    <VarDivider
+                      v-if="index < rows.length - 1"
+                      hairline
+                      class="report-link-divider"
+                    />
+                  </a>
+                </div>
+              </template>
+            </VarCard>
           </section>
           <template #error
             ><div role="alert">

@@ -145,7 +145,7 @@ export function newsRowTimes(
     day: day || (byPublication ? '发布时间未知' : '首次记录时间未知'),
     clock: primary ? listClock.format(primary * 1000) : '未知',
     secondary: secondary
-      ? [secondaryLabel, dateLabel, listClock.format(secondary * 1000)].filter(Boolean).join(' ')
+      ? [dateLabel, listClock.format(secondary * 1000), secondaryLabel].filter(Boolean).join(' ')
       : secondaryLabel + '时间未知',
     earlierPublication:
       !byPublication && secondary < primary && dateLabel ? dateLabel + '发布' : '',
@@ -167,7 +167,7 @@ export function safeNewsURL(raw: string | null) {
 export function topicNames(
   ids: string[] | undefined,
   labels: Topic[] | undefined,
-  separator = ' · ',
+  separator = ' - ',
 ) {
   return (ids ?? [])
     .map((id) => labels?.find((label) => label.id === id)?.name ?? id)

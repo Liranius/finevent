@@ -5,6 +5,7 @@ import {
   Cell as VarCell,
   DateInput as VarDateInput,
   Dialog,
+  Divider as VarDivider,
   MenuOption as VarMenuOption,
   MenuSelect as VarMenuSelect,
   Icon as VarIcon,
@@ -390,7 +391,9 @@ onUnmounted(() => {
     >
 
     <p v-if="!links && busy" role="status">正在读取关联…</p>
-    <p v-else-if="links && !links.length" class="caption">尚无关联日程。</p>
+    <div v-else-if="links && !links.length" role="status" aria-label="尚无关联日程">
+      <VarDivider description="（空）" margin="0" />
+    </div>
     <ul v-if="links?.length" class="calendar-link-list">
       <li v-for="link in links" :key="link.event.id">
         <div class="calendar-link-row">
@@ -406,7 +409,7 @@ onUnmounted(() => {
             }"
             @click.capture="remember($event, link.event.id)"
           >
-            <VarCell icon="calendar-month-outline" :description="link.note">
+            <VarCell icon="calendar-month-outline" :description="link.note" ripple>
               <strong>{{ link.event.title }}</strong>
               <div class="caption">{{ eventSummary(link.event) }}</div>
             </VarCell>
@@ -476,6 +479,18 @@ onUnmounted(() => {
       <p v-else-if="sheet !== 'link-search' && !chosen" role="status">正在读取日程…</p>
       <div v-if="sheet === 'link-search'">
         <form class="link-search" role="search" aria-label="查找日程" @submit.prevent="search()">
+          <VarDateInput
+            :model-value="dateRange"
+            size="small"
+            range
+            variant="outlined"
+            placeholder="日期范围"
+            aria-label="日期范围"
+            format="YYYY-MM-DD"
+            value-format="YYYY-MM-DD"
+            range-separator=" 至 "
+            @update:model-value="setRange"
+          />
           <VarInput
             v-model="query"
             size="small"
@@ -490,17 +505,6 @@ onUnmounted(() => {
               <VarIcon name="magnify" aria-hidden="true" />
             </template>
           </VarInput>
-          <VarDateInput
-            :model-value="dateRange"
-            size="small"
-            range
-            variant="outlined"
-            placeholder="日期范围"
-            format="YYYY-MM-DD"
-            value-format="YYYY-MM-DD"
-            range-separator=" 至 "
-            @update:model-value="setRange"
-          />
         </form>
         <p v-if="searching" role="status">正在查询日程…</p>
         <p v-if="results && !results.items?.length">此范围没有匹配日程。</p>
@@ -528,6 +532,7 @@ onUnmounted(() => {
       <form
         v-if="(sheet === 'link-confirm' || sheet === 'link-edit') && chosen"
         aria-label="核对关联"
+        class="link-edit collection-record"
         @submit.prevent="save"
       >
         <h3>{{ chosen.title }}</h3>
@@ -535,22 +540,26 @@ onUnmounted(() => {
         <p>核对报道第 {{ news.version }} 版 · {{ news.title }}</p>
         <p class="byline">请核对国家、指标、发布月份或基金代码。</p>
         <p v-if="news.version !== article.version" class="story-text">{{ news.content }}</p>
-        <ReportInlineAction
-          v-if="editing"
-          id="open-link-evidence"
-          aria-haspopup="dialog"
-          :disabled="saving"
-          @activate="open('link-evidence', $event, editing.event.id)"
-        >
-          确认时的依据 · {{ newsTime(editing.confirmed_at) }}
-        </ReportInlineAction>
+        <p>
+          <ReportInlineAction
+            v-if="editing"
+            id="open-link-evidence"
+            aria-haspopup="dialog"
+            :disabled="saving"
+            @activate="open('link-evidence', $event, editing.event.id)"
+          >
+            确认时的依据 · {{ newsTime(editing.confirmed_at) }}
+          </ReportInlineAction>
+        </p>
         <VarInput
           v-model="basis"
           variant="outlined"
+          size="small"
           textarea
           placeholder="关联依据（5–1000 字）"
           aria-label="关联依据"
           :maxlength="1000"
+          class="link-basis"
         />
         <ReportRecheckAlert
           v-if="conflict || (editing?.changed && !reviewed)"
@@ -570,12 +579,16 @@ onUnmounted(() => {
       title="确认时的依据"
       step="link-evidence"
       :ready="!!editing"
+      class="collection-record"
       @back="close()"
     >
       <template v-if="editing">
-        <p>确认时间 · {{ newsTime(editing.confirmed_at) }}</p>
-        <p>报道第 {{ editing.news_snapshot.version }} 版 · {{ editing.news_snapshot.title }}</p>
+        <p class="byline">确认时间 · {{ newsTime(editing.confirmed_at) }}</p>
+        <p class="byline">
+          报道第 {{ editing.news_snapshot.version }} 版 · {{ editing.news_snapshot.title }}
+        </p>
         <p class="story-text">{{ editing.news_snapshot.content || '来源未提供正文' }}</p>
+        <VarDivider />
         <h3>{{ editing.event_snapshot.title }}</h3>
         <LinkedEventInfo :event="editing.event_snapshot" source-label="确认时的日程原文" />
         <p>人工依据：{{ editing.note }}</p>

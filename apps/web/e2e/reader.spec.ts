@@ -68,6 +68,28 @@ async function feed(page: Page, failMore = true) {
   return () => refreshCount;
 }
 
+test('直达引用快照或调用记录后，可在各自的弹层内重试并返回报道', async ({ page }) => {
+  await feed(page);
+  for (const [panel, title, empty] of [
+    ['snapshot', '引用快照', '当前解读中找不到这份引用'],
+    ['calls', '调用与费用记录', '这份解读还没有调用记录'],
+  ]) {
+    await page.route(
+      '**/api/v1/news/1/analysis',
+      (r) => r.fulfill({ status: 503, json: { error: '模型服务暂时不可用' } }),
+      { times: 1 },
+    );
+    await page.goto('./news/1?panel=' + panel);
+    const dialog = page.getByRole('dialog', { name: title });
+    await expect(dialog.getByRole('alert')).toContainText('模型服务暂时不可用');
+    await dialog.getByRole('button', { name: '重新读取解读' }).press('Enter');
+    await expect(dialog).toContainText(empty);
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/\/news\/1$/);
+    await expect(dialog).toBeHidden();
+  }
+});
+
 test('栏目和详情回到前台检查更新，读取失败保留原文，确认后显示修订', async ({ page }) => {
   await feed(page, false);
   await page.clock.install();
@@ -204,20 +226,22 @@ for (const mobile of [false, true]) {
       await page.route('**/api/v1/news?*', (r) => r.fulfill({ json: { items, next: '' } }));
       await page.goto('./news');
       const row = page.getByRole('link', { name: /^报道 1\b/ });
-      await expect(row).toContainText(mobile ? '11月20日发布' : '发布 11月20日 23:59');
+      await expect(row).toContainText('00:01 收录');
+      await expect(row).toContainText(mobile ? '11月20日发布' : '11月20日 23:59 发布');
       const sameDay = page.getByRole('link', { name: /^报道 2\b/ });
       const unknown = page.getByRole('link', { name: /^报道 3\b/ });
       if (mobile) {
         await expect(sameDay).not.toContainText('发布');
         await expect(unknown).not.toContainText('发布');
       } else {
-        await expect(sameDay).toContainText('发布 00:01');
+        await expect(sameDay).toContainText('00:01 发布');
         await expect(unknown).toContainText('发布时间未知');
       }
       await page.goto('./news/results?order=published');
-      await expect(row).toContainText('23:59');
+      await expect(row).toContainText('23:59 发布');
+      await expect(unknown).toContainText('发布时间未知');
       if (mobile) await expect(row).not.toContainText(/首次记录|11月20日发布/);
-      else await expect(row).toContainText('首次记录 11月21日 00:01');
+      else await expect(row).toContainText('11月21日 00:01 首次记录');
       await expect(page.getByRole('heading', { name: '发布时间未知' })).toBeVisible();
     });
     test('按规则显示重要与分类，整条报道可打开并查看完整行业', async ({ page }) => {
@@ -267,11 +291,11 @@ for (const mobile of [false, true]) {
       await expect(badge).toBeVisible();
       await expect(first).toContainText(report(1).title);
       dict.resolve();
-      await expect(first.getByText('货币政策 · 宏观经济', { exact: false })).toBeVisible();
+      await expect(first.getByText('货币政策 - 宏观经济', { exact: false })).toBeVisible();
       await expect(rows.nth(1)).toContainText('未分类');
       await expect(rows.nth(2)).toContainText('分类处理中');
       await expect(rows.getByText('重要', { exact: true })).toHaveCount(1);
-      const listedIndustries = first.getByText('提及：银行、科技', { exact: true });
+      const listedIndustries = first.getByText('行业 - 银行、科技', { exact: true });
       if (mobile) await expect(listedIndustries).toBeHidden();
       else await expect(listedIndustries).toBeVisible();
       await expect(first).not.toContainText('能源');
@@ -283,7 +307,7 @@ for (const mobile of [false, true]) {
         await first.press('Enter');
       }
       const heading = page.getByRole('article').locator(':scope > header');
-      await expect(heading.getByText('货币政策 · 宏观经济', { exact: true })).toBeVisible();
+      await expect(heading.getByText('货币政策 - 宏观经济', { exact: true })).toBeVisible();
       const details = heading.getByRole('link', { name: '查看详情' });
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await Promise.all([
@@ -291,7 +315,7 @@ for (const mobile of [false, true]) {
         mobile ? details.tap() : details.press('Enter'),
       ]);
       const record = page.getByRole('dialog', { name: '收录记录' });
-      await expect(record.getByText('银行、科技、能源', { exact: true })).toBeVisible();
+      await expect(record.getByText('行业：银行、科技、能源', { exact: true })).toBeVisible();
       await Promise.all([popupMoved(page, '收录记录'), page.goBack()]);
       await expect(details).toBeFocused();
       await page.goBack();
@@ -395,13 +419,25 @@ for (const mobile of [false, true]) {
         .toBe(true);
       await expect(record.getByText('2026-11-21 00:01:13')).toBeVisible();
       await expect(record.getByText('未知 · 旧数据未记录')).toBeVisible();
-      await expect(record.getByText('关注 · 规则重要性', { exact: true })).toBeVisible();
-      await expect(record.getByText('未匹配提及行业', { exact: true })).toBeVisible();
+      await expect(record.getByText('规则：关注', { exact: true })).toBeVisible();
+      await expect(record.getByText('行业：未匹配提及行业', { exact: true })).toBeVisible();
       await expect(record.getByText('上游首次记录', { exact: true })).toBeVisible();
       await expect(record.getByText('上游最近记录', { exact: true })).toBeVisible();
-      await expect(record.getByText(/来源发布时间未知时，不以采集时刻替代/)).toBeVisible();
+      const timeHelp = record.getByRole('button', { name: '时间记录说明' });
+      if (mobile) await timeHelp.tap();
+      else await timeHelp.press('Enter');
+      await expect(record.getByRole('tooltip')).toContainText(
+        '来源发布时间未知时，不以采集时刻替代',
+      );
+      await timeHelp.press('Escape');
+      await expect(record.getByRole('tooltip')).toBeHidden();
       await expect(record.getByText('货币政策：命中“降准”')).toBeVisible();
-      await expect(record.getByText('规则版本 rules-v1')).toBeVisible();
+      const rulesHelp = record.getByRole('button', { name: '规则依据说明' });
+      if (mobile) await rulesHelp.tap();
+      else await rulesHelp.press('Space');
+      await expect(record.getByRole('tooltip')).toContainText('规则版本 rules-v1');
+      await rulesHelp.press('Escape');
+      await expect(record).toBeVisible();
       await expect(record.getByText(/相似标题 · 待核对/)).toBeVisible();
       await expect(
         record.getByRole('heading', { name: '历史修订 · 1（仅列最近 30 版）' }),
@@ -599,7 +635,15 @@ for (const mobile of [false, true]) {
       await expect(open).toHaveAttribute('aria-expanded', 'false');
       await expect(facts).toBeHidden();
       await open.press('Enter');
-      await expect(area.getByText('国内 · 制造业 · 短期')).toBeVisible();
+      for (const [label, value] of [
+        ['市场', '国内'],
+        ['行业', '制造业'],
+        ['时机', '短期'],
+      ]) {
+        await expect(area.locator('dt').filter({ hasText: label }).locator('+ dd')).toHaveText(
+          value,
+        );
+      }
       await expect(area.getByText('混合', { exact: true })).toBeVisible();
       await expect(area.getByText('反向因素样例', { exact: true })).toBeVisible();
       await expect(area.getByRole('alert')).toHaveText('待核对');
@@ -683,11 +727,19 @@ for (const mobile of [false, true]) {
         await r.fallback();
       });
       await page.goto('./news/1?panel=' + (mobile ? 'snapshot' : 'quote') + '&item=sample:e1:1');
-      await expect(snapshot.getByText('正在读取引用…')).toBeVisible();
+      await expect(snapshot.getByText(/正在读取引用/)).toBeVisible();
       loading.resolve();
       await expect(mark).toBeFocused();
       await expect(mark).toHaveText('完整正文');
-      expect(requests).toEqual([{ retry: false }]);
+      await page.keyboard.press('Escape');
+      const latest = area.getByRole('button', { name: '解读最新版本' });
+      const submittedAgain = page.waitForResponse(
+        (r) => r.request().method() === 'POST' && r.url().endsWith('/news/1/analysis'),
+      );
+      if (mobile) await latest.tap();
+      else await latest.press('Enter');
+      await submittedAgain;
+      expect(requests).toEqual([{ retry: false }, { retry: false }]);
     });
     test('日程人工确认保留冲突草稿，查看关联事件再返回并解除', async ({ page }) => {
       await feed(page);
@@ -792,7 +844,7 @@ for (const mobile of [false, true]) {
       const analysis = page.getByRole('button', { name: 'AI解读', exact: true });
       const add = area.getByRole('button', { name: '关联已有事件' });
       const dialog = page.getByRole('dialog');
-      await expect(area.getByText('尚无关联日程。')).toBeVisible();
+      await expect(area.getByRole('status', { name: '尚无关联日程' })).toHaveText('（空）');
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await Promise.all([popupMoved(page, '查找日程'), mobile ? add.tap() : add.press('Enter')]);
       const query = dialog.getByRole('textbox', { name: '日程标题或基金代码' });
@@ -935,7 +987,7 @@ for (const mobile of [false, true]) {
       await expect(confirmRemoval).toBeDisabled();
       await confirmation.getByRole('alert').getByRole('button', { name: '刷新' }).click();
       await confirmRemoval.click();
-      await expect(area).toContainText('尚无关联日程');
+      await expect(area.getByRole('status', { name: '尚无关联日程' })).toBeVisible();
       const unlinked = page.getByRole('status').filter({ hasText: '关联已解除' });
       await expect(unlinked).toBeVisible();
       await expect(unlinked).toBeHidden({ timeout: 6000 });
@@ -1472,6 +1524,51 @@ test('快速切回全部时，迟到的重要栏目响应只更新自己的列�
   await page.getByRole('tab', { name: '重要', exact: true }).click();
   await expect(page.getByText('暂无报道')).toBeVisible();
 });
+test('日夜模式下普通及刚读过的报道均能读清分类、来源和时间', async ({ page }) => {
+  await feed(page, false);
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto('./news');
+    const first = page.getByRole('link', { name: /^报道 1\b/ });
+    await first.click();
+    await expect(page.getByRole('heading', { name: '报道 1', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(first).toContainText('刚读到这里');
+    const metadata = page.locator(
+      '[data-report-id="1"] .report-metadata, [data-report-id="2"] .report-metadata',
+    );
+    await expect(metadata).toHaveCount(2);
+    const ratios = await metadata.evaluateAll((rows) =>
+      rows.map((row) => {
+        // Paint ancestor backgrounds in order to include the translucent last-read highlight.
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const backgrounds: string[] = [];
+        for (let el: Element | null = row; el; el = el.parentElement) {
+          backgrounds.unshift(getComputedStyle(el).backgroundColor);
+        }
+        function paint(color: string) {
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+        }
+        function luminance() {
+          const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (byte) => {
+            const v = byte / 255;
+            return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+        paint('white');
+        backgrounds.forEach(paint);
+        const background = luminance();
+        paint(getComputedStyle(row).color);
+        const text = luminance();
+        return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+      }),
+    );
+    for (const ratio of ratios) expect(ratio, theme).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
 test('正式策略下使用同源字体，颜色跟随系统并尊重已保存的外观', async ({ page }) => {
   await feed(page);
   await page.addInitScript(() => {
@@ -1909,8 +2006,66 @@ test.describe('触摸登录', () => {
   });
 });
 
+test.describe('手机报道详情顶栏', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('日夜顶栏融入状态栏，从右侧搜索后可返回原文和列表', async ({ page }) => {
+    await feed(page, false);
+    await page.goto('./news');
+    await page.getByRole('link', { name: /报道 1\b/ }).tap();
+    const bar = page.getByRole('banner');
+    const back = bar.getByRole('button', { name: '返回报道列表' });
+    const search = bar.getByRole('button', { name: '搜索报道' });
+    const title = bar.getByText('报道', { exact: true });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+      await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      const background = await page
+        .locator('body')
+        .evaluate((el) => getComputedStyle(el).backgroundColor);
+      await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', background);
+    }
+    const center = await title.evaluate((el) => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      const { left, right } = text.getBoundingClientRect();
+      return (left + right) / 2;
+    });
+    expect(Math.abs(center - (await page.evaluate(() => innerWidth)) / 2)).toBeLessThan(1);
+    expect(await back.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThan(center);
+    expect(await search.evaluate((el) => el.getBoundingClientRect().left)).toBeGreaterThan(center);
+
+    const article = page.getByRole('heading', { name: '报道 1', exact: true });
+    await search.tap();
+    const keyword = page.getByRole('textbox', { name: '搜索报道标题或正文' });
+    await expect(keyword).toBeFocused();
+    await keyword.fill('降准');
+    await page.getByRole('button', { name: '返回报道详情' }).tap();
+    await expect(article).toBeVisible();
+    await search.press('Enter');
+    await expect(keyword).toBeFocused();
+    await page.goBack();
+    await expect(article).toBeVisible();
+    await back.tap();
+    await expect(page.getByRole('link', { name: /报道 1\b/ })).toBeInViewport();
+  });
+});
+
 test.describe('手机列表手势', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('日期分组完整落在阅读区内', async ({ page }) => {
+    await feed(page, false);
+    await page.goto('./news');
+    const card = page.locator('.feed-day-card').first();
+    const bounds = await card.evaluate((el) => {
+      const group = el.getBoundingClientRect();
+      const reader = el.closest('.reader-scroll')!.getBoundingClientRect();
+      return { leftInset: group.left - reader.left, rightInset: reader.right - group.right };
+    });
+    expect(bounds.leftInset).toBeGreaterThanOrEqual(0);
+    expect(bounds.rightInset).toBeGreaterThanOrEqual(0);
+  });
+
   test('最近搜索可点选，长按只删除当前词，清空时确认', async ({ page }) => {
     await feed(page, false);
     await page.goto('./news');

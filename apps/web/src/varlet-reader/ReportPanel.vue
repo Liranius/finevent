@@ -45,7 +45,15 @@ watch(
     const target = body.value.querySelector<HTMLElement>('[data-panel-focus]');
     if (target) {
       // Scroll in the body's layout coordinates while Varlet animates the surrounding popup.
-      body.value.scrollTop = target.offsetTop - parseFloat(getComputedStyle(body.value).paddingTop);
+      let top = target.offsetTop;
+      for (
+        let parent = target.offsetParent;
+        parent instanceof HTMLElement && parent !== body.value;
+        parent = parent.offsetParent
+      ) {
+        top += parent.offsetTop + parent.clientTop;
+      }
+      body.value.scrollTop = top - parseFloat(getComputedStyle(body.value).paddingTop);
       target.focus({ preventScroll: true });
       return;
     }
