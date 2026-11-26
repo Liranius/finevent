@@ -29,7 +29,7 @@ function openReports(event: Event) {
   } else void router.push({ name: 'news' });
 }
 const signedIn = ref(false);
-const reportDetail = computed(() => signedIn.value && route.name === 'news-detail');
+const detailPage = computed(() => route.name === 'news-detail' || route.name === 'calendar-event');
 function openReportSearch() {
   void router.push({ name: 'news-search' });
 }
@@ -146,7 +146,7 @@ onUnmounted(() => {
           </nav>
           <div id="reader-desktop-search">
             <ReportSearchEntry
-              v-if="route.name === 'news-detail' || route.name === 'calendar-event'"
+              v-if="detailPage"
               desktop
               label="搜索报道标题或正文"
               @open="openReportSearch"
@@ -157,22 +157,22 @@ onUnmounted(() => {
     </VarAppBar>
   </header>
   <VarAppBar
-    v-if="!signedIn || route.name === 'news-detail' || route.name === 'calendar-event'"
+    v-if="!signedIn || detailPage"
     :class="{ 'phone-detail-bar': signedIn }"
     role="banner"
     type="surface"
-    :color="reportDetail ? 'transparent' : undefined"
-    :elevation="!reportDetail"
+    :color="signedIn ? 'transparent' : undefined"
+    :elevation="!signedIn"
     safe-area-top
     :title="signedIn ? title : 'Finevent（财事）'"
-    :title-position="reportDetail ? 'center' : 'left'"
+    :title-position="signedIn ? 'center' : 'left'"
   >
     <template v-if="signedIn" #left>
       <VarButton :key="route.name" text round :aria-label="'返回' + back.label" @click="back.go()"
         ><VarIcon name="arrow-left" aria-hidden="true"
       /></VarButton>
     </template>
-    <template v-if="reportDetail" #right>
+    <template v-if="signedIn" #right>
       <VarButton text round aria-label="搜索报道" aria-keyshortcuts="/" @click="openReportSearch">
         <VarIcon name="magnify" aria-hidden="true" />
       </VarButton>
@@ -181,7 +181,7 @@ onUnmounted(() => {
   <RouterView v-if="signedIn" v-slot="{ Component }">
     <component
       :is="Component"
-      :key="route.name === 'calendar-event' ? route.fullPath : 'reports'"
+      :key="route.name === 'calendar-event' ? route.path : 'reports'"
       @expired="signedIn = false"
     />
   </RouterView>

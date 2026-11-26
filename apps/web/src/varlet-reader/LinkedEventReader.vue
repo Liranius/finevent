@@ -1,24 +1,55 @@
 <script setup lang="ts">
-import { Button as VarButton } from '@varlet/ui';
-import { ref, onMounted, onUnmounted } from 'vue';
+import {
+  Alert as VarAlert,
+  Button as VarButton,
+  Cell as VarCell,
+  Divider as VarDivider,
+  Icon as VarIcon,
+} from '@varlet/ui';
+import { computed, nextTick, ref, onMounted, onUnmounted, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
 import { api, ApiError } from '../api';
-import type { EventDetail } from '../calendar';
-import type { CalendarLinkPage } from '../calendar-links';
-import { newsTime } from '../news';
+import { eventOrigin, eventTime, states, type EventDetail } from '../calendar';
+import type { CalendarLink, CalendarLinkPage } from '../calendar-links';
+import { newsTime, safeNewsURL, sourceName } from '../news';
+import { returnToLinkedItem } from '../workspace-navigation';
+import LinkConfirmationEvidence from './LinkConfirmationEvidence.vue';
 import LinkedEventInfo from './LinkedEventInfo.vue';
+import { restoreReportFocus, useReportPanels } from './report-panels';
+import ReportInlineAction from './ReportInlineAction.vue';
+import ReportPanel from './ReportPanel.vue';
+import ReportSourceLink from './ReportSourceLink.vue';
 
 const emit = defineEmits<{ expired: [] }>();
 const router = useRouter();
 const route = useRoute();
-const path = 'calendar/' + encodeURIComponent(String(route.params.id));
+const eventId = String(route.params.id);
+const path = 'calendar/' + encodeURIComponent(eventId);
+const {
+  visible: evidenceVisible,
+  item,
+  open,
+  close,
+  remember,
+} = useReportPanels(['link-evidence']);
+const { visible: historyVisible } = useReportPanels(['event-revisions']);
+const panelOpen = computed(() => evidenceVisible.value || historyVisible.value);
+const root = ref<HTMLElement>();
 const detail = ref<EventDetail>();
+const eventSource = computed(() => safeNewsURL(detail.value?.event.url ?? null));
 const links = ref<CalendarLinkPage>();
 const problem = ref('');
 const pending = ref(false);
 let disposed = false;
-async function load(more = false) {
+let pages = 0;
+let failedMore = false;
+let timer: ReturnType<typeof setInterval>;
+function message(cause: unknown) {
+  if (cause instanceof ApiError && cause.status === 401) emit('expired');
+  return cause instanceof Error ? cause.message : '日程读取失败。';
+}
+async function load(more = false, background = false) {
   if (pending.value) return;
   pending.value = true;
   problem.value = '';
@@ -28,78 +59,233 @@ async function load(more = false) {
     const next = await api<CalendarLinkPage>(
       path + '/news-links?before=' + (more ? links.value?.next : 0),
     );
-    if (!disposed)
-      links.value = {
-        items: [...(more ? (links.value?.items ?? []) : []), ...(next.items ?? [])],
-        next: next.next,
-      };
+    if (disposed || (background && panelOpen.value)) return;
+    const items = more ? (links.value?.items ?? []) : [];
+    const existing = new Set(items.map((link) => link.news.id));
+    links.value = {
+      items: [...items, ...(next.items ?? []).filter((link) => !existing.has(link.news.id))],
+      next: next.next,
+    };
+    pages = more ? pages + 1 : 1;
   } catch (e) {
     if (!disposed) {
-      if (e instanceof ApiError && e.status === 401) emit('expired');
-      problem.value = e instanceof Error ? e.message : '日程读取失败。';
+      failedMore = more;
+      problem.value = message(e);
     }
   } finally {
     pending.value = false;
   }
 }
-function follow(event: MouseEvent, id: number) {
-  const { back, linkedFrom } = router.options.history.state;
-  if (
-    !event.button &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.shiftKey &&
-    !event.altKey &&
-    back === linkedFrom &&
-    back === router.resolve({ name: 'news-detail', params: { id } }).fullPath
-  ) {
-    event.preventDefault();
-    router.back();
-  }
+function rememberList() {
+  router.options.history.replace(route.fullPath, {
+    eventLinkPages: pages,
+  });
 }
-onMounted(() => load());
+function follow(event: MouseEvent, id: number) {
+  if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if (returnToLinkedItem(router, event, { name: 'news-detail', params: { id } })) return;
+  remember(event.currentTarget as HTMLElement);
+  rememberList();
+}
+function openPanel(name: 'link-evidence' | 'event-revisions', event: MouseEvent, id?: number) {
+  rememberList();
+  void open(name, event, id === undefined ? undefined : String(id));
+}
+const listed = computed(() =>
+  links.value?.items.find((link) => link.news.id === Number(item.value)),
+);
+const fetched = ref<CalendarLink>();
+const evidenceError = ref('');
+const evidenceRetry = ref(0);
+// A shared or reloaded evidence URL can point to a report beyond the first page.
+// That report's own endpoint returns all of its event links in one request.
+watch(
+  [evidenceVisible, item, listed, evidenceRetry],
+  async ([show, id, found], _, onCleanup) => {
+    let current = true;
+    onCleanup(() => {
+      current = false;
+    });
+    if (!show) return;
+    fetched.value = undefined;
+    evidenceError.value = '';
+    if (found) return;
+    if (!/^[1-9]\d*$/.test(id)) {
+      evidenceError.value = '找不到这条已确认关联。';
+      return;
+    }
+    try {
+      const page = await api<CalendarLinkPage>('news/' + id + '/calendar-links');
+      if (!current) return;
+      fetched.value = page.items?.find((link) => link.event.id === eventId);
+      if (!fetched.value) evidenceError.value = '找不到这条已确认关联。';
+    } catch (cause) {
+      if (current) evidenceError.value = message(cause);
+    }
+  },
+  { immediate: true },
+);
+const evidence = computed(() => listed.value ?? fetched.value);
+async function restorePosition() {
+  const state = router.options.history.state;
+  const targetPages = Number(state.eventLinkPages) || 1;
+  while (!disposed && !pending.value && !problem.value && links.value?.next && pages < targetPages)
+    await load(true);
+  await nextTick();
+  if (!disposed && !panelOpen.value && root.value) restoreReportFocus(root.value);
+}
+watch(
+  panelOpen,
+  (show) => {
+    if (!show && route.name === 'calendar-event') void restorePosition();
+  },
+  { flush: 'post' },
+);
+function refreshVisibleLinks() {
+  if (document.visibilityState === 'visible' && !panelOpen.value && pages === 1 && !problem.value)
+    void load(false, true);
+}
+onMounted(async () => {
+  timer = setInterval(refreshVisibleLinks, 30000);
+  document.addEventListener('visibilitychange', refreshVisibleLinks);
+  await load();
+  await restorePosition();
+});
 onUnmounted(() => {
   disposed = true;
+  clearInterval(timer);
+  document.removeEventListener('visibilitychange', refreshVisibleLinks);
 });
 </script>
 <template>
-  <main class="reader-scroll" aria-label="日程详情">
-    <div class="reading-column report-body">
-      <p v-if="problem" role="alert">
-        {{ problem }} <VarButton text @click="load(!!links?.next)">重试</VarButton>
-      </p>
-      <p v-if="!detail && pending" role="status">正在读取日程…</p>
-      <template v-if="detail">
-        <h1>{{ detail.event.title }}</h1>
-        <LinkedEventInfo :event="detail.event" />
-        <details v-if="detail.revisions?.length">
-          <summary>历史修订</summary>
-          <section v-for="version in detail.revisions" :key="version.event.version">
-            <h3>{{ version.event.title }}</h3>
-            <p class="byline">归档 {{ newsTime(version.saved_at) }}</p>
-            <LinkedEventInfo :event="version.event" />
+  <main ref="root" class="reader-detail" aria-label="日程详情">
+    <div class="reader-scroll">
+      <article class="report-page">
+        <p v-if="problem" role="alert">
+          {{ problem }} <VarButton text @click="load(failedMore)">重试</VarButton>
+        </p>
+        <p v-if="!detail && pending" role="status">正在读取日程…</p>
+        <template v-if="detail">
+          <header class="report-heading">
+            <h1>{{ detail.event.title }}</h1>
+            <div class="report-source">
+              <strong>{{ eventOrigin(detail.event) }}</strong>
+              <span v-if="eventSource" class="report-origin"
+                ><span aria-hidden="true">/</span>
+                <ReportSourceLink :href="eventSource">日程原文</ReportSourceLink>
+              </span>
+            </div>
+            <div class="report-times">
+              <span>{{ eventTime(detail.event) }}</span>
+              <span>{{ states[detail.event.status] }}</span>
+              <span>第 {{ detail.event.version }} 版</span>
+              <ReportInlineAction
+                v-if="detail.revisions?.length"
+                id="event-history"
+                aria-haspopup="dialog"
+                :aria-expanded="historyVisible"
+                @activate="openPanel('event-revisions', $event)"
+                >历史修订</ReportInlineAction
+              >
+            </div>
+          </header>
+          <p class="story-text report-copy">{{ detail.event.evidence }}</p>
+          <p v-if="detail.event.fund_code" class="byline">基金代码：{{ detail.event.fund_code }}</p>
+          <p v-if="detail.event.conditions" class="byline">
+            限制条件：{{ detail.event.conditions }}
+          </p>
+          <section class="report-followup" aria-labelledby="event-news">
+            <header class="calendar-link-header">
+              <h2 id="event-news">相关报道</h2>
+            </header>
+            <p v-if="links && !links.items.length">尚无已确认关联。</p>
+            <ul class="calendar-link-list">
+              <li v-for="link in links?.items" :key="link.news.id">
+                <RouterLink
+                  :id="'linked-news-' + link.news.id"
+                  class="record-row"
+                  :aria-label="link.news.title"
+                  :to="{
+                    name: 'news-detail',
+                    params: { id: link.news.id },
+                    state: { linkedFrom: route.fullPath },
+                  }"
+                  @click.capture="follow($event, link.news.id)"
+                >
+                  <VarCell
+                    description-class="event-report-description"
+                    :description="
+                      sourceName(link.news.source) +
+                      ' · 来源发布 ' +
+                      newsTime(link.news.published_at) +
+                      '\n' +
+                      link.note
+                    "
+                    ripple
+                  >
+                    {{ link.news.title }}
+                    <template #extra><VarIcon name="chevron-right" aria-hidden="true" /></template>
+                  </VarCell>
+                </RouterLink>
+                <VarAlert v-if="link.changed" type="warning" variant="tonal"
+                  >报道或日程已有修订，关联待重新核对。</VarAlert
+                >
+                <div class="report-times event-confirmed">
+                  <span>人工确认于 {{ newsTime(link.confirmed_at) }}</span>
+                  <ReportInlineAction
+                    :id="'event-evidence-' + link.news.id"
+                    aria-haspopup="dialog"
+                    @activate="openPanel('link-evidence', $event, link.news.id)"
+                    >确认时的依据</ReportInlineAction
+                  >
+                </div>
+              </li>
+            </ul>
+            <VarButton v-if="links?.next" text :disabled="pending" @click="load(true)"
+              >加载更早关联</VarButton
+            >
           </section>
-        </details>
-        <h2>相关报道</h2>
-        <p v-if="links && !links.items.length">尚无已确认关联。</p>
-        <div v-for="link in links?.items" :key="link.id">
-          <RouterLink
-            :to="{
-              name: 'news-detail',
-              params: { id: link.news.id },
-              state: { linkedFrom: route.fullPath },
-            }"
-            @click.capture="follow($event, link.news.id)"
-            >{{ link.news.title }}</RouterLink
-          >
-          <p>{{ link.note }}</p>
-          <p v-if="link.changed">报道或日程已有修订，关联待重新核对。</p>
-          <p class="byline">人工确认于 {{ newsTime(link.confirmed_at) }}</p>
-        </div>
-        <VarButton v-if="links?.next" text :disabled="pending" @click="load(true)"
-          >加载更早关联</VarButton
-        >
-      </template>
+        </template>
+      </article>
     </div>
   </main>
+  <ReportPanel
+    :show="evidenceVisible"
+    title="确认时的依据"
+    step="link-evidence"
+    :ready="!!evidence || !!evidenceError"
+    class="collection-record"
+    @back="close()"
+  >
+    <LinkConfirmationEvidence v-if="evidence" :link="evidence" />
+    <p v-else-if="evidenceError" role="alert">
+      {{ evidenceError }} <VarButton text @click="evidenceRetry++">重试</VarButton>
+    </p>
+    <p v-else role="status">正在读取确认时的依据…</p>
+  </ReportPanel>
+  <ReportPanel
+    :show="historyVisible"
+    title="历史修订"
+    step="event-revisions"
+    :ready="!!detail || !!problem"
+    @back="close()"
+  >
+    <template v-if="detail?.revisions?.length">
+      <article
+        v-for="(version, index) in detail.revisions"
+        :key="version.event.version"
+        class="record-revision"
+      >
+        <VarDivider v-if="index" />
+        <h3>第 {{ version.event.version }} 版 · {{ version.event.title }}</h3>
+        <p class="byline">归档 {{ newsTime(version.saved_at) }}</p>
+        <LinkedEventInfo :event="version.event" />
+      </article>
+    </template>
+    <p v-else-if="detail">尚无历史修订。</p>
+    <p v-else-if="problem" role="alert">
+      {{ problem }} <VarButton text @click="load()">重试</VarButton>
+    </p>
+    <p v-else role="status">正在读取历史修订…</p>
+  </ReportPanel>
 </template>

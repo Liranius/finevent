@@ -90,6 +90,36 @@ test('直达引用快照或调用记录后，可在各自的弹层内重试并�
   }
 });
 
+test('直接打开历史修订也触发入场过渡，并尊重减少动态效果', async ({ page }) => {
+  await feed(page);
+  await page.route('**/api/v1/news/1', (route) =>
+    route.fulfill({
+      json: { item: report(1), revisions: [{ ...report(1), version: 1, saved_at: 1795000000 }] },
+    }),
+  );
+  await page.addInitScript(() => {
+    document.addEventListener('transitionstart', (event) => {
+      if (
+        event.propertyName === 'transform' &&
+        event.target instanceof HTMLElement &&
+        event.target.getAttribute('aria-label') === '历史修订'
+      )
+        document.documentElement.dataset.revisionMotion = 'true';
+    });
+  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('./news/1?panel=revision&item=1');
+  const popup = page.getByRole('dialog', { name: '历史修订' });
+  await expect(popup).toContainText(report(1).content);
+  await expect(page.locator('html')).toHaveAttribute('data-revision-motion', 'true');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await expect(popup).toContainText(report(1).content);
+  await expect(popup).toHaveCSS('transition-duration', '0s');
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/news\/1$/);
+});
+
 test('栏目和详情回到前台检查更新，读取失败保留原文，确认后显示修订', async ({ page }) => {
   await feed(page, false);
   await page.clock.install();
@@ -443,8 +473,10 @@ for (const mobile of [false, true]) {
         record.getByRole('heading', { name: '历史修订 · 1（仅列最近 30 版）' }),
       ).toBeVisible();
       const version = record.getByRole('link', { name: /第 1 版 · 首发标题.*归档/ });
-      if (mobile) await version.getByText(/^归档/).tap();
-      else await version.press('Enter');
+      await Promise.all([
+        popupMoved(page, '历史修订'),
+        mobile ? version.getByText(/^归档/).tap() : version.press('Enter'),
+      ]);
       const revisionPanel = page.getByRole('dialog', { name: '历史修订' });
       await expect(revisionPanel.getByText('首发正文')).toBeVisible();
       const archivedSource = revisionPanel.getByRole('link', {
@@ -454,8 +486,10 @@ for (const mobile of [false, true]) {
       if (mobile)
         await expect(archivedSource).toHaveAttribute('href', 'https://example.org/first-version');
       else await expect(archivedSource).toHaveCount(0);
-      if (mobile) await page.touchscreen.tap(4, 4);
-      else await page.keyboard.press('Escape');
+      await Promise.all([
+        popupMoved(page, '历史修订'),
+        mobile ? page.touchscreen.tap(4, 4) : page.keyboard.press('Escape'),
+      ]);
       await expect(version).toBeFocused();
       const related = record.getByRole('link', { name: peer.title });
       if (mobile) await related.getByText(/相似标题 · 待核对/).tap();
@@ -717,6 +751,10 @@ for (const mobile of [false, true]) {
       await Promise.all([popupMoved(page, '调用与费用记录'), fees.click()]);
       await expect(costs).toContainText('输入 320 / 输出 160 token');
       await expect(costs).toContainText('用量估算 ¥0.0019');
+      await Promise.all([popupMoved(page, '调用与费用记录'), page.goBack()]);
+      await expect(fees).toBeFocused();
+      await fees.click();
+      await expect(costs).toBeVisible();
       await page.reload();
       await expect(costs).toContainText('用量估算 ¥0.0019');
       await page.goBack();
@@ -874,7 +912,7 @@ for (const mobile of [false, true]) {
       await expect(choice).toContainText('手工补录 · 预定 · 2026-11-20 · 仅日期');
       await choice.scrollIntoViewIfNeeded();
       const resultTop = await choice.evaluate((el) => el.getBoundingClientRect().top);
-      await choice.click();
+      await Promise.all([popupMoved(page, '核对关联'), choice.click()]);
       await expect(dialog.getByRole('textbox', { name: '关联依据' })).toBeVisible();
       await page.reload();
       await expect(dialog.getByRole('textbox', { name: '关联依据' })).toBeVisible();
@@ -945,7 +983,7 @@ for (const mobile of [false, true]) {
       await expect(remove).toBeFocused();
       await remove.press('ArrowUp');
       await expect(edit).toBeFocused();
-      await edit.press('Enter');
+      await Promise.all([popupMoved(page, '编辑关联'), edit.press('Enter')]);
       await expect(input).toHaveValue(basis);
       await expect(dialog.getByRole('link', { name: '核对日程原文' })).toHaveAttribute(
         'href',
@@ -953,7 +991,7 @@ for (const mobile of [false, true]) {
       );
       await input.fill('保留尚未提交的核对草稿');
       const evidence = page.getByRole('button', { name: /确认时的依据/ });
-      await evidence.click();
+      await Promise.all([popupMoved(page, '确认时的依据'), evidence.click()]);
       const snapshot = page.getByRole('dialog', { name: '确认时的依据' });
       await expect(snapshot).toContainText('报道第 1 版');
       await expect(snapshot).toContainText('第 2 版');
@@ -962,7 +1000,7 @@ for (const mobile of [false, true]) {
         'href',
         confirmedEvent.url,
       );
-      await page.goBack();
+      await Promise.all([popupMoved(page, '确认时的依据'), page.goBack()]);
       await expect(evidence).toBeFocused();
       await expect(input).toHaveValue('保留尚未提交的核对草稿');
       note = '另一位读者已经更新了关联依据。';
@@ -999,6 +1037,110 @@ for (const mobile of [false, true]) {
         { revision: 9 },
       ]);
     });
+    test('日程核对关联快照，从第二页报道点回原日程可接着读', async ({ page }) => {
+      await feed(page, false);
+      await page.clock.install();
+      const event = {
+        id: 'credit-review',
+        title: '信贷核对日程',
+        source: 'manual',
+        status: 'scheduled',
+        precision: 'date',
+        start: '2026-11-20',
+        end: '2026-11-20',
+        version: 2,
+        evidence: '新版信贷清单',
+        url: '',
+      };
+      let note = '核对当期信贷资料。';
+      const link = (id: number) => ({
+        id: 100 - id,
+        event,
+        news: report(id),
+        confirmed_at: 1795000010,
+        note,
+        changed: true,
+        event_snapshot: { ...event, version: 1, evidence: '确认时的信贷清单' },
+        news_snapshot: { ...report(id), version: 1, content: '确认时的报道正文' },
+      });
+      await page.route('**/api/v1/calendar/credit-review', (r) =>
+        r.fulfill({
+          json: { event, revisions: [{ event: { ...event, version: 1 }, saved_at: 1795000000 }] },
+        }),
+      );
+      await page.route('**/api/v1/calendar/credit-review/news-links?**', (r) => {
+        const more = new URL(r.request().url()).searchParams.get('before') === '70';
+        return r.fulfill({
+          json: more
+            ? { items: [link(31)], next: 0 }
+            : { items: Array.from({ length: 30 }, (_, i) => link(i + 1)), next: 70 },
+        });
+      });
+      await page.route('**/api/v1/news/31/calendar-links', (r) =>
+        r.fulfill({ json: { items: [link(31)], next: 0 } }),
+      );
+      await page.goto('./calendar/events/credit-review?source=shared');
+      const first = page.getByRole('link', { name: '报道 1', exact: true });
+      await expect(first).toContainText('华尔街见闻快讯 · 来源发布');
+      note = '后台已重新确认信贷资料。';
+      await page.clock.fastForward(31000);
+      await expect(first).toContainText(note);
+      const revisions = page.getByRole('button', { name: '历史修订' });
+      const history = page.getByRole('dialog', { name: '历史修订' });
+      await Promise.all([
+        popupMoved(page, '历史修订'),
+        mobile ? revisions.tap() : revisions.press('Enter'),
+      ]);
+      await expect(history.getByRole('heading', { name: '第 1 版 · 信贷核对日程' })).toBeVisible();
+      await Promise.all([
+        popupMoved(page, '历史修订'),
+        mobile ? page.goBack() : page.keyboard.press('Escape'),
+      ]);
+      await expect(revisions).toBeFocused();
+      if (mobile) {
+        const bar = page.getByRole('banner');
+        await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await bar.getByRole('button', { name: '搜索报道' }).tap();
+        await expect(page.getByRole('textbox', { name: '搜索报道标题或正文' })).toBeFocused();
+        await page.getByRole('button', { name: '返回日程详情' }).tap();
+        await expect(
+          page.getByRole('heading', { name: '信贷核对日程', exact: true }),
+        ).toBeVisible();
+      }
+      await page.getByRole('button', { name: '加载更早关联' }).click();
+      const row = page
+        .getByRole('listitem')
+        .filter({ has: page.getByRole('link', { name: '报道 31' }) });
+      const evidence = row.getByRole('button', { name: '确认时的依据' });
+      await expect(row).toContainText('关联待重新核对');
+      note = '另一设备随后修改了依据。';
+      await page.clock.fastForward(31000);
+      await expect(row).toContainText('后台已重新确认信贷资料。');
+      await Promise.all([popupMoved(page, '确认时的依据'), evidence.press('Enter')]);
+      const panel = page.getByRole('dialog', { name: '确认时的依据' });
+      await expect(panel).toContainText('确认时的信贷清单');
+      await expect(panel).toContainText('确认时的报道正文');
+      await page.reload();
+      await expect(panel).toContainText('确认时的信贷清单');
+      await page.keyboard.press('Escape');
+      await expect(evidence).toBeFocused();
+      const article = row.getByRole('link', { name: '报道 31' });
+      await article.scrollIntoViewIfNeeded();
+      const top = await article.evaluate((el) => el.getBoundingClientRect().top);
+      const entry = await historyEntry(page);
+      await article.click();
+      await expect(page.getByRole('heading', { name: '报道 31' })).toBeVisible();
+      await page.getByRole('link', { name: event.title }).click();
+      await expect(article).toBeFocused();
+      await expect(page).toHaveURL(/credit-review\?source=shared$/);
+      expect((await historyEntry(page)).position).toBe(entry.position);
+      expect(
+        Math.abs((await article.evaluate((el) => el.getBoundingClientRect().top)) - top),
+      ).toBeLessThan(2);
+      await page.goForward();
+      await expect(page.getByRole('heading', { name: '报道 31' })).toBeVisible();
+    });
+
     test('按来源顺序跨页换篇，刷新后仍可换篇并一次返回进入时的条目', async ({ page }) => {
       await feed(page, false);
       const ids = Array.from({ length: 30 }, (_, i) => 300 - i * 3);

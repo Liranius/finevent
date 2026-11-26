@@ -1,4 +1,4 @@
-import type { Router, RouteLocationNormalizedLoaded } from 'vue-router';
+import type { Router, RouteLocationNormalizedLoaded, RouteLocationRaw } from 'vue-router';
 
 export interface ReaderPosition {
   lastSelected?: number;
@@ -27,6 +27,20 @@ export function linkedOrigin(
 ) {
   const { back, linkedFrom } = router.options.history.state;
   return typeof back === 'string' && linkedFrom === back && router.resolve(back).name === name;
+}
+
+// A plain click on the record we just came from reuses its existing history entry.
+export function returnToLinkedItem(router: Router, event: MouseEvent, target: RouteLocationRaw) {
+  const { back, linkedFrom } = router.options.history.state;
+  if (
+    typeof back !== 'string' ||
+    back !== linkedFrom ||
+    router.resolve(back).path !== router.resolve(target).path
+  )
+    return false;
+  event.preventDefault();
+  router.back();
+  return true;
 }
 
 // Direct links have no preceding list entry. Replacing them avoids leaving the
@@ -71,6 +85,12 @@ export function sectionBack(router: Router, route: RouteLocationNormalizedLoaded
     router.resolve(back).name === 'news-detail'
   )
     return { label: '报道详情', go: () => router.back() };
+  if (
+    route.name === 'news-search' &&
+    typeof back === 'string' &&
+    router.resolve(back).name === 'calendar-event'
+  )
+    return { label: '日程详情', go: () => router.back() };
   const origins =
     route.name === 'news-detail'
       ? (['news-notifications', 'calendar-event'] as const)
