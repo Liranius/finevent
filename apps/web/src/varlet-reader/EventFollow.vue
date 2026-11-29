@@ -1,0 +1,127 @@
+<script setup lang="ts">
+import { Alert as VarAlert, Button as VarButton, Cell as VarCell } from '@varlet/ui';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
+
+import { api, ApiError } from '../api';
+import { fullMinute } from '../date-format';
+import type { EventReminder } from '../reminders';
+import { useCalendarRefresh } from './use-calendar-refresh';
+
+const props = defineProps<{ eventId: string; cancelled: boolean }>();
+const emit = defineEmits<{ expired: [] }>();
+const state = ref<EventReminder>();
+const phase = ref<'idle' | 'read' | 'save'>('idle');
+const error = ref('');
+const controls = ref<HTMLElement>();
+let request = 0;
+const rule = computed(() => {
+  if (!state.value) return '';
+  if (state.value.override === null)
+    return state.value.followed ? '按默认规则关注' : '按默认规则未关注';
+  return state.value.followed ? '已单独关注' : '已单独取消关注';
+});
+const reason = computed(() => {
+  if (!state.value) return '';
+  if (props.cancelled) return '事件已取消，尚未发送的提醒将撤销。';
+  if (!state.value.enabled) return '自动提醒已暂停，关注设置仍会保留。';
+  if (!state.value.active_devices) return '没有可用的接收设备，暂时无法发送提醒。';
+  if (!state.value.followed) return '此事件未关注，不安排提醒。';
+  if (!state.value.upcoming.length) return '暂无待发送提醒，已过的提醒时点不补发。';
+  return '';
+});
+
+// GET reads the effective rule and the resulting schedule after a write. An older poll must
+// never replace that response, including when it finishes after the user leaves the event.
+async function update(override?: boolean | null) {
+  const writing = override !== undefined;
+  if (phase.value === 'save' || (!writing && phase.value === 'read')) return;
+  const current = ++request;
+  const path = 'reminders/events/' + encodeURIComponent(props.eventId);
+  phase.value = writing ? 'save' : 'read';
+  const restoreFocus = override === null && document.activeElement?.id === 'restore-event-rule';
+  let saved = false;
+  try {
+    if (writing) {
+      if (override === null) await api(path, 'DELETE');
+      else await api(path, 'PUT', { enabled: override });
+      if (current !== request) return;
+      saved = true;
+    }
+    const next = await api<EventReminder>(path);
+    if (current !== request) return;
+    state.value = next;
+    error.value = '';
+  } catch (cause) {
+    if (current !== request) return;
+    if (cause instanceof ApiError && cause.status === 401) emit('expired');
+    else if (saved) error.value = '关注设置已保存，暂时无法读取最新状态。';
+    else
+      error.value = writing
+        ? '未能确认保存结果，请重新读取关注状态。'
+        : '暂时无法读取关注与提醒状态。';
+  } finally {
+    if (current === request) phase.value = 'idle';
+  }
+  if (restoreFocus && !error.value) {
+    await nextTick();
+    if (document.activeElement === document.body)
+      controls.value?.querySelector('button')?.focus({ preventScroll: true });
+  }
+}
+onMounted(() => void update());
+onUnmounted(() => request++);
+useCalendarRefresh(() => {
+  if (!error.value) void update();
+}, 10_000);
+onBeforeRouteUpdate(() => phase.value !== 'save');
+onBeforeRouteLeave(() => phase.value !== 'save');
+</script>
+
+<template>
+  <section class="report-followup" aria-labelledby="event-reminders">
+    <header ref="controls" class="calendar-link-header">
+      <h2 id="event-reminders">事件提醒</h2>
+      <VarButton
+        v-if="state"
+        size="small"
+        tonal
+        :aria-pressed="state.followed"
+        :disabled="phase === 'save' || !!error"
+        @click="update(!state.followed)"
+        >{{ state.followed ? '取消关注此事件' : '关注此事件' }}</VarButton
+      >
+    </header>
+    <VarAlert v-if="error" type="warning" variant="tonal" role="alert">
+      {{ error }}
+      <VarButton text size="small" :disabled="phase !== 'idle'" @click="update()">重试</VarButton>
+    </VarAlert>
+    <template v-else-if="state">
+      <div class="report-times">
+        <span role="status">{{ rule }}</span>
+        <VarButton
+          v-if="state.override !== null"
+          id="restore-event-rule"
+          text
+          size="small"
+          :disabled="phase === 'save'"
+          @click="update(null)"
+          >恢复默认关注规则</VarButton
+        >
+      </div>
+      <p v-if="reason" class="caption">{{ reason }}</p>
+      <ul v-else class="calendar-link-list" aria-label="待发送提醒">
+        <li v-for="item in state.upcoming" :key="item.id">
+          <VarCell :description="item.label">
+            <span v-if="item.scheduled_at === state.upcoming[0]?.scheduled_at">下一次提醒 · </span>
+            <time :datetime="new Date(item.scheduled_at * 1000).toISOString()">{{
+              fullMinute.format(item.scheduled_at * 1000)
+            }}</time>
+            （北京时间）
+          </VarCell>
+        </li>
+      </ul>
+    </template>
+    <p v-else role="status" class="caption">正在读取关注与提醒状态…</p>
+  </section>
+</template>

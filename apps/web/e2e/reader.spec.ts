@@ -1,5 +1,20 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import googleBlue from '../config/varlet-google-blue.json' with { type: 'json' };
+import { blankEvent, type CalendarEvent, type FundDraft } from '../src/calendar.js';
+
+function paletteColor(
+  page: Page,
+  mode: keyof typeof googleBlue,
+  role: keyof typeof googleBlue.light,
+) {
+  return page.evaluate((hex) => {
+    const swatch = document.createElement('span');
+    swatch.style.color = hex;
+    return swatch.style.color;
+  }, googleBlue[mode][role]);
+}
+
 const sampleCall = {
   started: 1795000000,
   status: 'succeeded',
@@ -28,6 +43,11 @@ async function feed(page: Page, failMore = true) {
   let refreshCount = 0;
   await page.route('**/api/v1/session', (route) =>
     route.fulfill({ json: { authenticated: true } }),
+  );
+  await page.route('**/api/v1/reminders/events/*', (route) =>
+    route.fulfill({
+      json: { enabled: false, followed: false, override: null, active_devices: 0, upcoming: [] },
+    }),
   );
   await page.route('**/api/v1/ai', (r) =>
     r.fulfill({ json: { configured: false, settings: { enabled: false } } }),
@@ -67,6 +87,449 @@ async function feed(page: Page, failMore = true) {
   );
   return () => refreshCount;
 }
+
+for (const mobile of [false, true]) {
+  test.describe(mobile ? '手机事件日历' : '桌面事件日历', () => {
+    test.use({
+      viewport: mobile ? { width: 393, height: 852 } : { width: 1366, height: 900 },
+      hasTouch: mobile,
+      isMobile: mobile,
+    });
+
+    test('单条关注跨页面保留，恢复默认规则后显示服务端的下一次提醒', async ({ page }) => {
+      await feed(page, false);
+      const event = {
+        ...blankEvent(),
+        id: 'a'.repeat(32),
+        title: '青禾基金开放',
+        source: 'fund',
+        kind: 'fund',
+        fund_code: '960218',
+        start: '2026-12-02',
+        end: '2026-12-04',
+        status: 'confirmed',
+      };
+      const detail = './calendar/events/' + event.id;
+      await page.route('**/api/v1/calendar/' + event.id, (r) =>
+        r.fulfill({ json: { event, revisions: [] } }),
+      );
+      await page.route('**/api/v1/calendar/' + event.id + '/news-links?**', (r) =>
+        r.fulfill({ json: { items: [], next: 0 } }),
+      );
+      let override: boolean | null = null;
+      let enabled = false;
+      let devices = 0;
+      let inherited = false;
+      let failRead = false;
+      const writes: (boolean | null)[] = [];
+      await page.route('**/api/v1/reminders/events/' + event.id, (r) => {
+        if (r.request().method() === 'GET') {
+          if (failRead) {
+            failRead = false;
+            return r.fulfill({ status: 503, json: { error: '暂不可用' } });
+          }
+          const followed = override ?? inherited;
+          return r.fulfill({
+            json: {
+              enabled,
+              override,
+              followed,
+              active_devices: devices,
+              upcoming:
+                enabled && followed && devices
+                  ? [
+                      {
+                        id: 1,
+                        scheduled_at: Date.parse('2026-12-02T01:00:00Z') / 1000,
+                        label: '小米',
+                        status: 'queued',
+                      },
+                    ]
+                  : [],
+            },
+          });
+        }
+        override = r.request().method() === 'DELETE' ? null : r.request().postDataJSON().enabled;
+        writes.push(override);
+        return r.fulfill({ json: { ok: true } });
+      });
+      const section = page.getByRole('region', { name: '事件提醒' });
+      const follow = section.getByRole('button', { name: '关注此事件', exact: true });
+      const unfollow = section.getByRole('button', { name: '取消关注此事件' });
+      const restore = section.getByRole('button', { name: '恢复默认关注规则' });
+      await page.goto(detail);
+      await expect(section).toContainText('自动提醒已暂停');
+      await (mobile ? follow.tap() : follow.press('Enter'));
+      await expect(section).toContainText('已单独关注');
+      await page.goto('./news');
+      await page.goBack();
+      await expect(unfollow).toHaveAttribute('aria-pressed', 'true');
+      await expect(section.getByRole('list')).toHaveCount(0);
+      enabled = true;
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(section).toContainText('没有可用的接收设备');
+      await (mobile ? unfollow.tap() : unfollow.press('Enter'));
+      await expect(section).toContainText('已单独取消关注');
+      inherited = true;
+      devices = 1;
+      failRead = true;
+      await restore.click();
+      await expect(section.getByRole('alert')).toContainText('关注设置已保存');
+      await section.getByRole('button', { name: '重试' }).click();
+      await expect(section.getByRole('status')).toHaveText('按默认规则关注');
+      await expect(restore).toHaveCount(0);
+      await expect(section.getByRole('listitem')).toContainText('下一次提醒');
+      await expect(section.getByRole('listitem')).toContainText('2026-12-02 09:00');
+      await expect(section.getByRole('listitem')).toContainText('小米');
+      event.status = 'cancelled';
+      await page.reload();
+      await expect(section).toContainText('事件已取消');
+      await expect(section.getByRole('list')).toHaveCount(0);
+      expect(writes).toEqual([true, false, null]);
+    });
+    test('倒序列出事件，支持横滑、就地编辑及按来源变化重现提示', async ({ page }) => {
+      await feed(page, false);
+      await page.clock.install({ time: new Date('2026-11-28T02:00:00Z') });
+      const base = {
+        source: 'manual',
+        kind: 'other',
+        version: 1,
+        status: 'confirmed',
+        precision: 'date',
+      };
+      const events = [
+        {
+          ...base,
+          id: 'earlier',
+          title: '上午发布',
+          precision: 'minute',
+          start: '2026-11-28T09:00:00+08:00',
+        },
+        { ...base, id: 'today', title: '仅日期的事件', start: '2026-11-28' },
+        {
+          ...base,
+          id: 'later',
+          title: '晚间发布',
+          precision: 'minute',
+          start: '2026-11-28T20:00:00+08:00',
+        },
+        {
+          ...base,
+          id: 'official',
+          title: '官方公告',
+          source: 'bls',
+          kind: 'macro',
+          start: '2026-11-29',
+        },
+      ].map((event) => ({ ...event, end: event.start }));
+      let snapshot = 'first';
+      await page.route('**/api/v1/calendar?**', (r) =>
+        r.fulfill({
+          json: {
+            events,
+            sources: [{ id: 'bls', snapshots: [{ id: snapshot, active_entries: 1 }] }],
+          },
+        }),
+      );
+      await page.route('**/api/v1/calendar/earlier', (r) =>
+        r.fulfill({ json: { event: events[0], revisions: [] } }),
+      );
+      await page.route('**/api/v1/calendar/earlier/news-links?**', (r) =>
+        r.fulfill({ json: { items: [], next: 0 } }),
+      );
+      await page.goto('./calendar');
+      const list = page.getByRole('tabpanel', { name: '事件' });
+      const month = page.getByRole('tabpanel', { name: '月历' });
+      const tabs = page.getByRole('tablist', { name: '日历视图' });
+      const first = tabs.getByRole('tab', { name: '事件' });
+      const second = tabs.getByRole('tab', { name: '月历' });
+      if (!mobile) {
+        await second.press('ArrowLeft');
+        await expect(first).toBeFocused();
+      }
+      await expect(list.getByRole('heading')).toHaveText(['2026-11-29', '2026-11-28']);
+      const headings = await list
+        .getByRole('heading')
+        .locator('time')
+        .evaluateAll((dates) =>
+          dates.map((date) => {
+            const row = date.closest('h2')!.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(date);
+            const text = range.getBoundingClientRect();
+            return { left: text.left - row.left, right: row.right - text.right };
+          }),
+        );
+      if (!mobile) expect(headings[0].left).toBeCloseTo(headings[1].left, 0);
+      for (const date of headings) {
+        if (mobile) expect(date.left).toBeCloseTo(date.right, 0);
+        else expect(date.left).toBeLessThan(date.right);
+      }
+      const today = list.getByRole('region', { name: '2026-11-28 事件' });
+      await expect(today.locator('a strong')).toHaveText(['晚间发布', '上午发布', '仅日期的事件']);
+      const todayDate = today.getByRole('heading').locator('[aria-current=date]');
+      expect(await todayDate.evaluate((el) => getComputedStyle(el).fontSize)).toBe(
+        await list
+          .getByRole('heading')
+          .first()
+          .locator('time')
+          .evaluate((el) => getComputedStyle(el).fontSize),
+      );
+      const left = (await first.boundingBox())!;
+      const right = (await second.boundingBox())!;
+      expect(left.width).toBeCloseTo(right.width, 0);
+      const edges = (await (mobile ? tabs : page.locator('.calendar-month-bar')).boundingBox())!;
+      expect(left.x).toBeCloseTo(mobile ? 0 : edges.x, 0);
+      expect(right.x + right.width).toBeCloseTo(mobile ? 393 : edges.x + edges.width, 0);
+      const close = page.getByRole('button', { name: '关闭快照提示' });
+      await close.click();
+      await expect(close).toHaveCount(0);
+      await page.reload();
+      await expect(list.getByText('晚间发布')).toBeVisible();
+      await expect(close).toHaveCount(0);
+      snapshot = 'next';
+      await page.reload();
+      await expect(close).toBeVisible();
+      await close.click();
+
+      const swipe = async (from: number, to: number) => {
+        const y = (await tabs.boundingBox())!.y + 230;
+        if (!mobile) {
+          await page.mouse.move(left.x + left.width, y);
+          await page.mouse.wheel(0, 60);
+          await expect(from > to ? first : second).toHaveAttribute('aria-selected', 'true');
+          await page.mouse.wheel(from - to, 2);
+          return;
+        }
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x: from, y }],
+        });
+        for (let i = 1; i <= 8; i++)
+          await cdp.send('Input.dispatchTouchEvent', {
+            type: 'touchMove',
+            touchPoints: [{ x: from + ((to - from) * i) / 8, y }],
+          });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      await swipe(330, 55);
+      await expect(second).toHaveAttribute('aria-selected', 'true');
+      await page.getByRole('button', { name: '今天', exact: true }).click();
+      await expect(month.getByRole('group', { name: '月历选日' })).toBeInViewport({ ratio: 0.99 });
+      const cell = month.getByRole('button', { name: '2026-11-29，1 个事件' });
+      const preview = cell.locator('.calendar-preview');
+      await expect(preview).toHaveText('官方公告');
+      const macroColor = await paletteColor(page, 'light', 'primary');
+      await expect(preview).toHaveCSS('color', macroColor);
+      await expect(preview).toHaveCSS('border-inline-start-color', macroColor);
+      await expect(preview).not.toHaveCSS('background-color', macroColor);
+      await cell.click();
+      await expect(month.getByRole('link', { name: /官方公告/ })).toBeVisible();
+      await expect(month.getByRole('button', { name: '更多操作 · 官方公告' })).toHaveCount(0);
+      const busyDay = month.getByRole('button', { name: '2026-11-28，3 个事件' });
+      await expect(busyDay).toContainText('+1');
+      expect(
+        await month
+          .getByRole('group', { name: '月历选日' })
+          .locator('time')
+          .evaluateAll(
+            (dates, mobile) =>
+              dates.every((date) => {
+                const cell = date.closest('button')!.getBoundingClientRect();
+                const label = date.getBoundingClientRect();
+                if (mobile) return Math.abs(cell.left + cell.right - label.left - label.right) < 2;
+                const style = getComputedStyle(date.closest('button')!);
+                return Math.abs(label.left - cell.left - parseFloat(style.paddingLeft)) < 1;
+              }),
+            mobile,
+          ),
+      ).toBe(true);
+      await busyDay.click();
+      const dayList = month.getByRole('region', { name: '2026-11-28 事件' });
+      await expect(dayList.locator('a strong')).toHaveText([
+        '晚间发布',
+        '上午发布',
+        '仅日期的事件',
+      ]);
+      const dayRow = dayList.getByRole('link', { name: /上午发布/ });
+      await dayList.getByRole('button', { name: '更多操作 · 上午发布' }).click();
+      const monthEdit = page.getByRole('menuitem', { name: '编辑' });
+      const pencil = '.finevent-pencil-outline[aria-hidden="true"]';
+      await expect(monthEdit.locator(pencil)).toBeVisible();
+      await expect(monthEdit.locator(pencil)).toHaveCSS('font-family', 'finevent-icons');
+      await monthEdit.click();
+      const dayEditor = page.getByRole('dialog', { name: '编辑事件' });
+      await expect(dayEditor.getByRole('textbox', { name: '事件名称' })).toHaveValue('上午发布');
+      await page.goBack();
+      await expect(dayRow).toBeFocused();
+      if (mobile) {
+        await dayRow.tap();
+        const toolbarEdit = page.getByRole('banner').getByRole('button', { name: '编辑事件' });
+        await expect(toolbarEdit.locator(pencil)).toBeVisible();
+        await toolbarEdit.tap();
+        await expect(dayEditor.getByRole('textbox', { name: '事件名称' })).toHaveValue('上午发布');
+        await page.goBack();
+        await expect(toolbarEdit).toBeFocused();
+        await page.goBack();
+        await expect(dayRow).toBeFocused();
+      }
+      await swipe(55, 330);
+      await expect(first).toHaveAttribute('aria-selected', 'true');
+      await expect(list.getByRole('button', { name: '更多操作 · 官方公告' })).toHaveCount(0);
+      const more = list.getByRole('button', { name: '更多操作 · 上午发布' });
+      if (mobile) await more.tap();
+      else await more.press('Enter');
+      const edit = page.getByRole('menuitem', { name: '编辑' });
+      await expect(edit.locator(pencil)).toBeVisible();
+      if (mobile) await edit.tap();
+      else {
+        await page.keyboard.press('ArrowDown');
+        await expect(edit).toBeFocused();
+        await page.keyboard.press('Enter');
+      }
+      const editor = page.getByRole('dialog', { name: '编辑事件' });
+      await expect(editor.getByRole('textbox', { name: '事件名称' })).toHaveValue('上午发布');
+      await page.goBack();
+      await expect(list.getByRole('link', { name: /上午发布/ })).toBeFocused();
+      await page.getByRole('button', { name: '全部', exact: true }).click();
+      await expect(list.getByRole('heading')).toHaveCount(0);
+      await expect(list.getByText('（空）')).toBeVisible();
+      await second.click();
+      await expect(month.getByText('（空）')).toBeVisible();
+    });
+
+    test('跨月日期在两种主题中可辨，点击或按方向键可继续选日', async ({ page }) => {
+      await feed(page, false);
+      await page.clock.install({ time: new Date('2026-11-29T02:00:00Z') });
+      const event = {
+        id: 'next-month',
+        title: '跨月公告',
+        kind: 'macro',
+        source: 'bls',
+        version: 1,
+        start: '2026-12-01',
+        end: '2026-12-01',
+        precision: 'date',
+        status: 'confirmed',
+      };
+      await page.route('**/api/v1/calendar?**', (route) =>
+        route.fulfill({ json: { events: [event], sources: [] } }),
+      );
+      await page.goto('./calendar');
+      await page.getByRole('tab', { name: '月历' }).click();
+      const grid = page.getByRole('group', { name: '月历选日' });
+      const december = grid.getByRole('button', { name: '2026-12-01，1 个事件' });
+      const november = grid.getByRole('button', { name: '2026-11-30，0 个事件' });
+      const today = grid.getByRole('button', { name: '2026-11-29，0 个事件' });
+      await expect(today).toHaveAttribute('aria-pressed', 'true');
+      for (const mode of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: mode });
+        const body = await paletteColor(page, mode, 'body');
+        const primary = await paletteColor(page, mode, 'primary');
+        await expect(today).toHaveCSS('outline', primary + ' solid 1px');
+        await expect(today).toHaveCSS('background-color', body);
+        await expect(today.locator('time')).toHaveCSS('background-color', primary);
+        await expect(november).toHaveCSS('background-color', body);
+        await expect(december).toHaveCSS(
+          'background-color',
+          await paletteColor(page, mode, 'disabled'),
+        );
+        await expect(december.locator('time')).toHaveCSS(
+          'color',
+          await paletteColor(page, mode, 'on-surface-variant'),
+        );
+        await expect(december.getByText('跨月公告')).toHaveCSS('color', primary);
+      }
+      if (mobile) await december.tap();
+      else await december.click();
+      await expect(december).toHaveAttribute('aria-pressed', 'true');
+      await expect(december).toHaveCSS(
+        'outline',
+        (await paletteColor(page, 'dark', 'primary')) + ' solid 1px',
+      );
+      await expect(december).toHaveCSS(
+        'background-color',
+        await paletteColor(page, 'dark', 'body'),
+      );
+      await expect(page.getByRole('link', { name: /跨月公告/ })).toBeVisible();
+      await expect(november).toHaveCSS(
+        'background-color',
+        await paletteColor(page, 'dark', 'disabled'),
+      );
+      await expect(today).toHaveCSS('outline-style', 'none');
+      await expect(today.locator('time')).toHaveCSS(
+        'background-color',
+        await paletteColor(page, 'dark', 'primary'),
+      );
+      await december.press('ArrowLeft');
+      await expect(november).toBeFocused();
+      await expect(november).toHaveAttribute('aria-pressed', 'true');
+    });
+  });
+}
+
+test('日历统计仍在使用的官方快照，历史修订保留各自的 ICS', async ({ page }) => {
+  await feed(page, false);
+  await page.route('**/api/v1/calendar?**', (route) =>
+    route.fulfill({
+      json: {
+        events: [],
+        sources: [
+          { snapshots: [{ active_entries: 2 }, { active_entries: 0, entries: 8 }] },
+          {
+            snapshots: [
+              { format: 'release-table', active_entries: 3 },
+              { format: 'ics', active_entries: 7 },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto('./calendar');
+  await expect(page.getByText(/5 项事件沿用已核对的官方快照/)).toContainText(
+    '后续改期尚未自动核对',
+  );
+  const version = (number: number, start: string) => ({
+    id: 'source-demo',
+    title: '发布会',
+    start,
+    end: start,
+    timezone: 'America/New_York',
+    precision: 'minute',
+    source: 'bls',
+    version: number,
+    status: 'scheduled',
+    provenance: { mode: 'upload', snapshot_id: 'file-' + number, reviewed_at: 1795000000 },
+  });
+  await page.route('**/api/v1/calendar/source-demo', (route) =>
+    route.fulfill({
+      json: {
+        event: version(2, '2026-11-29T09:30:00-05:00'),
+        revisions: [{ event: version(1, '2026-11-29T08:30:00-05:00'), saved_at: 1795000000 }],
+      },
+    }),
+  );
+  await page.route('**/api/v1/calendar/source-demo/news-links?**', (route) =>
+    route.fulfill({ json: { items: [], next: 0 } }),
+  );
+  await page.goto('./calendar/events/source-demo');
+  await expect(page.getByText('原始时区 America/New_York')).toBeVisible();
+  await expect(page.getByText('原始时间 2026-11-29 09:30:00-05:00')).toBeVisible();
+  await expect(page.getByRole('button', { name: '编辑事件' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '下载已导入的 ICS' })).toHaveAttribute(
+    'href',
+    '/finevent/api/v1/calendar-snapshots/file-2',
+  );
+  await page.getByRole('button', { name: '历史修订' }).press('Enter');
+  const history = page.getByRole('dialog', { name: '历史修订' });
+  await expect(history.getByText('原始时间 2026-11-29 08:30:00-05:00')).toBeVisible();
+  await expect(history.getByRole('link', { name: '下载此版本的 ICS' })).toHaveAttribute(
+    'href',
+    '/finevent/api/v1/calendar-snapshots/file-1',
+  );
+});
 
 test('直达引用快照或调用记录后，可在各自的弹层内重试并返回报道', async ({ page }) => {
   await feed(page);
@@ -218,6 +681,110 @@ function historyEntry(page: Page) {
   }));
 }
 
+test('基金事件保留公告依据，保存期间系统返回停在表单', async ({ page }) => {
+  await feed(page, false);
+  const event = {
+    id: 'fund-review',
+    source: 'fund',
+    title: '基金开放窗口',
+    kind: 'fund',
+    fund_code: '000001',
+    start: '2026-12-01',
+    end: '2026-12-03',
+    precision: 'date',
+    timezone: 'Asia/Shanghai',
+    importance: 2,
+    status: 'confirmed',
+    version: 1,
+    evidence: '原公告',
+    url: 'https://example.com/fund',
+    conditions: '原渠道',
+  };
+  const pending = Promise.withResolvers<void>();
+  await page.route('**/api/v1/calendar/fund-review', async (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({ json: { event, revisions: [] } });
+    const changed = route.request().postDataJSON();
+    expect(changed).toMatchObject({ ...event, fund_code: '000002', conditions: '仅开放赎回' });
+    await pending.promise;
+    return route.fulfill({ json: { ...changed, version: 2, updated_at: 1795000000 } });
+  });
+  await page.route('**/api/v1/calendar/fund-review/news-links?**', (route) =>
+    route.fulfill({ json: { items: [], next: 0 } }),
+  );
+  await page.goto('./calendar/events/fund-review');
+  await page.getByRole('button', { name: '编辑事件' }).click();
+  const box = page.getByRole('dialog', { name: '编辑事件' });
+  await expect(box.getByText('明确时刻')).toHaveCount(0);
+  await expect(box.getByRole('textbox', { name: '官方原文链接' })).toHaveCount(0);
+  const code = box.getByRole('textbox', { name: '基金代码' });
+  await code.fill('12');
+  await box.getByRole('button', { name: '保存事件' }).click();
+  await expect(code).toBeFocused();
+  await code.fill('000002');
+  const terms = box.getByRole('textbox', { name: '开放业务及限制条件' });
+  await terms.fill('仅开放赎回');
+  await Promise.all([
+    page.waitForRequest((r) => r.method() === 'PUT'),
+    box.getByRole('button', { name: '保存事件' }).click(),
+  ]);
+  await page.goBack();
+  await expect(page).toHaveURL(/panel=edit-event/);
+  await expect(terms).toHaveValue('仅开放赎回');
+  pending.resolve();
+  await expect(box).toBeHidden();
+  await expect(page.getByText('基金代码：000002')).toBeVisible();
+});
+
+test('明确时刻按北京时间录入，未改时刻的旧事件保留原始时区', async ({ page }) => {
+  await feed(page, false);
+  let event = {
+    id: 'timed',
+    source: 'manual',
+    title: '资料发布',
+    kind: 'other',
+    start: '2026-12-01T08:30:00-05:00',
+    end: '2026-12-01T09:00:00-05:00',
+    precision: 'minute',
+    timezone: 'America/New_York',
+    version: 1,
+    status: 'scheduled',
+    importance: 2,
+    conditions: '',
+    url: 'https://example.com/timed',
+    evidence: '原安排',
+  };
+  await page.route('**/api/v1/calendar/timed', (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({ json: { event, revisions: [] } });
+    event = { ...route.request().postDataJSON(), version: event.version + 1 };
+    return route.fulfill({ json: event });
+  });
+  await page.route('**/api/v1/calendar/timed/news-links?**', (route) =>
+    route.fulfill({ json: { items: [], next: 0 } }),
+  );
+  await page.goto('./calendar/events/timed?panel=edit-event');
+  const box = page.getByRole('dialog', { name: '编辑事件' });
+  await expect(box.getByRole('textbox', { name: '开始时间' })).toHaveValue('2026-12-01 21:30');
+  await box.getByRole('textbox', { name: '备注与成立条件' }).fill('补充说明');
+  await box.getByRole('button', { name: '保存事件' }).click();
+  await expect(box).toBeHidden();
+  expect(event).toMatchObject({ timezone: 'America/New_York', start: '2026-12-01T08:30:00-05:00' });
+  await page.getByRole('button', { name: '编辑事件' }).click();
+  const end = box.getByRole('textbox', { name: '结束时间' });
+  await end.fill('2026-12-01 22:');
+  await box.getByRole('button', { name: '保存事件' }).click();
+  await expect(box.getByText('请填写有效的结束时间', { exact: false })).toBeVisible();
+  await end.fill('2026-12-01 22:45');
+  await box.getByRole('button', { name: '保存事件' }).click();
+  await expect(box).toBeHidden();
+  expect(event).toMatchObject({
+    timezone: 'Asia/Shanghai',
+    start: '2026-12-01T21:30:00+08:00',
+    end: '2026-12-01T22:45:00+08:00',
+  });
+});
+
 function popupMoved(page: Page, title: string) {
   return page.evaluate(async (label) => {
     const popup = await new Promise<HTMLElement>((resolve) => {
@@ -244,6 +811,213 @@ for (const mobile of [false, true]) {
     test.use({
       viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 900 },
       hasTouch: mobile,
+    });
+    test('基金草稿退出后可找回，对照原文确认后定位到开放首日', async ({ page }) => {
+      await feed(page, false);
+      const source = 'https://example.org/fund-notice';
+      const text = '基金代码：960218。2026年12月2日至2026年12月4日开放赎回，仅限场内份额。';
+      const id = 'ab'.repeat(32);
+      let draft: FundDraft | undefined;
+      let event: CalendarEvent | undefined;
+      await page.route('**/api/v1/fund-drafts', (route) => {
+        if (route.request().method() === 'GET') {
+          return route.fulfill({ json: draft && !event ? [draft] : [] });
+        }
+        expect(route.request().postDataJSON()).toEqual({ url: source, text });
+        draft = {
+          id,
+          url: source,
+          text,
+          warnings: ['请核对开放业务。'],
+          confirmed_id: '',
+          event: {
+            ...blankEvent(),
+            title: '基金开放窗口',
+            kind: 'fund',
+            source: 'fund',
+            fund_code: '960218',
+            start: '2026-12-02',
+            end: '2026-12-04',
+            conditions: '仅限场内份额。',
+            url: source,
+            evidence: text,
+          },
+        };
+        return route.fulfill({ status: 201, json: draft });
+      });
+      await page.route('**/api/v1/fund-drafts/' + id, (route) => route.fulfill({ json: draft }));
+      await page.route('**/api/v1/fund-drafts/' + id + '/confirm', (route) => {
+        const posted = route.request().postDataJSON();
+        expect(posted.acknowledged).toBe(true);
+        expect(posted.event.title).toBe('青禾开放赎回');
+        event = { ...posted.event, id: 'ab'.repeat(16), version: 1 } as CalendarEvent;
+        draft = { ...draft!, event, confirmed_id: event.id };
+        return route.fulfill({ status: 201, json: event });
+      });
+      await page.route('**/api/v1/calendar?**', (route) =>
+        route.fulfill({ json: { events: event ? [event] : [], sources: [] } }),
+      );
+      await page.goto('./calendar');
+      await page.getByRole('tab', { name: '月历' }).click();
+      const add = page.getByRole('button', { name: '添加事件' });
+      const enter = async () => {
+        await add.click();
+        const menu = page.getByRole('menuitem', { name: '基金公告录入' });
+        await (mobile ? menu.tap() : menu.press('Enter'));
+      };
+      await enter();
+      const entry = page.getByRole('dialog', { name: '基金公告录入' });
+      await entry.getByRole('textbox', { name: '公告原文链接' }).fill(source);
+      await entry.getByRole('textbox', { name: '公告正文' }).fill(text);
+      await entry.getByRole('button', { name: '提取草稿' }).click();
+      const review = page.getByRole('dialog', { name: '核对基金草稿' });
+      const confirm = review.getByRole('button', { name: '确认入历' });
+      await expect(confirm).toBeDisabled();
+      const reviewURL = page.url();
+      await page.goBack();
+      const saved = entry.getByRole('button', { name: /960218/ });
+      await expect(saved).toBeFocused();
+      await page.goBack();
+      await page.reload();
+      expect(event).toBeUndefined();
+      if (mobile) await page.goto('./calendar?panel=fund-entry');
+      else await enter();
+      await saved.click();
+      await expect(review.getByRole('region', { name: '公告原文' })).toContainText(text);
+      await expect(review.getByRole('link', { name: '打开原文链接' })).toHaveAttribute(
+        'href',
+        source,
+      );
+      await expect(review.getByRole('textbox', { name: '基金代码' })).toHaveValue('960218');
+      await expect(review.getByRole('textbox', { name: '结束日期' })).toHaveValue('2026-12-04');
+      await review.getByRole('textbox', { name: '事件名称' }).fill('青禾开放赎回');
+      const ack = review.getByRole('checkbox');
+      await (mobile ? ack.tap() : ack.press('Space'));
+      await confirm.click();
+      await expect(page).toHaveURL(/\/calendar$/);
+      await expect(
+        page
+          .getByRole('region', { name: '2026-12-02 事件' })
+          .getByRole('link', { name: /青禾开放赎回/ }),
+      ).toBeFocused();
+      await enter();
+      await expect(entry.getByText('暂无待确认草稿。')).toBeVisible();
+      await page.goto(reviewURL);
+      await expect(review.getByText('这份草稿已确认入历。')).toBeVisible();
+      await expect(confirm).toHaveCount(0);
+    });
+    test('补录事件、处理编辑冲突并改期，跨月返回后可查看原日期', async ({ page }) => {
+      await feed(page, false);
+      const id = '0123456789abcdef0123456789abcdef';
+      const history: CalendarEvent[] = [];
+      await page.route('**/api/v1/calendar?**', (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        const event = history.at(-1);
+        const events =
+          event && event.start >= query.get('from')! && event.start <= query.get('to')!
+            ? [event]
+            : [];
+        return route.fulfill({ json: { events, sources: [] } });
+      });
+      await page.route('**/api/v1/calendar', (route) => {
+        expect(route.request().method()).toBe('POST');
+        const event = {
+          ...route.request().postDataJSON(),
+          id,
+          version: 1,
+          updated_at: 1795000000,
+        } as CalendarEvent;
+        history.push(event);
+        return route.fulfill({ status: 201, json: event });
+      });
+      await page.route('**/api/v1/calendar/' + id, (route) => {
+        const event = history.at(-1)!;
+        if (route.request().method() === 'GET')
+          return route.fulfill({
+            json: {
+              event,
+              revisions: history.map((event) => ({ event, saved_at: event.updated_at })).reverse(),
+            },
+          });
+        const posted = route.request().postDataJSON() as CalendarEvent;
+        if (posted.version !== event.version)
+          return route.fulfill({ status: 409, json: { error: '版本冲突' } });
+        const saved = {
+          ...posted,
+          version: event.version + 1,
+          status: 'rescheduled',
+          updated_at: event.updated_at + 1,
+        };
+        history.push(saved);
+        return route.fulfill({ json: saved });
+      });
+      await page.route('**/api/v1/calendar/' + id + '/news-links?**', (route) =>
+        route.fulfill({ json: { items: [], next: 0 } }),
+      );
+      await page.goto('./calendar');
+      const add = page.getByRole('button', { name: '添加事件' });
+      await add.click();
+      const manual = page.getByRole('menuitem', { name: '手工补录' });
+      await Promise.all([
+        popupMoved(page, '补录事件'),
+        mobile ? manual.tap() : manual.press('Enter'),
+      ]);
+      const create = page.getByRole('dialog', { name: '补录事件' });
+      await create.getByRole('button', { name: '保存事件' }).click();
+      await expect(create.getByRole('textbox', { name: '事件名称' })).toBeFocused();
+      await create.getByRole('textbox', { name: '事件名称' }).fill('资料盘点');
+      await create.getByRole('textbox', { name: '开始日期' }).fill('2027-01-31');
+      await create.getByRole('textbox', { name: '结束日期' }).fill('2027-01-31');
+      await create
+        .getByRole('textbox', { name: '官方原文链接' })
+        .fill('https://example.com/notice');
+      await create.getByRole('textbox', { name: '原文依据' }).fill('原定一月末盘点。');
+      await create.getByRole('button', { name: '保存事件' }).click();
+      await expect(create).toBeHidden();
+      const row = page.getByRole('link').filter({ hasText: '资料盘点' });
+      await expect(row).toBeFocused();
+      await row.click();
+      const article = page.getByRole('article');
+      const edit = (mobile ? page.getByRole('banner') : article).getByRole('button', {
+        name: '编辑事件',
+      });
+      if (!mobile) {
+        const header = (await article.locator('header').first().boundingBox())!;
+        const button = (await edit.boundingBox())!;
+        expect(button.y).toBeCloseTo(header.y, 0);
+        expect(button.x + button.width).toBeCloseTo(header.x + header.width, 0);
+      }
+      await Promise.all([popupMoved(page, '编辑事件'), mobile ? edit.tap() : edit.press('Enter')]);
+      const editor = page.getByRole('dialog', { name: '编辑事件' });
+      history.push({ ...history[0], version: 2, conditions: '盘点地点变更' });
+      await editor.getByRole('textbox', { name: '备注与成立条件' }).fill('本地草稿');
+      await editor.getByRole('button', { name: '保存事件' }).click();
+      await expect(editor.getByRole('alert')).toContainText('事件已被修改');
+      await expect(editor.getByRole('textbox', { name: '备注与成立条件' })).toHaveValue('本地草稿');
+      await editor.getByRole('button', { name: '载入最新版本' }).click();
+      await expect(editor.getByRole('textbox', { name: '备注与成立条件' })).toHaveValue(
+        '盘点地点变更',
+      );
+      await editor.getByRole('textbox', { name: '开始日期' }).fill('2027-02-01');
+      await editor.getByRole('button', { name: '保存事件' }).click();
+      await expect(editor.getByText('结束日期不能早于开始日期。')).toBeVisible();
+      await editor.getByRole('textbox', { name: '结束日期' }).fill('2027-02-01');
+      await Promise.all([
+        popupMoved(page, '编辑事件'),
+        editor.getByRole('button', { name: '保存事件' }).click(),
+      ]);
+      await expect(editor).toBeHidden();
+      await expect(page.getByText('第 3 版', { exact: true })).toBeVisible();
+      await page.goBack();
+      await expect(row).toBeFocused();
+      await expect(row).toContainText('2027-02-01');
+      await row.click();
+      await page.getByRole('button', { name: '历史修订' }).click();
+      const original = page
+        .getByRole('dialog', { name: '历史修订' })
+        .getByRole('article')
+        .filter({ has: page.getByRole('heading', { name: /第 1 版/ }) });
+      await expect(original).toContainText('原始日期 2027-01-31');
     });
     test('报道行按当前排序显示主时间，桌面给出另一时间，手机标出跨日发布', async ({ page }) => {
       await feed(page, false);
@@ -779,7 +1553,7 @@ for (const mobile of [false, true]) {
       await submittedAgain;
       expect(requests).toEqual([{ retry: false }, { retry: false }]);
     });
-    test('日程人工确认保留冲突草稿，查看关联事件再返回并解除', async ({ page }) => {
+    test('事件人工确认保留冲突草稿，查看关联事件再返回并解除', async ({ page }) => {
       await feed(page);
       const item = { ...report(1), version: 1 };
       const event = {
@@ -869,7 +1643,7 @@ for (const mobile of [false, true]) {
           await conflictResponse.promise;
           conflict = false;
           event.version++;
-          return r.fulfill({ status: 409, json: { error: '日程已修订' } });
+          return r.fulfill({ status: 409, json: { error: '事件已修订' } });
         } else {
           revision = 7;
           note = body.note;
@@ -878,14 +1652,14 @@ for (const mobile of [false, true]) {
         return r.fulfill({ json: { saved: true } });
       });
       await page.goto('./news/1');
-      const area = page.getByRole('region', { name: '关联日程' });
+      const area = page.getByRole('region', { name: '关联事件' });
       const analysis = page.getByRole('button', { name: 'AI解读', exact: true });
       const add = area.getByRole('button', { name: '关联已有事件' });
       const dialog = page.getByRole('dialog');
-      await expect(area.getByRole('status', { name: '尚无关联日程' })).toHaveText('（空）');
+      await expect(area.getByRole('status', { name: '尚无关联事件' })).toHaveText('（空）');
       await page.emulateMedia({ reducedMotion: 'no-preference' });
-      await Promise.all([popupMoved(page, '查找日程'), mobile ? add.tap() : add.press('Enter')]);
-      const query = dialog.getByRole('textbox', { name: '日程标题或基金代码' });
+      await Promise.all([popupMoved(page, '查找事件'), mobile ? add.tap() : add.press('Enter')]);
+      const query = dialog.getByRole('textbox', { name: '事件标题或基金代码' });
       await query.fill('信贷');
       await expect(dialog.locator('header')).toHaveCount(0);
       const range = dialog.getByRole('textbox', { name: '日期范围' });
@@ -925,7 +1699,7 @@ for (const mobile of [false, true]) {
         .toBeLessThan(2);
       await expect(query).toHaveValue('信贷');
       await expect(range).toHaveValue('2026-11-16 至 2026-11-23');
-      await Promise.all([popupMoved(page, '查找日程'), page.goBack()]);
+      await Promise.all([popupMoved(page, '查找事件'), page.goBack()]);
       await expect(add).toBeFocused();
       await add.click();
       await choice.click();
@@ -940,7 +1714,7 @@ for (const mobile of [false, true]) {
       await expect(page).toHaveURL(/panel=link-confirm/);
       await expect(input).toHaveValue(basis);
       conflictResponse.resolve();
-      await expect(dialog.getByRole('alert')).toContainText('日程已修订');
+      await expect(dialog.getByRole('alert')).toContainText('事件已修订');
       await dialog.getByRole('alert').getByRole('button', { name: '刷新' }).click();
       await expect(input).toHaveValue(basis);
       await save.click();
@@ -985,7 +1759,7 @@ for (const mobile of [false, true]) {
       await expect(edit).toBeFocused();
       await Promise.all([popupMoved(page, '编辑关联'), edit.press('Enter')]);
       await expect(input).toHaveValue(basis);
-      await expect(dialog.getByRole('link', { name: '核对日程原文' })).toHaveAttribute(
+      await expect(dialog.getByRole('link', { name: '核对事件原文' })).toHaveAttribute(
         'href',
         event.url,
       );
@@ -996,7 +1770,7 @@ for (const mobile of [false, true]) {
       await expect(snapshot).toContainText('报道第 1 版');
       await expect(snapshot).toContainText('第 2 版');
       await expect(snapshot).toContainText(confirmedEvent.conditions);
-      await expect(snapshot.getByRole('link', { name: '确认时的日程原文' })).toHaveAttribute(
+      await expect(snapshot.getByRole('link', { name: '确认时的事件原文' })).toHaveAttribute(
         'href',
         confirmedEvent.url,
       );
@@ -1025,7 +1799,7 @@ for (const mobile of [false, true]) {
       await expect(confirmRemoval).toBeDisabled();
       await confirmation.getByRole('alert').getByRole('button', { name: '刷新' }).click();
       await confirmRemoval.click();
-      await expect(area.getByRole('status', { name: '尚无关联日程' })).toBeVisible();
+      await expect(area.getByRole('status', { name: '尚无关联事件' })).toBeVisible();
       const unlinked = page.getByRole('status').filter({ hasText: '关联已解除' });
       await expect(unlinked).toBeVisible();
       await expect(unlinked).toBeHidden({ timeout: 6000 });
@@ -1037,12 +1811,332 @@ for (const mobile of [false, true]) {
         { revision: 9 },
       ]);
     });
-    test('日程核对关联快照，从第二页报道点回原日程可接着读', async ({ page }) => {
+    test('从财经日历筛选事件，读完相关报道后返回原视图和事件行', async ({ page }) => {
+      await feed(page, false);
+      await page.clock.install({ time: new Date('2026-11-26T02:00:00Z') });
+      const event = {
+        id: 'credit-review',
+        title: '信贷资料核对',
+        kind: 'other',
+        source: 'manual',
+        start: '2026-10-23',
+        end: '2026-10-23',
+        precision: 'date',
+        status: mobile ? 'rescheduled' : 'confirmed',
+        version: 1,
+        evidence: '核对资料',
+      };
+      const events = Array.from({ length: 29 }, (_, i) => {
+        const date = '2026-10-' + String(i + 1).padStart(2, '0');
+        return i === 22
+          ? event
+          : { ...event, id: 'event-' + i, title: '例行核对 ' + i, start: date, end: date };
+      });
+      await page.route('**/api/v1/calendar?**', (r) =>
+        r.fulfill({
+          json: {
+            events: [
+              ...events,
+              ...Array.from({ length: 18 }, (_, i) => ({
+                ...events[0],
+                id: 'release-' + i,
+                title: '同日公告 ' + i,
+              })),
+              { ...event, id: 'macro', title: '经济数据发布', kind: 'macro' },
+              {
+                ...event,
+                id: 'window',
+                title: '货币政策窗口',
+                kind: 'monetary',
+                start: '2026-10-22',
+                status: 'cancelled',
+              },
+            ],
+          },
+        }),
+      );
+      await page.route('**/api/v1/calendar/credit-review', (r) =>
+        r.fulfill({ json: { event, revisions: [] } }),
+      );
+      await page.route('**/api/v1/calendar/credit-review/news-links?**', (r) =>
+        r.fulfill({
+          json: {
+            items: [
+              {
+                id: 1,
+                news: report(1),
+                event,
+                news_snapshot: report(1),
+                event_snapshot: event,
+                note: '已核对',
+                confirmed_at: 1795000010,
+              },
+            ],
+            next: 0,
+          },
+        }),
+      );
+      await page.goto('./news');
+      const nav = page.getByRole('navigation', { name: '主导航' });
+      const calendar = nav.getByRole(mobile ? 'button' : 'link', { name: '财经日历' });
+      if (mobile) await calendar.tap();
+      else await calendar.press('Enter');
+      const view = page.getByRole('tab', {
+        name: mobile ? '事件' : '月历',
+        exact: true,
+      });
+      await expect(view).toHaveAttribute('aria-selected', 'true');
+      const picker = page.getByRole('group', { name: '月历选日' });
+      if (!mobile)
+        await expect(picker.getByRole('button').first()).toHaveAccessibleName(/^2026-11-01/);
+      const trigger = page.getByRole('button', { name: /^选择月份，/ });
+      await expect(trigger).toHaveText('2026-11');
+      await Promise.all([popupMoved(page, '选择月份'), trigger.click()]);
+      await Promise.all([
+        popupMoved(page, '选择月份'),
+        mobile ? page.goBack() : page.keyboard.press('Escape'),
+      ]);
+      await expect(trigger).toBeFocused();
+      await trigger.click();
+      const monthDialog = page.getByRole('dialog', { name: '选择月份' });
+      await monthDialog.getByRole('button', { name: /^(10月|十月|Oct)$/i }).click();
+      await expect(trigger).toHaveText('2026-10');
+      await expect(trigger).toBeFocused();
+      if (mobile) await page.getByRole('tab', { name: '月历' }).click();
+      const firstDay = picker.getByRole('button', { name: /^2026-10-01，/ });
+      if (mobile) {
+        await firstDay.tap();
+        await expect(firstDay).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)');
+      } else await firstDay.click();
+      const gridY = (await picker.boundingBox())!.y;
+      await expect(
+        page
+          .getByRole('listitem')
+          .filter({ has: page.getByRole('link', { name: /同日公告 9\b/ }) }),
+      ).toHaveCSS('border-block-start-width', '0px');
+      await page.getByRole('link', { name: /同日公告 9\b/ }).scrollIntoViewIfNeeded();
+      expect((await picker.boundingBox())!.y).toBeCloseTo(gridY, 0);
+      await expect(firstDay).toBeInViewport();
+      if (mobile) await view.click();
+      if (!mobile) {
+        const busyDay = picker.getByRole('button', { name: '2026-10-23，3 个事件' });
+        await expect(picker.getByRole('button').first()).toHaveAccessibleName(/^2026-09-27/);
+        await expect(busyDay).toContainText('货币政策窗口');
+        await expect(busyDay).toContainText('+1');
+        await busyDay.press('Enter');
+        const cancelled = page.getByRole('link', { name: /货币政策窗口/ });
+        await expect(cancelled).toContainText('已取消');
+        await expect(cancelled).toContainText('2026-10-22 至 2026-10-23');
+      }
+      const all = page.getByRole('button', { name: '全部', exact: true });
+      const other = page.getByRole('button', { name: '其他事件', exact: true });
+      const macro = page.getByRole('button', { name: '宏观经济', exact: true });
+      await all.click();
+      await expect(
+        page.getByRole('tabpanel', { name: mobile ? '事件' : '月历' }).getByText('（空）'),
+      ).toBeVisible();
+      await other.click();
+      await macro.click();
+      await expect(page.getByRole('link', { name: /经济数据发布/ })).toBeVisible();
+      await macro.click();
+      await nav.getByRole(mobile ? 'button' : 'link', { name: '报道', exact: true }).click();
+      await expect(page).toHaveURL(/\/news$/);
+      await calendar.click();
+      await expect(trigger).toHaveText('2026-10');
+      await expect(view).toHaveAttribute('aria-selected', 'true');
+      await expect(other).toHaveAttribute('aria-pressed', 'true');
+      await expect(macro).toHaveAttribute('aria-pressed', 'false');
+      if (!mobile) {
+        const filteredDate = picker.getByRole('button', { name: '2026-10-23，1 个事件' });
+        await expect(filteredDate).toHaveText(/信贷资料核对/);
+        await filteredDate.press('ArrowLeft');
+        await expect(picker.getByRole('button', { name: /^2026-10-22，/ })).toBeFocused();
+        await expect(
+          page.getByRole('region', { name: '2026-10-22 事件' }).getByRole('heading'),
+        ).toHaveCount(0);
+        await page.keyboard.press('ArrowRight');
+        await expect(filteredDate).toBeFocused();
+      }
+      await expect(page.getByRole('link', { name: /经济数据发布/ })).toHaveCount(0);
+      const row = page.getByRole('link', { name: /信贷资料核对/ });
+      await row.scrollIntoViewIfNeeded();
+      const top = (await row.boundingBox())!.y;
+      if (mobile) await row.tap();
+      else await row.press('Enter');
+      const detail = page.getByRole('main', { name: '事件详情' });
+      await expect(detail.getByRole('heading', { name: event.title })).toBeVisible();
+      expect(await page.evaluate(() => history.state.back)).toBe('/calendar');
+      await expect(detail.locator('.report-category + h1')).toHaveText(event.title);
+      await expect(detail.locator('.report-category')).toHaveText(mobile ? '已改期' : '已确认');
+      await detail.getByRole('link', { name: '报道 1', exact: true }).click();
+      await expect(page.getByText(report(1).content)).toBeVisible();
+      await page.goBack();
+      await expect(detail.getByRole('link', { name: '报道 1', exact: true })).toBeFocused();
+      if (mobile) await page.getByRole('button', { name: '返回财经日历' }).tap();
+      else await page.goBack();
+      await expect(row).toBeFocused();
+      await expect(row).not.toContainText('刚读到这里');
+      await expect(view).toHaveAttribute('aria-selected', 'true');
+      await expect(other).toHaveAttribute('aria-pressed', 'true');
+      await expect(macro).toHaveAttribute('aria-pressed', 'false');
+      expect((await row.boundingBox())!.y).toBeCloseTo(top, 0);
+      await page.reload();
+      await expect(row).toBeFocused();
+      await page.getByRole('button', { name: '今天', exact: true }).click();
+      if (mobile) {
+        await expect(view).toHaveAttribute('aria-selected', 'true');
+        await expect(
+          page.getByRole('tabpanel', { name: '事件' }).getByText('（空）'),
+        ).toBeVisible();
+        await expect(page.getByRole('heading', { name: /2026-11-26/ })).toHaveCount(0);
+      } else
+        await expect(picker.getByRole('button', { name: /^2026-11-26，/ })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        );
+      await all.click();
+      await expect(macro).toHaveAttribute('aria-pressed', 'true');
+    });
+    test('事件在前台改期和取消，故障保留内容，返回后仍能接着读', async ({ page }) => {
+      await feed(page, false);
+      await page.clock.install({ time: new Date('2026-11-27T02:00:00Z') });
+      const event = {
+        id: 'demo',
+        title: '资料发布会',
+        source: 'manual',
+        kind: 'other',
+        status: 'confirmed',
+        precision: 'date',
+        start: '2026-11-28',
+        end: '2026-11-28',
+        version: 1,
+      };
+      const span = {
+        ...event,
+        id: 'window',
+        title: '跨日申购',
+        start: '2026-11-25',
+        end: '2026-11-27',
+      };
+      let listFails = false;
+      let detailFails = false;
+      await page.route('**/api/v1/calendar?**', (r) => {
+        const params = new URL(r.request().url()).searchParams;
+        const events = [span, event].filter(
+          (e) => e.start <= params.get('to')! && e.end >= params.get('from')!,
+        );
+        return listFails
+          ? r.fulfill({ status: 503, json: { error: '暂不可用' } })
+          : r.fulfill({ json: { events } });
+      });
+      await page.route('**/api/v1/calendar/demo', (r) =>
+        detailFails
+          ? r.fulfill({ status: 503, json: { error: '暂不可用' } })
+          : r.fulfill({ json: { event, revisions: [] } }),
+      );
+      await page.route('**/api/v1/calendar/demo/news-links?**', (r) =>
+        r.fulfill({ json: { items: [], next: 0 } }),
+      );
+      await page.goto('./calendar');
+      await page.getByRole('tab', { name: '事件', exact: true }).click();
+      const todayGroup = page.getByRole('region', { name: '2026-11-27 事件' });
+      await expect(todayGroup).toHaveCount(0);
+      if (!mobile) {
+        await page.getByRole('tab', { name: '月历' }).click();
+        await page.getByRole('button', { name: '2026-11-28，1 个事件' }).click();
+      }
+      const row = page.getByRole('link', { name: /资料发布会/ });
+      await row.click();
+      const category = page.locator('.report-heading .report-category');
+      await expect(category).toHaveText('已确认');
+      detailFails = true;
+      await page.clock.fastForward(31000);
+      await expect(page.getByRole('alert')).toContainText('已保留当前版本');
+      await expect(category).toHaveText('已确认');
+      detailFails = false;
+      const notice = page
+        .getByRole('alert')
+        .filter({ has: page.getByRole('button', { name: '刷新', exact: true }) });
+      const refresh = notice.getByRole('button', { name: '刷新', exact: true });
+      const close = notice.getByRole('button', { name: '关闭事件更新提示' });
+      Object.assign(event, { version: 2 });
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(notice).toContainText('事件有新版本');
+      if (mobile) await close.tap();
+      else await close.press('Space');
+      await expect(notice).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: '资料发布会' })).toBeFocused();
+      await Promise.all([
+        page.waitForResponse((r) => r.url().endsWith('/calendar/demo')),
+        page.clock.fastForward(31000),
+      ]);
+      await expect(notice).toHaveCount(0);
+      await expect(page.locator('.report-times').first()).toContainText('第 1 版');
+      const nextDay = mobile ? '2026-11-29' : '2026-12-12';
+      Object.assign(event, { start: nextDay, end: nextDay, status: 'rescheduled', version: 3 });
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(notice).toContainText('已改期至 ' + nextDay);
+      await expect(category).toHaveText('已确认');
+      await expect(page.locator('.report-times').first()).toContainText('2026-11-28');
+      detailFails = true;
+      await refresh.click();
+      await expect(notice).toContainText('已保留当前版本');
+      detailFails = false;
+      Object.assign(event, { version: 4 });
+      if (mobile) await refresh.tap();
+      else await refresh.press('Enter');
+      await expect(notice).toHaveCount(0);
+      await expect(category).toHaveText('已改期');
+      await expect(page.locator('.report-times').first()).toContainText(nextDay);
+      await expect(page.locator('.report-times').first()).toContainText('第 4 版');
+      await page.goBack();
+      await expect(row).toBeFocused();
+      await expect(row).toContainText(nextDay);
+      await expect(row).toBeInViewport();
+      if (!mobile)
+        await expect(page.getByRole('button', { name: nextDay + '，1 个事件' })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        );
+      listFails = true;
+      await page.clock.fastForward(31000);
+      await expect(page.getByRole('alert')).toContainText('已保留上次读取的事件');
+      await expect(row).toContainText('已改期');
+      listFails = false;
+      Object.assign(event, { title: '资料发布会（更新）', version: 5 });
+      await page.clock.fastForward(31000);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      await expect(row).toContainText('资料发布会（更新）');
+      await expect(row).toBeFocused();
+      await row.click();
+      await expect(category).toHaveText('已改期');
+      const lastDay = mobile ? '2026-11-30' : '2026-12-13';
+      Object.assign(event, { start: lastDay, end: lastDay, version: 6 });
+      await page.clock.fastForward(31000);
+      await expect(notice).toContainText('已改期至 ' + lastDay);
+      Object.assign(event, { status: 'cancelled', version: 7 });
+      await page.clock.fastForward(31000);
+      await expect(notice).toContainText('事件已取消');
+      await expect(category).toHaveText('已改期');
+      if (mobile) {
+        await close.tap();
+        await expect(page.locator('.report-times').first()).toContainText(nextDay);
+      } else {
+        await refresh.press('Enter');
+        await expect(category).toHaveText('已取消');
+        await expect(page.locator('.report-times').first()).toContainText('第 7 版');
+      }
+      await page.goBack();
+      await expect(row).toBeFocused();
+      await expect(row).toContainText('已取消');
+      await expect(row).toContainText(lastDay);
+    });
+    test('事件核对关联快照，从第二页报道点回原事件可接着读', async ({ page }) => {
       await feed(page, false);
       await page.clock.install();
       const event = {
         id: 'credit-review',
-        title: '信贷核对日程',
+        title: '信贷核对事件',
         source: 'manual',
         status: 'scheduled',
         precision: 'date',
@@ -1091,7 +2185,7 @@ for (const mobile of [false, true]) {
         popupMoved(page, '历史修订'),
         mobile ? revisions.tap() : revisions.press('Enter'),
       ]);
-      await expect(history.getByRole('heading', { name: '第 1 版 · 信贷核对日程' })).toBeVisible();
+      await expect(history.getByRole('heading', { name: '第 1 版 · 信贷核对事件' })).toBeVisible();
       await Promise.all([
         popupMoved(page, '历史修订'),
         mobile ? page.goBack() : page.keyboard.press('Escape'),
@@ -1100,12 +2194,14 @@ for (const mobile of [false, true]) {
       if (mobile) {
         const bar = page.getByRole('banner');
         await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-        await bar.getByRole('button', { name: '搜索报道' }).tap();
-        await expect(page.getByRole('textbox', { name: '搜索报道标题或正文' })).toBeFocused();
-        await page.getByRole('button', { name: '返回日程详情' }).tap();
-        await expect(
-          page.getByRole('heading', { name: '信贷核对日程', exact: true }),
-        ).toBeVisible();
+        await expect(bar).toContainText('事件');
+        await expect(bar.getByRole('button', { name: '搜索报道' })).toHaveCount(0);
+        await bar.getByRole('button', { name: '编辑事件' }).tap();
+        const editor = page.getByRole('dialog', { name: '编辑事件' });
+        await expect(editor).toBeVisible();
+        await page.goBack();
+        await expect(editor).toBeHidden();
+        await expect(bar.getByRole('button', { name: '编辑事件' })).toBeFocused();
       }
       await page.getByRole('button', { name: '加载更早关联' }).click();
       const row = page
@@ -1235,7 +2331,10 @@ for (const mobile of [false, true]) {
         page.getByRole('link', { name: /^报道 47\b/ }).getByText('刚读到这里'),
       ).toBeVisible();
       await expect(page.getByText('刚读到这里')).toHaveCount(1);
-      await expect(page.getByText('刚读到这里')).toHaveCSS('color', 'rgb(24, 90, 188)');
+      await expect(page.getByText('刚读到这里')).toHaveCSS(
+        'color',
+        await paletteColor(page, 'light', 'primary'),
+      );
       await page.goForward();
       await read(47);
       await turn(false, ids[29]);
@@ -1724,17 +2823,21 @@ test('正式策略下使用同源字体，颜色跟随系统并尊重已保存�
   await expect(page.getByRole('link', { name: /报道 1\b/ })).toBeVisible();
   const light = await page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor);
   const activeTab = page.getByRole('tab', { selected: true });
-  const dayPrimary = 'rgb(24, 90, 188)';
-  const nightPrimary = 'rgb(138, 180, 248)';
+  const dayPrimary = await paletteColor(page, 'light', 'primary');
+  const nightPrimary = await paletteColor(page, 'dark', 'primary');
   await expect(activeTab).toHaveCSS('color', dayPrimary);
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('body')).not.toHaveCSS('background-color', light);
   await expect(activeTab).toHaveCSS('color', nightPrimary);
-  expect(
-    await page.evaluate(async () =>
-      (await document.fonts.load('16px varlet-icons')).some((font) => font.status === 'loaded'),
-    ),
-  ).toBe(true);
+  for (const family of ['varlet-icons', 'finevent-icons']) {
+    expect(
+      await page.evaluate(
+        async (name) =>
+          (await document.fonts.load('16px ' + name)).some((font) => font.status === 'loaded'),
+        family,
+      ),
+    ).toBe(true);
+  }
   await expect(page.locator('html')).not.toHaveAttribute('data-csp-error', /.+/);
   await page.evaluate(() => localStorage.setItem('finevent.appearance', 'light'));
   await page.reload();
@@ -1816,8 +2919,29 @@ test('预览的页面回退保留缺失资源和 API 的错误响应', async ({ 
   const event = await request.get('calendar/events/0123456789abcdef0123456789abcdef');
   expect(event.status()).toBe(200);
   expect(await event.text()).toContain('id="app"');
-  const write = await request.put('api/v1/calendar/0123456789abcdef0123456789abcdef');
-  expect(write.status()).toBe(405);
+  const calendar = await request.get('calendar');
+  expect(calendar.status()).toBe(200);
+  expect(calendar.headers()['content-security-policy']).toContain("style-src 'self'");
+  expect(await calendar.text()).toContain('id="app"');
+  const collection = await request.delete('api/v1/calendar');
+  expect(collection.status()).toBe(405);
+  expect(collection.headers().allow).toBe('GET, HEAD, POST');
+  const record = await request.delete('api/v1/calendar/0123456789abcdef0123456789abcdef');
+  expect(record.status()).toBe(405);
+  expect(record.headers().allow).toBe('GET, HEAD, PUT');
+  const snapshot = await request.put('api/v1/calendar-snapshots/file-1');
+  expect(snapshot.status()).toBe(405);
+  expect(snapshot.headers().allow).toBe('GET, HEAD');
+  const draftURL = 'api/v1/fund-drafts/' + 'ab'.repeat(32);
+  for (const [path, allowed] of [
+    ['api/v1/fund-drafts', 'GET, HEAD, POST'],
+    [draftURL, 'GET, HEAD'],
+    [draftURL + '/confirm', 'POST'],
+  ]) {
+    const response = await request.put(path);
+    expect(response.status()).toBe(405);
+    expect(response.headers().allow).toBe(allowed);
+  }
 });
 
 test('搜索直达、日期校验、空结果与重试保留条件', async ({ page }) => {
@@ -2150,6 +3274,42 @@ test.describe('触摸登录', () => {
 
 test.describe('手机报道详情顶栏', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('底栏选中指示和日历标签使用全局明暗品牌色', async ({ page }) => {
+    await feed(page, false);
+    await page.route('**/api/v1/calendar?**', (r) => r.fulfill({ json: { events: [] } }));
+    await page.goto('./calendar');
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      const ink = await paletteColor(page, colorScheme, 'on-info-container');
+      const container = await paletteColor(page, colorScheme, 'info-container');
+      await expect(page.locator('.var-bottom-navigation')).toHaveCSS(
+        'background-color',
+        await paletteColor(page, colorScheme, 'surface-container'),
+      );
+      const monthPicker = page.getByRole('button', { name: /^选择月份，/ });
+      await expect(monthPicker).not.toHaveCSS(
+        'color',
+        await paletteColor(page, colorScheme, 'primary'),
+      );
+      await expect(monthPicker).toHaveCSS(
+        'background-color',
+        await paletteColor(
+          page,
+          colorScheme,
+          colorScheme === 'light' ? 'surface-container-high' : 'surface-container-highest',
+        ),
+      );
+      const pill = page
+        .getByRole('navigation', { name: '主导航' })
+        .locator('.var-bottom-navigation-item--variant-active');
+      await expect(pill).toHaveCSS('color', ink);
+      await expect(pill).toHaveCSS('background-color', container);
+      await expect(page.getByRole('tab', { name: '事件' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+    }
+  });
   test('日夜顶栏融入状态栏，从右侧搜索后可返回原文和列表', async ({ page }) => {
     await feed(page, false);
     await page.goto('./news');

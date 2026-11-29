@@ -13,6 +13,6 @@ defineProps<{ link: CalendarLink }>();
   <p class="story-text">{{ link.news_snapshot.content || '来源未提供正文' }}</p>
   <VarDivider />
   <h3>{{ link.event_snapshot.title }}</h3>
-  <LinkedEventInfo :event="link.event_snapshot" source-label="确认时的日程原文" />
+  <LinkedEventInfo :event="link.event_snapshot" source-label="确认时的事件原文" />
   <p>人工依据：{{ link.note }}</p>
 </template>

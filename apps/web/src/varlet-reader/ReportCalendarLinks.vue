@@ -24,16 +24,15 @@ import {
 import { api, ApiError } from '../api';
 import {
   beijingDay,
-  eventOrigin,
-  eventTime,
+  eventSummary,
   isISODay,
-  states,
   type CalendarEvent,
   type EventDetail,
 } from '../calendar';
 import type { CalendarLink, CalendarLinkPage } from '../calendar-links';
 import { newsTime, type NewsDetail, type NewsEntry } from '../news';
 import { returnToLinkedItem } from '../workspace-navigation';
+import CalendarEventCell from './CalendarEventCell.vue';
 import LinkConfirmationEvidence from './LinkConfirmationEvidence.vue';
 import LinkedEventInfo from './LinkedEventInfo.vue';
 import { restoreReportFocus, useModalBackground, useReportPanels } from './report-panels';
@@ -66,7 +65,7 @@ function notifySaved(text: string) {
   snackbarOpen.value = true;
 }
 const steps = {
-  'link-search': '查找日程',
+  'link-search': '查找事件',
   'link-confirm': '核对关联',
   'link-edit': '编辑关联',
   'link-evidence': '确认时的依据',
@@ -115,9 +114,6 @@ function submitKeyword(event: KeyboardEvent) {
   void search();
 }
 const linkedIds = computed(() => new Set(links.value?.map((link) => link.event.id)));
-function eventSummary(event: CalendarEvent) {
-  return [eventOrigin(event), states[event.status], eventTime(event)].join(' · ');
-}
 const ready = ref(false);
 let afterSave = '';
 const results = ref<{ items: CalendarEvent[]; more: boolean }>();
@@ -371,7 +367,7 @@ onUnmounted(() => {
 <template>
   <section ref="root" aria-labelledby="report-calendar-heading">
     <header class="calendar-link-header">
-      <h2 id="report-calendar-heading">关联日程</h2>
+      <h2 id="report-calendar-heading">关联事件</h2>
       <VarButton
         id="link-add"
         text
@@ -393,7 +389,7 @@ onUnmounted(() => {
     >
 
     <p v-if="!links && busy" role="status">正在读取关联…</p>
-    <div v-else-if="links && !links.length" role="status" aria-label="尚无关联日程">
+    <div v-else-if="links && !links.length" role="status" aria-label="尚无关联事件">
       <VarDivider description="（空）" margin="0" />
     </div>
     <ul v-if="links?.length" class="calendar-link-list">
@@ -411,10 +407,7 @@ onUnmounted(() => {
             }"
             @click.capture="remember($event, link.event.id)"
           >
-            <VarCell icon="calendar-month-outline" :description="link.note" ripple>
-              <strong>{{ link.event.title }}</strong>
-              <div class="caption">{{ eventSummary(link.event) }}</div>
-            </VarCell>
+            <CalendarEventCell :event="link.event" :description="link.note" />
           </RouterLink>
           <VarMenuSelect
             :close-on-select="false"
@@ -463,19 +456,19 @@ onUnmounted(() => {
           v-if="link.changed"
           type="warning"
           variant="tonal"
-          message="报道或日程已有修订，关联待重新核对。"
+          message="报道或事件已有修订，关联待重新核对。"
         />
       </li>
     </ul>
     <ReportPanel
       :show="phase === 'link-search'"
-      title="查找日程"
+      title="查找事件"
       step="link-search"
       :ready="!!results"
       @back="close()"
     >
       <p v-if="actionError" role="alert">{{ actionError }}</p>
-      <form class="link-search" role="search" aria-label="查找日程" @submit.prevent="search()">
+      <form class="link-search" role="search" aria-label="查找事件" @submit.prevent="search()">
         <VarDateInput
           :model-value="dateRange"
           size="small"
@@ -492,8 +485,8 @@ onUnmounted(() => {
           v-model="query"
           size="small"
           variant="outlined"
-          placeholder="日程标题或基金代码"
-          aria-label="日程标题或基金代码"
+          placeholder="事件标题或基金代码"
+          aria-label="事件标题或基金代码"
           enterkeyhint="search"
           :maxlength="100"
           @keydown.enter="submitKeyword"
@@ -503,8 +496,8 @@ onUnmounted(() => {
           </template>
         </VarInput>
       </form>
-      <p v-if="searching" role="status">正在查询日程…</p>
-      <p v-if="results && !results.items?.length">此范围没有匹配日程。</p>
+      <p v-if="searching" role="status">正在查询事件…</p>
+      <p v-if="results && !results.items?.length">此范围没有匹配事件。</p>
       <p v-if="results?.more">仅显示前 30 项，请缩小查找范围。</p>
       <ul v-if="results?.items?.length" class="event-results">
         <li v-for="event in results.items" :key="event.id">
@@ -535,7 +528,7 @@ onUnmounted(() => {
       @back="close()"
     >
       <p v-if="actionError && !chosen" role="alert">{{ actionError }}</p>
-      <p v-else-if="!chosen" role="status">正在读取日程…</p>
+      <p v-else-if="!chosen" role="status">正在读取事件…</p>
       <form
         v-if="chosen"
         aria-label="核对关联"
@@ -543,7 +536,7 @@ onUnmounted(() => {
         @submit.prevent="save"
       >
         <h3>{{ chosen.title }}</h3>
-        <LinkedEventInfo :event="chosen" source-label="核对日程原文" />
+        <LinkedEventInfo :event="chosen" source-label="核对事件原文" />
         <p>核对报道第 {{ news.version }} 版 · {{ news.title }}</p>
         <p class="byline">请核对国家、指标、发布月份或基金代码。</p>
         <p v-if="news.version !== article.version" class="story-text">{{ news.content }}</p>
@@ -606,7 +599,7 @@ onUnmounted(() => {
       @opened="focusRemoval"
       @before-close="onRemovalAction"
     >
-      <p v-if="chosen">解除这篇报道与「{{ chosen.title }}」的关联？日程和提醒会保留。</p>
+      <p v-if="chosen">解除这篇报道与「{{ chosen.title }}」的关联？事件和提醒会保留。</p>
       <p v-else-if="!actionError" role="status">正在读取关联…</p>
       <p v-if="editing">人工依据：{{ editing.note }} · {{ newsTime(editing.confirmed_at) }}</p>
       <ReportRecheckAlert v-if="conflict" :message="actionError" :busy="saving" @refresh="reread" />
