@@ -126,7 +126,7 @@ func (a *App) calendarRoutes(m *http.ServeMux) {
 			return
 		}
 		if old.Source != "manual" && old.Source != "fund" {
-			fail(w, 403, "官方日程由来源同步更新")
+			fail(w, 403, "官方事件由来源同步更新")
 			return
 		}
 		e.ID = old.ID

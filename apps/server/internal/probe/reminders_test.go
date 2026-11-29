@@ -50,6 +50,10 @@ func reconcileTest(t *testing.T, a *App, at time.Time) {
 
 func TestReminderTimesRespectDSTAndCivilDates(t *testing.T) {
 	p := defaultReminders()
+	dates := reminderSlots(calendar.Event{Precision: "date", Start: "2026-11-02", End: "2026-11-02"}, p)
+	if len(dates) == 0 || dates[0].Anchor != "日程开始:2026-11-02" || !strings.HasPrefix(dates[0].Body, "事件开始：") {
+		t.Fatal(dates)
+	}
 	for _, at := range []string{"2026-03-08T08:30:00-04:00", "2026-11-01T08:30:00-05:00"} {
 		e := calendar.Event{Precision: "minute", Start: at}
 		slots := reminderSlots(e, p)

@@ -11,7 +11,7 @@ import (
 	"finevent/internal/calendar"
 )
 
-var errLinkInput = errors.New("请填写关联依据，并选择有效的新闻和日程版本")
+var errLinkInput = errors.New("请填写关联依据，并选择有效的新闻和事件版本")
 
 func initCalendarLinks(db *sql.DB) error {
 	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS news_calendar_links(
@@ -89,7 +89,7 @@ func (s *Store) SaveCalendarLink(ctx context.Context, newsID int64, eventID stri
 			return err
 		}
 		if count >= 20 && revision == 0 {
-			return errors.Join(errLinkInput, errors.New("每条报道最多关联 20 项日程"))
+			return errors.Join(errLinkInput, errors.New("每条报道最多关联 20 项事件"))
 		}
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM news_calendar_links WHERE news_id=? AND event_id=?`, newsID, eventID); err != nil {

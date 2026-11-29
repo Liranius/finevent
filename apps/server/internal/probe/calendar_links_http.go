@@ -14,9 +14,9 @@ func (a *App) calendarLinkRoutes(m *http.ServeMux) {
 	respond := func(w http.ResponseWriter, err error) {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			fail(w, 404, "报道或日程不存在，可能已超过保留期")
+			fail(w, 404, "报道或事件不存在，可能已超过保留期")
 		case errors.Is(err, calendar.ErrConflict):
-			fail(w, 409, "报道、日程或关联已变更，请刷新后重新核对")
+			fail(w, 409, "报道、事件或关联已变更，请刷新后重新核对")
 		case errors.Is(err, errLinkInput):
 			fail(w, 400, err.Error())
 		default:
