@@ -141,7 +141,7 @@ func reminderSlots(e calendar.Event, p ReminderSettings) []reminderSlot {
 			slots[i].Expires = min(slots[i].Expires, start.Unix())
 		}
 	} else if e.Precision == "date" {
-		anchors := []struct{ day, label string }{{e.Start, "日程开始"}}
+		anchors := []struct{ day, label string }{{e.Start, "事件开始"}}
 		if e.Kind == "fund" {
 			anchors[0].label = "基金开放开始"
 			if p.FundEnd && e.End != e.Start {
@@ -149,6 +149,11 @@ func reminderSlots(e calendar.Event, p ReminderSettings) []reminderSlot {
 			}
 		}
 		for _, anchor := range anchors {
+			// Persisted delivery keys must survive changes to the notification copy.
+			key := anchor.label
+			if e.Kind != "fund" {
+				key = "日程开始"
+			}
 			day, err := time.ParseInLocation("2006-01-02", anchor.day, loc)
 			if err != nil {
 				continue
@@ -158,7 +163,7 @@ func reminderSlots(e calendar.Event, p ReminderSettings) []reminderSlot {
 					continue
 				}
 				body := anchor.label + "：" + anchor.day + "。仅提供日期提醒，具体受理时段和限制请核对原文。"
-				add(anchor.label+":"+anchor.day, day.AddDate(0, 0, -before).Add(9*time.Hour), body)
+				add(key+":"+anchor.day, day.AddDate(0, 0, -before).Add(9*time.Hour), body)
 			}
 		}
 	}
