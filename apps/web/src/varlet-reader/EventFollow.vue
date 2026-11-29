@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { Alert as VarAlert, Button as VarButton, Cell as VarCell } from '@varlet/ui';
+import {
+  Alert as VarAlert,
+  Button as VarButton,
+  Cell as VarCell,
+  Icon as VarIcon,
+} from '@varlet/ui';
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 
@@ -15,6 +20,7 @@ const phase = ref<'idle' | 'read' | 'save'>('idle');
 const error = ref('');
 const controls = ref<HTMLElement>();
 let request = 0;
+const hasOverride = computed(() => !!state.value && state.value.override !== null && !error.value);
 const rule = computed(() => {
   if (!state.value) return '';
   if (state.value.override === null)
@@ -35,6 +41,7 @@ const reason = computed(() => {
 // never replace that response, including when it finishes after the user leaves the event.
 async function update(override?: boolean | null) {
   const writing = override !== undefined;
+  if (override === null && (!hasOverride.value || phase.value !== 'idle')) return;
   if (phase.value === 'save' || (!writing && phase.value === 'read')) return;
   const current = ++request;
   const path = 'reminders/events/' + encodeURIComponent(props.eventId);
@@ -82,34 +89,44 @@ onBeforeRouteLeave(() => phase.value !== 'save');
   <section class="report-followup" aria-labelledby="event-reminders">
     <header ref="controls" class="calendar-link-header">
       <h2 id="event-reminders">事件提醒</h2>
-      <VarButton
-        v-if="state"
-        size="small"
-        tonal
-        :aria-pressed="state.followed"
-        :disabled="phase === 'save' || !!error"
-        @click="update(!state.followed)"
-        >{{ state.followed ? '取消关注此事件' : '关注此事件' }}</VarButton
-      >
+      <div>
+        <VarButton
+          v-if="hasOverride"
+          id="restore-event-rule"
+          text
+          type="warning"
+          size="small"
+          :disabled="phase !== 'idle'"
+          @click="update(null)"
+        >
+          <VarIcon name="share-outline" aria-hidden="true" style="transform: scaleX(-1)" />
+          恢复默认关注规则
+        </VarButton>
+        <VarButton
+          v-if="state"
+          size="small"
+          text
+          type="primary"
+          :aria-pressed="state.followed"
+          :disabled="phase === 'save' || !!error"
+          @click="update(!state.followed)"
+        >
+          <VarIcon name="bell-outline" aria-hidden="true" />
+          {{ state.followed ? '取消关注此事件' : '关注此事件' }}
+        </VarButton>
+      </div>
     </header>
     <VarAlert v-if="error" type="warning" variant="tonal" role="alert">
       {{ error }}
       <VarButton text size="small" :disabled="phase !== 'idle'" @click="update()">重试</VarButton>
     </VarAlert>
     <template v-else-if="state">
-      <div class="report-times">
+      <div class="byline">
         <span role="status">{{ rule }}</span>
-        <VarButton
-          v-if="state.override !== null"
-          id="restore-event-rule"
-          text
-          size="small"
-          :disabled="phase === 'save'"
-          @click="update(null)"
-          >恢复默认关注规则</VarButton
-        >
       </div>
-      <p v-if="reason" class="caption">{{ reason }}</p>
+      <VarAlert v-if="reason" variant="tonal" type="info" role="status" style="margin-top: 8px">{{
+        reason
+      }}</VarAlert>
       <ul v-else class="calendar-link-list" aria-label="待发送提醒">
         <li v-for="item in state.upcoming" :key="item.id">
           <VarCell :description="item.label">

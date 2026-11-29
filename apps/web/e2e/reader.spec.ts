@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import googleBlue from '../config/varlet-google-blue.json' with { type: 'json' };
 import { blankEvent, type CalendarEvent, type FundDraft } from '../src/calendar.js';
@@ -96,6 +96,43 @@ for (const mobile of [false, true]) {
       isMobile: mobile,
     });
 
+    test('补录事件可以双向切换时间精度，切回日期时保留起止日', async ({ page }) => {
+      await feed(page, false);
+      await page.route('**/api/v1/calendar?**', (route) =>
+        route.fulfill({ json: { events: [], sources: [] } }),
+      );
+      await page.goto('./calendar?panel=new-event');
+      const editor = page.getByRole('dialog', { name: '补录事件' });
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      page.on('console', (message) => {
+        if (message.type() === 'error') errors.push(message.text());
+      });
+      async function selectPrecision(label: string) {
+        const radio = editor.getByRole('radio', { name: label });
+        if (mobile) await radio.tap();
+        else await radio.press('Space');
+        await expect(radio).toBeChecked();
+      }
+
+      await expect(editor.getByRole('radio', { name: '仅日期' })).toBeChecked();
+      for (const theme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: theme });
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await expectReadable(editor.getByText('单日填同一天，日期区间包含结束日'));
+        await selectPrecision('明确时刻');
+        await expectReadable(editor.getByText('开始和结束时间均为北京时间'));
+        await selectPrecision('仅日期');
+      }
+      await selectPrecision('明确时刻');
+      await editor.getByRole('textbox', { name: '开始时间' }).fill('2026-12-07 09:30');
+      await editor.getByRole('textbox', { name: '结束时间' }).fill('2026-12-08 16:00');
+      await selectPrecision('仅日期');
+      await expect(editor.getByRole('textbox', { name: '开始日期' })).toHaveValue('2026-12-07');
+      await expect(editor.getByRole('textbox', { name: '结束日期' })).toHaveValue('2026-12-08');
+      expect(errors).toEqual([]);
+    });
+
     test('单条关注跨页面保留，恢复默认规则后显示服务端的下一次提醒', async ({ page }) => {
       await feed(page, false);
       const event = {
@@ -120,10 +157,15 @@ for (const mobile of [false, true]) {
       let enabled = false;
       let devices = 0;
       let inherited = false;
-      let failRead = false;
+      let failRead = true;
+      let releaseRead!: () => void;
+      const firstRead = new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
       const writes: (boolean | null)[] = [];
-      await page.route('**/api/v1/reminders/events/' + event.id, (r) => {
+      await page.route('**/api/v1/reminders/events/' + event.id, async (r) => {
         if (r.request().method() === 'GET') {
+          await firstRead;
           if (failRead) {
             failRead = false;
             return r.fulfill({ status: 503, json: { error: '暂不可用' } });
@@ -158,7 +200,15 @@ for (const mobile of [false, true]) {
       const unfollow = section.getByRole('button', { name: '取消关注此事件' });
       const restore = section.getByRole('button', { name: '恢复默认关注规则' });
       await page.goto(detail);
-      await expect(section).toContainText('自动提醒已暂停');
+      await expect(section.getByRole('status')).toContainText('正在读取关注与提醒状态');
+      await expect(restore).toHaveCount(0);
+      releaseRead();
+      await expect(section.getByRole('alert')).toContainText('暂时无法读取');
+      await expect(restore).toHaveCount(0);
+      await section.getByRole('button', { name: '重试' }).click();
+      await expect(section.getByRole('status').filter({ hasText: '自动提醒已暂停' })).toBeVisible();
+      await expect(section.getByRole('alert')).toHaveCount(0);
+      await expect(restore).toHaveCount(0);
       await (mobile ? follow.tap() : follow.press('Enter'));
       await expect(section).toContainText('已单独关注');
       await page.goto('./news');
@@ -175,6 +225,7 @@ for (const mobile of [false, true]) {
       failRead = true;
       await restore.click();
       await expect(section.getByRole('alert')).toContainText('关注设置已保存');
+      await expect(restore).toHaveCount(0);
       await section.getByRole('button', { name: '重试' }).click();
       await expect(section.getByRole('status')).toHaveText('按默认规则关注');
       await expect(restore).toHaveCount(0);
@@ -187,10 +238,69 @@ for (const mobile of [false, true]) {
       await expect(section.getByRole('list')).toHaveCount(0);
       expect(writes).toEqual([true, false, null]);
     });
+    test('列表内跨月改期后定位到事件，独立打开编辑地址可重试并读取最新日期', async ({ page }) => {
+      await feed(page, false);
+      await page.clock.install({ time: new Date('2026-11-29T02:00:00Z') });
+      let event = {
+        ...blankEvent(),
+        id: 'b'.repeat(32),
+        version: 1,
+        title: '资料发布会',
+        start: '2026-11-29',
+        end: '2026-11-29',
+      };
+      await page.route('**/api/v1/calendar?**', (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        const visible = event.start <= query.get('to')! && event.end >= query.get('from')!;
+        return route.fulfill({ json: { events: visible ? [event] : [], sources: [] } });
+      });
+      let offline = false;
+      await page.route('**/api/v1/calendar/' + event.id, (route) => {
+        if (route.request().method() === 'PUT') {
+          event = { ...route.request().postDataJSON(), version: event.version + 1 };
+          return route.fulfill({ json: event });
+        }
+        return offline
+          ? route.fulfill({ status: 503, json: { error: '暂不可用' } })
+          : route.fulfill({ json: { event, revisions: [] } });
+      });
+      await page.goto('./calendar');
+      const more = page.getByRole('button', { name: '更多操作 · 资料发布会' });
+      await more.click();
+      await page.getByRole('menuitem', { name: '编辑' }).click();
+      const editor = page.getByRole('dialog', { name: '编辑事件' });
+      const start = editor.getByRole('textbox', { name: '开始日期' });
+      await expect(start).toHaveValue('2026-11-29');
+      const editURL = page.url();
+      await start.fill('2027-01-06');
+      await editor.getByRole('textbox', { name: '结束日期' }).fill('2027-01-06');
+      await editor.getByRole('button', { name: '保存事件' }).click();
+      await expect(editor).toBeHidden();
+      await expect(page.getByRole('button', { name: '选择月份，2027-01' })).toBeVisible();
+      const row = page
+        .getByRole('region', { name: '2027-01-06 事件' })
+        .getByRole('link', { name: /资料发布会/ });
+      await expect(row).toBeFocused();
+      await expect(row).toContainText('2027-01-06');
+      await page.goto('./news');
+      offline = true;
+      await page.goto(editURL);
+      await expect(editor.getByRole('alert')).toContainText('暂时无法读取');
+      await expect(editor.getByRole('button', { name: '保存事件' })).toHaveCount(0);
+      offline = false;
+      await editor.getByRole('button', { name: '重试' }).click();
+      await expect(start).toHaveValue('2027-01-06');
+      await page.reload();
+      await expect(start).toHaveValue('2027-01-06');
+      await editor.getByRole('button', { name: '取消编辑' }).click();
+      await expect(page).toHaveURL(/\/calendar$/);
+    });
+
     test('倒序列出事件，支持横滑、就地编辑及按来源变化重现提示', async ({ page }) => {
       await feed(page, false);
       await page.clock.install({ time: new Date('2026-11-28T02:00:00Z') });
       const base = {
+        ...blankEvent(),
         source: 'manual',
         kind: 'other',
         version: 1,
@@ -231,9 +341,13 @@ for (const mobile of [false, true]) {
           },
         }),
       );
-      await page.route('**/api/v1/calendar/earlier', (r) =>
-        r.fulfill({ json: { event: events[0], revisions: [] } }),
-      );
+      await page.route('**/api/v1/calendar/earlier', (r) => {
+        if (r.request().method() === 'PUT') {
+          events[0] = { ...r.request().postDataJSON(), version: events[0].version + 1 };
+          return r.fulfill({ json: events[0] });
+        }
+        return r.fulfill({ json: { event: events[0], revisions: [] } });
+      });
       await page.route('**/api/v1/calendar/earlier/news-links?**', (r) =>
         r.fulfill({ json: { items: [], next: 0 } }),
       );
@@ -353,7 +467,8 @@ for (const mobile of [false, true]) {
         '仅日期的事件',
       ]);
       const dayRow = dayList.getByRole('link', { name: /上午发布/ });
-      await dayList.getByRole('button', { name: '更多操作 · 上午发布' }).click();
+      const dayMore = dayList.getByRole('button', { name: '更多操作 · 上午发布' });
+      await dayMore.click();
       const monthEdit = page.getByRole('menuitem', { name: '编辑' });
       const pencil = '.finevent-pencil-outline[aria-hidden="true"]';
       await expect(monthEdit.locator(pencil)).toBeVisible();
@@ -361,8 +476,11 @@ for (const mobile of [false, true]) {
       await monthEdit.click();
       const dayEditor = page.getByRole('dialog', { name: '编辑事件' });
       await expect(dayEditor.getByRole('textbox', { name: '事件名称' })).toHaveValue('上午发布');
+      await expect(page).toHaveURL((url) => url.pathname.endsWith('/calendar'));
       await page.goBack();
-      await expect(dayRow).toBeFocused();
+      await expect(dayEditor).toBeHidden();
+      await expect(dayMore).toBeFocused();
+      await expect(busyDay).toHaveAttribute('aria-pressed', 'true');
       if (mobile) {
         await dayRow.tap();
         const toolbarEdit = page.getByRole('banner').getByRole('button', { name: '编辑事件' });
@@ -389,9 +507,15 @@ for (const mobile of [false, true]) {
         await page.keyboard.press('Enter');
       }
       const editor = page.getByRole('dialog', { name: '编辑事件' });
-      await expect(editor.getByRole('textbox', { name: '事件名称' })).toHaveValue('上午发布');
-      await page.goBack();
-      await expect(list.getByRole('link', { name: /上午发布/ })).toBeFocused();
+      const title = editor.getByRole('textbox', { name: '事件名称' });
+      await expect(title).toHaveValue('上午发布');
+      await expect(page).toHaveURL((url) => url.pathname.endsWith('/calendar'));
+      await title.fill('上午发布（更新）');
+      await editor.getByRole('button', { name: '保存事件' }).click();
+      await expect(editor).toBeHidden();
+      await expect(page).toHaveURL(/\/calendar$/);
+      await expect(list.getByRole('link', { name: /上午发布（更新）/ })).toBeVisible();
+      await expect(list.getByRole('button', { name: '更多操作 · 上午发布（更新）' })).toBeFocused();
       await page.getByRole('button', { name: '全部', exact: true }).click();
       await expect(list.getByRole('heading')).toHaveCount(0);
       await expect(list.getByText('（空）')).toBeVisible();
@@ -862,7 +986,7 @@ for (const mobile of [false, true]) {
       const add = page.getByRole('button', { name: '添加事件' });
       const enter = async () => {
         await add.click();
-        const menu = page.getByRole('menuitem', { name: '基金公告录入' });
+        const menu = page.getByRole('menuitem', { name: '基金公告', exact: true });
         await (mobile ? menu.tap() : menu.press('Enter'));
       };
       await enter();
@@ -873,6 +997,11 @@ for (const mobile of [false, true]) {
       const review = page.getByRole('dialog', { name: '核对基金草稿' });
       const confirm = review.getByRole('button', { name: '确认入历' });
       await expect(confirm).toBeDisabled();
+      for (const theme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: theme });
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await expectReadable(review.getByText('开放窗口按北京时间记录，包含开始和结束日期'));
+      }
       const reviewURL = page.url();
       await page.goBack();
       const saved = entry.getByRole('button', { name: /960218/ });
@@ -957,7 +1086,7 @@ for (const mobile of [false, true]) {
       await page.goto('./calendar');
       const add = page.getByRole('button', { name: '添加事件' });
       await add.click();
-      const manual = page.getByRole('menuitem', { name: '手工补录' });
+      const manual = page.getByRole('menuitem', { name: '补录事件', exact: true });
       await Promise.all([
         popupMoved(page, '补录事件'),
         mobile ? manual.tap() : manual.press('Enter'),
@@ -1749,10 +1878,12 @@ for (const mobile of [false, true]) {
       await expect(area.getByRole('alert')).toContainText('关联待重新核对');
       await more.click();
       const menu = page.getByRole('menu', { name: '关联操作' });
-      const edit = menu.getByRole('menuitem', { name: '编辑关联' });
-      const remove = menu.getByRole('menuitem', { name: '解除关联' });
+      const edit = menu.getByRole('menuitem', { name: '编辑', exact: true });
+      const remove = menu.getByRole('menuitem', { name: '解除', exact: true });
       const confirmation = page.getByRole('alertdialog', { name: '解除关联' });
       await expect(edit).toBeFocused();
+      await expect(edit.locator('.finevent-pencil-outline')).toBeVisible();
+      await expect(remove.locator('.var-icon-trash-can-outline')).toBeVisible();
       await edit.press('ArrowDown');
       await expect(remove).toBeFocused();
       await remove.press('ArrowUp');
@@ -2051,7 +2182,9 @@ for (const mobile of [false, true]) {
       await expect(category).toHaveText('已确认');
       detailFails = true;
       await page.clock.fastForward(31000);
-      await expect(page.getByRole('alert')).toContainText('已保留当前版本');
+      await expect(page.getByRole('alert').filter({ hasText: '事件更新失败' })).toContainText(
+        '已保留当前版本',
+      );
       await expect(category).toHaveText('已确认');
       detailFails = false;
       const notice = page
@@ -2779,36 +2912,41 @@ test('日夜模式下普通及刚读过的报道均能读清分类、来源和�
       '[data-report-id="1"] .report-metadata, [data-report-id="2"] .report-metadata',
     );
     await expect(metadata).toHaveCount(2);
-    const ratios = await metadata.evaluateAll((rows) =>
-      rows.map((row) => {
-        // Paint ancestor backgrounds in order to include the translucent last-read highlight.
-        const ctx = document.createElement('canvas').getContext('2d')!;
-        const backgrounds: string[] = [];
-        for (let el: Element | null = row; el; el = el.parentElement) {
-          backgrounds.unshift(getComputedStyle(el).backgroundColor);
-        }
-        function paint(color: string) {
-          ctx.fillStyle = color;
-          ctx.fillRect(0, 0, 1, 1);
-        }
-        function luminance() {
-          const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (byte) => {
-            const v = byte / 255;
-            return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-          });
-          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        }
-        paint('white');
-        backgrounds.forEach(paint);
-        const background = luminance();
-        paint(getComputedStyle(row).color);
-        const text = luminance();
-        return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
-      }),
-    );
-    for (const ratio of ratios) expect(ratio, theme).toBeGreaterThanOrEqual(4.5);
+    for (const row of await metadata.all()) {
+      expect(await row.evaluate(textContrast), theme).toBeGreaterThanOrEqual(4.5);
+    }
   }
 });
+
+// A live theme switch animates the popup surface before reaching its new color.
+async function expectReadable(text: Locator) {
+  await expect.poll(() => text.evaluate(textContrast)).toBeGreaterThanOrEqual(4.5);
+}
+function textContrast(row: Element) {
+  // Paint ancestor backgrounds in order to include the translucent last-read highlight.
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  const backgrounds: string[] = [];
+  for (let el: Element | null = row; el; el = el.parentElement) {
+    backgrounds.unshift(getComputedStyle(el).backgroundColor);
+  }
+  function paint(color: string) {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+  }
+  function luminance() {
+    const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (byte) => {
+      const v = byte / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  paint('white');
+  backgrounds.forEach(paint);
+  const background = luminance();
+  paint(getComputedStyle(row).color);
+  const text = luminance();
+  return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+}
 
 test('正式策略下使用同源字体，颜色跟随系统并尊重已保存的外观', async ({ page }) => {
   await feed(page);
