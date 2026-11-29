@@ -74,13 +74,13 @@ func installReadingExample(store *probe.Store, origin string, at time.Time) erro
 
 	cal := calendar.Store{DB: store.DB}
 	for i, entry := range []struct{ key, day, title, evidence string }{
-		{"lending-review", "2026-11-23", "演示日程：信贷资料核对", "资料室核对银行信贷安排、房贷重定价和设备更新的资料。"},
-		{"equipment-review", "2026-11-24", "演示日程：设备清单复核", "编辑部复核设备清单。"},
+		{"lending-review", "2026-11-23", "演示事件：信贷资料核对", "资料室核对银行信贷安排、房贷重定价和设备更新的资料。"},
+		{"equipment-review", "2026-11-24", "演示事件：设备清单复核", "编辑部复核设备清单。"},
 	} {
 		event := calendar.Event{
 			Source: "manual", SourceID: "varlet-preview-" + entry.key, Title: entry.title, Kind: "other",
 			Start: entry.day, End: entry.day, Timezone: "Asia/Shanghai", Precision: "date", Status: "scheduled", Importance: 1,
-			URL: strings.TrimRight(origin, "/") + "/finevent/demo-calendar.txt", Evidence: entry.evidence, Conditions: "本日程仅用于演示。",
+			URL: strings.TrimRight(origin, "/") + "/finevent/demo-calendar.txt", Evidence: entry.evidence, Conditions: "本事件仅用于演示。",
 		}
 		event, err = cal.Save(event, -1)
 		if err != nil {

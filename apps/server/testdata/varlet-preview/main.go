@@ -16,6 +16,9 @@ const lendingBody = "本期演示从三条线索梳理同一份材料：银行�
 
 func main() {
 	origin := flag.String("origin", "http://127.0.0.1:4194", "origin of the phone preview")
+	calendarOnly := flag.Bool("calendar-only", false, "install only the month-view examples")
+	updateDemo := flag.Bool("calendar-update-demo", false, "serve the calendar update controls on the preview computer")
+	sourceDemo := flag.Bool("calendar-sources-demo", false, "install calendar source and versioned download examples")
 	flag.Parse()
 	// Run from apps/server. mode=rw requires an existing preview database.
 	db, err := sql.Open("sqlite", "file:../../.validation/varlet-reader/data/finevent.db?mode=rw&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
@@ -23,6 +26,22 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
+
+	if *updateDemo {
+		log.Fatal(serveCalendarUpdateDemo(db, *origin))
+	}
+	if *sourceDemo {
+		if err := installCalendarSources(db); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if err := installMonthExamples(db, *origin); err != nil {
+		log.Fatal(err)
+	}
+	if *calendarOnly {
+		return
+	}
 
 	const pending = "briefing-notes"
 	samples := []struct {
