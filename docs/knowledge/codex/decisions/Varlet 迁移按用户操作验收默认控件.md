@@ -9,6 +9,9 @@ sources:
   - DESIGN.md
   - apps/web/src/varlet-reader/PilotReader.vue
   - apps/web/src/varlet-reader/PilotApp.vue
+  - apps/web/vite.pilot.config.ts
+  - apps/web/config/varlet-google-blue.json
+  - apps/web/config/varlet-theme.ts
   - apps/web/e2e/reader.spec.ts
 tags:
   - ui
@@ -25,6 +28,7 @@ tags:
 - [alternative] 仅改首屏会遗漏同类焦点问题。把所有页面与旧测试一次换掉，又会丢失旧入口仍依赖的回归依据，使新问题难以归因。
 - [consequence] 旧库内部类名、固定动效与历史像素断言继续用于原入口。新版沿用 Varlet 的默认尺寸和组件外观，交互主色由 `DESIGN.md` 约定的全局主题提供。底栏按当前项可辨、系统手势区与末行可点验收，旧版 64dp 数值只用于维护旧入口。
 - [scope] 试点自身也可能把临时布局固定在测试中。首个 Tab 可操作且焦点可见、正文到达时保留当前焦点，都能独立验收。阅读页曾为实测外观提供菜单，此入口随设置页迁移的安排见 `DESIGN.md`。
+- [implementation] Varlet 的变体底栏与分段按钮使用次要容器色及其前景色，底栏背景使用表面容器色。预览色板按 Chromium 默认角色取 HEX，在构建时转换成组件使用的 HSL 通道，避免整数近似造成色差。禁用背景和文字按 Chromium 的禁用态透明度在各模式的页面底色上合成。当前范围与验收状态见 `DESIGN.md`。
 
 ## Relations
 
