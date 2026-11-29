@@ -16,7 +16,7 @@ const text = computed(() => {
 </script>
 
 <template>
-  <VarAlert type="warning" variant="tonal" role="alert">
+  <VarAlert type="warning" variant="tonal" role="alert" style="margin: 8px 0 12px">
     {{ text[0]
     }}<ReportInlineAction :disabled="busy" @activate="$emit('refresh')">刷新</ReportInlineAction
     >{{ text[1] }}

@@ -298,8 +298,10 @@ onUnmounted(() => {
                 size="small"
                 aria-haspopup="dialog"
                 @click="editPanel.open('edit-event', $event)"
-                >编辑事件</VarButton
               >
+                <VarIcon namespace="finevent" name="pencil-outline" aria-hidden="true" />
+                编辑事件
+              </VarButton>
             </div>
             <div class="report-source">
               <strong>{{ eventOrigin(detail.event) }}</strong>
