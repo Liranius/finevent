@@ -216,7 +216,7 @@ onMounted(enterPage);
     <main v-else class="reader-wrap reader-secondary">
       <template v-if="route.name === 'calendar'">
         <h1 ref="heading" tabindex="-1">财经日历</h1>
-        <p class="reader-caption">2024 年 10 月 · 样本日程</p>
+        <p class="reader-caption">2024 年 10 月 · 样本事件</p>
         <h2>10 月 23 日</h2>
         <p>欧洲央行调整后的关键利率生效</p>
         <RouterLink :to="{ name: 'story', params: { id: 'ecb-rates' } }">阅读相关报道</RouterLink>

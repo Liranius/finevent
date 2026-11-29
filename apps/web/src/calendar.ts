@@ -70,6 +70,17 @@ export interface EventDetail {
   event: CalendarEvent;
   revisions: { event: CalendarEvent; saved_at: number }[];
 }
+export function officialSnapshotCount(sources: CalendarSource[]) {
+  return sources.reduce(
+    (total, source) =>
+      total +
+      (source.snapshots ?? []).reduce(
+        (sum, snapshot) => sum + (snapshot.format === 'ics' ? 0 : snapshot.active_entries),
+        0,
+      ),
+    0,
+  );
+}
 export const states: Record<string, string> = {
   scheduled: '预定',
   confirmed: '已确认',
@@ -116,6 +127,9 @@ export function eventTime(event: Pick<CalendarEvent, 'start' | 'end' | 'precisio
     return `${event.start}${event.end !== event.start ? ` 至 ${event.end}` : ''} · 仅日期`;
   const format = (value: string) => fullMinute.format(new Date(value));
   return `${format(event.start)}${event.start !== event.end ? ` 至 ${format(event.end)}` : ''} · 北京时间`;
+}
+export function eventSummary(event: CalendarEvent) {
+  return [eventOrigin(event), states[event.status], eventTime(event)].join(' · ');
 }
 const calendarDayLabel = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'UTC',
@@ -168,10 +182,16 @@ export function monthAgenda(entries: ReturnType<typeof calendarEntries>, month: 
   }
   return Array.from(groups, ([day, events]) => ({ day, events }));
 }
-export function monthDays(month: string): string[] {
+export function monthDays(
+  month: string,
+  { weekStartsOn = 1, fixedWeeks = true }: { weekStartsOn?: 0 | 1; fixedWeeks?: boolean } = {},
+): string[] {
   const first = new Date(`${month}-01T00:00:00Z`);
-  const offset = (first.getUTCDay() + 6) % 7;
-  return Array.from({ length: 42 }, (_, i) =>
+  const offset = (first.getUTCDay() - weekStartsOn + 7) % 7;
+  const last = new Date(first);
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  const length = fixedWeeks ? 42 : Math.ceil((offset + last.getUTCDate()) / 7) * 7;
+  return Array.from({ length }, (_, i) =>
     new Date(first.getTime() + (i - offset) * 86400000).toISOString().slice(0, 10),
   );
 }

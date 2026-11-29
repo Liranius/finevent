@@ -53,7 +53,7 @@ describe('reminder settings', () => {
     const record = {
       id: 1,
       event_id: 'event',
-      title: '测试日程',
+      title: '测试事件',
       body: '',
       scheduled_at: 100,
       due: 100,

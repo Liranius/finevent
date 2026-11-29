@@ -77,7 +77,7 @@ async function submit(confirm: boolean) {
       reset();
       message.value = result.already_imported
         ? '此文件已导入。'
-        : `已导入 ${result.changes.length} 项日程变更。`;
+        : `已导入 ${result.changes.length} 项事件变更。`;
       emit('imported');
     } else {
       preview.value = result;
@@ -87,7 +87,7 @@ async function submit(confirm: boolean) {
     preview.value = null;
     error.value =
       cause instanceof ApiError && cause.status === 409
-        ? '日程在预览后发生变化，请重新预览。'
+        ? '事件在预览后发生变化，请重新预览。'
         : cause instanceof Error
           ? cause.message
           : '文件读取失败，请重试。';
@@ -108,7 +108,7 @@ function discard() {
   <section class="ics-import" aria-labelledby="ics-heading">
     <h2 id="ics-heading">手动导入 BLS 日历</h2>
     <p id="ics-help" class="caption">
-      选择从 BLS 获取的 .ics 文件（最多 2 MiB），核对变更后导入。文件未列出的日程会保留。
+      选择从 BLS 获取的 .ics 文件（最多 2 MiB），核对变更后导入。文件未列出的事件会保留。
     </p>
     <label for="bls-ics-file">选择 ICS 文件</label>
     <input

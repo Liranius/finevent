@@ -84,4 +84,14 @@ describe('calendar time semantics', () => {
     expect(days).toContain('2028-02-29');
     expect(new Set(days).size).toBe(42);
   });
+  it.each([
+    ['2026-02', '2026-02-01', '2026-02-28', 28],
+    ['2026-10', '2026-09-27', '2026-10-31', 35],
+    ['2026-08', '2026-07-26', '2026-09-05', 42],
+  ] as const)('covers each Sunday–Saturday week of %s', (month, first, last, count) => {
+    const days = monthDays(month, { weekStartsOn: 0, fixedWeeks: false });
+    expect(days).toHaveLength(count);
+    expect(days[0]).toBe(first);
+    expect(days.at(-1)).toBe(last);
+  });
 });

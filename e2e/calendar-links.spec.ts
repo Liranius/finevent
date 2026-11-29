@@ -11,7 +11,7 @@ async function setup(page: Page, start: 'news' | 'calendar' = 'news') {
     id: 'link-event',
     source: 'manual',
     source_id: 'fixture',
-    title: '测试日程：美国 CPI 发布',
+    title: '测试事件：美国 CPI 发布',
     kind: 'other',
     start: '2026-11-05',
     end: '2026-11-05',
@@ -20,7 +20,7 @@ async function setup(page: Page, start: 'news' | 'calendar' = 'news') {
     status: 'confirmed',
     importance: 2,
     url: 'https://example.org/calendar',
-    evidence: '测试日程依据：11 月 5 日发布 CPI。',
+    evidence: '测试事件依据：11 月 5 日发布 CPI。',
     fund_code: '',
     conditions: '',
     version: 1,
@@ -62,7 +62,7 @@ async function setup(page: Page, start: 'news' | 'calendar' = 'news') {
         if (state.conflict)
           return route.fulfill({
             status: 409,
-            json: { error: '报道、日程或关联已变更，请刷新后重新核对' },
+            json: { error: '报道、事件或关联已变更，请刷新后重新核对' },
           });
         const input = route.request().postDataJSON() as { note: string };
         state.links = [
@@ -155,15 +155,15 @@ async function linkAction(page: Page, action: '编辑关联' | '解除关联') {
   await page.getByRole('menuitem', { name: action }).click();
 }
 
-test('日程关联：核对、双向详情、筛选保留、解除与窄屏键盘', async ({ page }, testInfo) => {
+test('事件关联：核对、双向详情、筛选保留、解除与窄屏键盘', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await setup(page);
-  const panel = page.getByRole('region', { name: '关联日程', exact: true });
+  const panel = page.getByRole('region', { name: '关联事件', exact: true });
   const add = panel.getByRole('button', { name: '关联已有事件' });
   const picker = page.getByRole('dialog');
   await expect(panel.getByRole('link')).toHaveCount(0);
   await add.press('Enter');
-  await expect(picker.getByLabel('日程标题或基金代码')).toBeFocused();
+  await expect(picker.getByLabel('事件标题或基金代码')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(picker).toBeHidden();
   await expect(add).toBeFocused();
@@ -175,26 +175,25 @@ test('日程关联：核对、双向详情、筛选保留、解除与窄屏键�
   await expect(page).toHaveURL(/news\/501$/);
   await add.click();
   await expect(picker.getByRole('searchbox')).toBeVisible();
-  await picker.getByLabel('日程开始范围', { exact: true }).fill('2026-11-01');
-  await picker.getByLabel('日程结束范围', { exact: true }).fill('2026-11-10');
+  await picker.getByLabel('事件开始范围', { exact: true }).fill('2026-11-01');
+  await picker.getByLabel('事件结束范围', { exact: true }).fill('2026-11-10');
   await expect.poll(() => state.searches.at(-1)?.get('to')).toBe('2026-11-10');
-  await picker.getByLabel('日程结束范围', { exact: true }).fill('2026-11-31');
+  await picker.getByLabel('事件结束范围', { exact: true }).fill('2026-11-31');
   await expect(picker.getByRole('alert')).toContainText('YYYY-MM-DD');
-  await picker.getByLabel('选择日程结束范围').fill('2026-10-31');
+  await picker.getByLabel('选择事件结束范围').fill('2026-10-31');
   await expect(picker.getByRole('alert')).toContainText('结束日期');
   expect(state.searches.at(-1)?.get('to')).toBe('2026-11-10');
-  await picker.getByLabel('日程结束范围', { exact: true }).fill('2026-11-10');
-  await picker.getByLabel('日程标题或基金代码').fill('无匹配');
+  await picker.getByLabel('事件结束范围', { exact: true }).fill('2026-11-10');
+  await picker.getByLabel('事件标题或基金代码').fill('无匹配');
   await picker.getByRole('searchbox').press('Enter');
-  await expect(picker.getByText('此范围没有匹配日程，请调整日期或关键词。')).toBeVisible();
-  await picker.getByLabel('日程标题或基金代码').fill('CPI');
+  await expect(picker.getByText('此范围没有匹配事件，请调整日期或关键词。')).toBeVisible();
+  await picker.getByLabel('事件标题或基金代码').fill('CPI');
   await picker.getByRole('searchbox').press('Enter');
-  await picker.getByRole('button', { name: /测试日程：美国 CPI 发布/ }).focus();
-  await page.keyboard.press('Enter');
+  await picker.getByRole('button', { name: /测试事件：美国 CPI 发布/ }).press('Enter');
   await expect(picker.getByLabel('关联依据')).toBeFocused();
   await page.goBack();
-  await expect(picker.getByLabel('日程标题或基金代码')).toHaveValue('CPI');
-  const candidate = picker.getByRole('button', { name: /测试日程：美国 CPI 发布/ });
+  await expect(picker.getByLabel('事件标题或基金代码')).toHaveValue('CPI');
+  const candidate = picker.getByRole('button', { name: /测试事件：美国 CPI 发布/ });
   await expect(candidate).toBeFocused();
   await candidate.press('Enter');
   await expect(picker.getByRole('button', { name: '确认关联', exact: true })).toBeDisabled();
@@ -206,7 +205,7 @@ test('日程关联：核对、双向详情、筛选保留、解除与窄屏键�
   await page.keyboard.press('Enter');
   await expect(picker).toBeHidden();
   await linkAction(page, '编辑关联');
-  await expect(picker.getByRole('link', { name: '确认时的日程原文' })).toHaveAttribute(
+  await expect(picker.getByRole('link', { name: '确认时的事件原文' })).toHaveAttribute(
     'href',
     state.event.url,
   );
@@ -255,9 +254,9 @@ test('日程关联：核对、双向详情、筛选保留、解除与窄屏键�
   await expect(add).toBeVisible();
 });
 
-test('日程关联：修订提示、冲突保留输入、刷新失败与恢复', async ({ page }) => {
+test('事件关联：修订提示、冲突保留输入、刷新失败与恢复', async ({ page }) => {
   const state = await setup(page);
-  const panel = page.getByRole('region', { name: '关联日程', exact: true });
+  const panel = page.getByRole('region', { name: '关联事件', exact: true });
   state.links = [
     {
       id: 1,
@@ -270,9 +269,9 @@ test('日程关联：修订提示、冲突保留输入、刷新失败与恢复',
       changed: true,
     },
   ];
-  await expect(panel.getByRole('heading', { name: '关联日程' })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: '关联事件' })).toBeVisible();
   await page.reload();
-  await expect(panel.getByText('报道或日程已有修订，关联待重新核对。')).toBeVisible();
+  await expect(panel.getByText('报道或事件已有修订，关联待重新核对。')).toBeVisible();
   await expect(panel.getByText(/手工补录 · 已取消/)).toBeVisible();
   await linkAction(page, '编辑关联');
   const picker = page.getByRole('dialog');
@@ -348,7 +347,7 @@ async function calendarReadingFlow(page: Page, testInfo: TestInfo, mobile: boole
   await page.getByRole('button', { name: '下个月' }).click();
   await page.getByLabel('事件类别').selectOption('macro');
   if (mobile) {
-    await expect(page.getByRole('button', { name: '议程', exact: true })).toHaveAttribute(
+    await expect(page.getByRole('button', { name: '事件', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -388,7 +387,7 @@ async function calendarReadingFlow(page: Page, testInfo: TestInfo, mobile: boole
   await expect(row).toBeFocused();
   if (mobile) await page.getByRole('button', { name: '月历', exact: true }).click();
   await expect(page.locator('#day-2026-11-05')).toHaveAttribute('aria-pressed', 'true');
-  if (mobile) await page.getByRole('button', { name: '议程', exact: true }).click();
+  if (mobile) await page.getByRole('button', { name: '事件', exact: true }).click();
   await page.getByRole('button', { name: '今天', exact: true }).click();
   await expect(page.locator(mobile ? '#agenda-2026-10-14' : '#day-2026-10-14')).toBeFocused();
   await page.clock.setFixedTime(new Date('2026-11-06T04:00:00Z'));
@@ -411,15 +410,15 @@ test.describe('桌面月历', () => {
   });
 });
 
-test.describe('触屏议程', () => {
+test.describe('触屏事件', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('关联日程的长结果在底部面板内滚动，逐层返回保留条件与焦点', async ({ page }) => {
+  test('关联事件的长结果在底部面板内滚动，逐层返回保留条件与焦点', async ({ page }) => {
     const state = await setup(page);
     const events = Array.from({ length: 30 }, (_, i) => ({
       ...state.event,
       id: 'candidate-' + i,
-      title: '日程 ' + i,
+      title: '事件 ' + i,
     }));
     let searches = 0;
     await page.route('**/api/v1/calendar-link-search?**', (route) => {
@@ -429,18 +428,18 @@ test.describe('触屏议程', () => {
     const add = page.getByRole('button', { name: '关联已有事件' });
     await add.tap();
     const sheet = page.locator('.reader-link-sheet:visible');
-    const input = sheet.getByLabel('日程标题或基金代码');
+    const input = sheet.getByLabel('事件标题或基金代码');
     await expect(input).toBeFocused();
     const fields = sheet.locator('form .v-field--variant-outlined');
     await expect(fields).toHaveCount(3);
-    const searchButton = sheet.getByRole('button', { name: '搜索日程' });
-    const startDay = sheet.getByRole('textbox', { name: '日程开始范围', exact: true });
+    const searchButton = sheet.getByRole('button', { name: '搜索事件' });
+    const startDay = sheet.getByRole('textbox', { name: '事件开始范围', exact: true });
     await expect(startDay).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
     await expect(sheet.locator('.date-picker-trigger svg')).toHaveCount(2);
     await expect(fields.first()).toHaveCSS('height', '48px');
     await expect(sheet.locator('.picker-result-scroll')).toBeHidden();
     expect(searches).toBe(0);
-    await input.fill('日程');
+    await input.fill('事件');
     await searchButton.tap();
     const last = sheet.locator('#pick-candidate-29');
     await last.scrollIntoViewIfNeeded();
@@ -455,7 +454,7 @@ test.describe('触屏议程', () => {
     await expect(sheet.getByLabel('关联依据')).toHaveCSS('border-top-width', '0px');
     await page.goBack();
     await expect(last).toBeFocused();
-    await expect(input).toHaveValue('日程');
+    await expect(input).toHaveValue('事件');
     expect(await sheet.locator('.picker-result-scroll').evaluate((el) => el.scrollTop)).toBe(
       position,
     );

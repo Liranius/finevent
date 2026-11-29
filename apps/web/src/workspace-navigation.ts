@@ -90,7 +90,7 @@ export function sectionBack(router: Router, route: RouteLocationNormalizedLoaded
     typeof back === 'string' &&
     router.resolve(back).name === 'calendar-event'
   )
-    return { label: '日程详情', go: () => router.back() };
+    return { label: '事件详情', go: () => router.back() };
   const origins =
     route.name === 'news-detail'
       ? (['news-notifications', 'calendar-event'] as const)

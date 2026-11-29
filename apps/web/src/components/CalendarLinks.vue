@@ -329,10 +329,10 @@ onUnmounted(() => {
   <section
     class="calendar-links"
     :class="{ 'reader-calendar': news }"
-    :aria-label="news ? '关联日程' : '相关报道'"
+    :aria-label="news ? '关联事件' : '相关报道'"
   >
     <div :class="news ? 'reader-related-head' : 'record-actions'">
-      <h3 ref="heading" tabindex="-1">{{ news ? '关联日程' : '相关报道' }}</h3>
+      <h3 ref="heading" tabindex="-1">{{ news ? '关联事件' : '相关报道' }}</h3>
       <VBtn
         v-if="news"
         variant="text"
@@ -344,7 +344,7 @@ onUnmounted(() => {
       >
     </div>
     <p v-if="!news" class="caption">
-      由你核对并确认的关联；不代表来源已独立核实，也不改变日程和提醒。
+      由你核对并确认的关联；不代表来源已独立核实，也不改变事件和提醒。
     </p>
     <p v-if="error" class="message error" role="alert">
       {{ error }}
@@ -352,8 +352,8 @@ onUnmounted(() => {
       ><button :disabled="saving" @click="emit('reload')">重新载入详情</button>
     </p>
     <p v-if="!links" role="status">{{ loading ? '正在读取关联…' : '关联尚未读取。' }}</p>
-    <p v-else-if="news && !links.items.length" class="caption">尚无关联日程。</p>
-    <p v-else-if="!news && !links.items.length">尚无已确认关联。请从新闻详情查找并关联此日程。</p>
+    <p v-else-if="news && !links.items.length" class="caption">尚无关联事件。</p>
+    <p v-else-if="!news && !links.items.length">尚无已确认关联。请从新闻详情查找并关联此事件。</p>
     <ul v-if="links?.items.length" :class="news ? 'reader-event-list' : 'plain-list'">
       <li v-for="link in links.items" :key="link.id">
         <div :class="{ 'reader-event-line': news }">
@@ -429,7 +429,7 @@ onUnmounted(() => {
           </p>
           <p>{{ link.note }}</p>
         </template>
-        <p v-if="link.changed" class="news-warning">报道或日程已有修订，关联待重新核对。</p>
+        <p v-if="link.changed" class="news-warning">报道或事件已有修订，关联待重新核对。</p>
         <details v-if="!news">
           <summary>确认依据 · {{ newsTime(link.confirmed_at) }}</summary>
           <CalendarLinkEvidence :link="link" />
@@ -451,13 +451,13 @@ onUnmounted(() => {
         {{ pickerError || error }}
       </p>
       <div v-show="picking" class="picker-search">
-        <form aria-label="查找日程" role="search" @submit.prevent="search">
+        <form aria-label="查找事件" role="search" @submit.prevent="search">
           <VTextField
             ref="queryInput"
             :model-value="query"
             type="search"
-            aria-label="日程标题或基金代码"
-            placeholder="搜索日程标题或基金代码"
+            aria-label="事件标题或基金代码"
+            placeholder="搜索事件标题或基金代码"
             maxlength="100"
             enterkeyhint="search"
             variant="outlined"
@@ -474,16 +474,16 @@ onUnmounted(() => {
                 :icon="mdiMagnify"
                 variant="text"
                 size="36"
-                aria-label="搜索日程"
+                aria-label="搜索事件"
                 color="var(--muted)"
                 @click.stop="search()"
               />
             </template>
           </VTextField>
           <div class="picker-dates">
-            <ISODateField v-model="from" label="日程开始范围" />
+            <ISODateField v-model="from" label="事件开始范围" />
             <span class="date-connector" aria-hidden="true"></span>
-            <ISODateField v-model="to" label="日程结束范围" />
+            <ISODateField v-model="to" label="事件结束范围" />
           </div>
         </form>
         <div
@@ -492,9 +492,9 @@ onUnmounted(() => {
           class="picker-result-scroll"
           :aria-busy="searching"
         >
-          <p v-if="searching" class="caption" role="status">正在查询日程…</p>
+          <p v-if="searching" class="caption" role="status">正在查询事件…</p>
           <p v-if="!searching && results && !results.items.length">
-            此范围没有匹配日程，请调整日期或关键词。
+            此范围没有匹配事件，请调整日期或关键词。
           </p>
           <p v-if="results?.more" class="news-warning">
             仅显示前 30 项，请缩小日期范围或补充关键词。
@@ -531,7 +531,7 @@ onUnmounted(() => {
           </p>
           <p class="original-text">{{ chosen.evidence }}</p>
           <p v-if="chosen.conditions" class="original-text">限制条件：{{ chosen.conditions }}</p>
-          <SourceLink :url="chosen.url">核对日程原文</SourceLink>
+          <SourceLink :url="chosen.url">核对事件原文</SourceLink>
           <p class="caption">
             关联报道第 {{ news.version }} 版。请核对国家、指标、发布月份或基金代码。
           </p>
@@ -551,7 +551,7 @@ onUnmounted(() => {
             variant="outlined"
             bg-color="surface"
             hide-details
-            placeholder="说明报道与这次日程的对应依据"
+            placeholder="说明报道与这次事件的对应依据"
           />
           <div class="picker-actions">
             <VBtn variant="text" :disabled="saving" @click="close()">取消核对</VBtn>
@@ -565,7 +565,7 @@ onUnmounted(() => {
           </div>
         </form>
         <p v-else-if="!pickerError && !error" role="status">
-          {{ loading ? '正在读取日程…' : '暂时无法核对这项关联。' }}
+          {{ loading ? '正在读取事件…' : '暂时无法核对这项关联。' }}
         </p>
       </div>
     </ReaderPanel>
@@ -584,7 +584,7 @@ onUnmounted(() => {
       <VCard rounded="xl" class="remove-link-confirm">
         <VCardTitle id="remove-link-title">解除关联？</VCardTitle>
         <VCardText id="remove-link-description">
-          <p v-if="linked">解除这篇报道与「{{ linked.event.title }}」的关联。日程和提醒将保留。</p>
+          <p v-if="linked">解除这篇报道与「{{ linked.event.title }}」的关联。事件和提醒将保留。</p>
           <p v-else>{{ loading ? '正在读取关联…' : '未找到这条关联。' }}</p>
           <p v-if="pickerError || error" class="message error" role="alert">
             {{ pickerError || error }}

@@ -16,6 +16,7 @@ import {
   eventOrigin,
   eventTime,
   monthDays,
+  officialSnapshotCount,
   reviewedTime,
   states,
   type CalendarData,
@@ -56,17 +57,7 @@ const layout = ref<'month' | 'agenda'>(
     (window.matchMedia('(max-width: 680px)').matches ? 'agenda' : 'month'),
 );
 const data = ref<CalendarData | null>(null);
-const snapshotCount = computed(() =>
-  (data.value?.sources ?? []).reduce(
-    (total, source) =>
-      total +
-      (source.snapshots ?? []).reduce(
-        (sum, snapshot) => sum + (snapshot.format === 'ics' ? 0 : snapshot.active_entries),
-        0,
-      ),
-    0,
-  ),
-);
+const snapshotCount = computed(() => officialSnapshotCount(data.value?.sources ?? []));
 const detail = ref<EventDetail | null>(null);
 const editing = ref(false);
 const draft = ref<FundDraft | null>(null);
@@ -421,7 +412,7 @@ onUnmounted(() => {
           </select>
           <div class="view-switch" aria-label="日历视图">
             <button :aria-pressed="layout === 'month'" @click="layout = 'month'">月历</button
-            ><button :aria-pressed="layout === 'agenda'" @click="layout = 'agenda'">议程</button>
+            ><button :aria-pressed="layout === 'agenda'" @click="layout = 'agenda'">事件</button>
           </div>
         </div>
       </div>
@@ -456,7 +447,7 @@ onUnmounted(() => {
         </div>
         <section class="agenda-panel" aria-labelledby="agenda-title">
           <div class="agenda-heading">
-            <h2 id="agenda-title">{{ layout === 'month' ? dayLabel(selectedDay) : '本月议程' }}</h2>
+            <h2 id="agenda-title">{{ layout === 'month' ? dayLabel(selectedDay) : '本月事件' }}</h2>
             <span>{{ agendaCount }} 个事件</span>
           </div>
           <p v-if="!agendaCount" class="empty">暂无已收录事件。可切换月份或事件类别。</p>
@@ -471,7 +462,7 @@ onUnmounted(() => {
               <span v-if="group.day === today" class="agenda-today">今天</span>
             </h3>
             <p v-if="layout === 'agenda' && !group.events.length && agendaCount" class="caption">
-              今天没有新开始的日程。
+              今天没有新开始的事件。
             </p>
             <ol v-if="group.events.length" class="agenda-list">
               <li v-for="event in group.events" :key="event.id">
@@ -501,7 +492,7 @@ onUnmounted(() => {
       </div>
       <p v-if="snapshotCount" class="message warning" role="status">
         {{ snapshotCount }}
-        项日程来自已核对的官方快照。后续改期尚未自动核对；<RouterLink
+        项事件来自已核对的官方快照。后续改期尚未自动核对；<RouterLink
           :to="{ name: 'calendar-sources' }"
           >查看官方来源与核对时间</RouterLink
         >。
@@ -521,7 +512,7 @@ onUnmounted(() => {
         <p class="caption">
           {{
             data.sync_enabled
-              ? '每 6 小时同步一次；失败保留已有日程。日程仍可能调整，覆盖截止日不代表此前所有日期都有事件。'
+              ? '每 6 小时同步一次；失败保留已有事件。事件仍可能调整，覆盖截止日不代表此前所有日期都有事件。'
               : '当前服务未启用自动同步。'
           }}
         </p>
@@ -534,7 +525,7 @@ onUnmounted(() => {
             <p v-if="source.error" class="warning">{{ source.error }}</p>
             <p v-else-if="!source.last_success" class="warning">尚未成功同步</p>
             <p v-else-if="Date.now() / 1000 - source.last_success > 43200" class="warning">
-              超过 12 小时未同步成功，日程可能过期
+              超过 12 小时未同步成功，事件可能过期
             </p>
             <p v-if="source.coverage_end" class="caption">
               上次同步 {{ source.count }} 项 · 覆盖至 {{ source.coverage_end }}
@@ -558,12 +549,12 @@ onUnmounted(() => {
                 </strong>
                 <strong v-else>官方快照 · {{ snapshot.active_entries }} 项尚未由主源更新</strong>
                 <p class="caption">
-                  核对 {{ reviewedTime(snapshot.reviewed_at) }} · 北京时间 · 日程至
+                  核对 {{ reviewedTime(snapshot.reviewed_at) }} · 北京时间 · 事件至
                   {{ snapshot.coverage_end }}
                 </p>
                 <p class="caption">快照导入不代表主源同步成功，也不能保证已包含后续改期。</p>
                 <a :href="`/finevent/api/v1/calendar-snapshots/${snapshot.id}`">{{
-                  snapshot.format === 'release-table' ? '下载核对时日程摘录' : '下载核对时原文'
+                  snapshot.format === 'release-table' ? '下载核对时事件摘录' : '下载核对时原文'
                 }}</a>
                 <a
                   v-if="snapshot.format === 'release-table'"
@@ -712,10 +703,10 @@ onUnmounted(() => {
           </div>
           <div v-else-if="detail.event.provenance?.mode === 'snapshot'" class="snapshot-record">
             <strong>{{
-              detail.event.provenance.format === 'release-table' ? '官方日程摘录' : '官方原文快照'
+              detail.event.provenance.format === 'release-table' ? '官方事件摘录' : '官方原文快照'
             }}</strong>
             <p class="caption">
-              {{ detail.event.provenance.format === 'release-table' ? '日程采集' : '原文采集' }}
+              {{ detail.event.provenance.format === 'release-table' ? '事件采集' : '原文采集' }}
               {{ reviewedTime(detail.event.provenance.retrieved_at) }} · 北京时间
             </p>
             <p class="caption">
@@ -726,7 +717,7 @@ onUnmounted(() => {
               :href="`/finevent/api/v1/calendar-snapshots/${detail.event.provenance.snapshot_id}`"
               >{{
                 detail.event.provenance.format === 'release-table'
-                  ? '下载核对时日程摘录'
+                  ? '下载核对时事件摘录'
                   : '下载核对时原文'
               }}</a
             >
@@ -743,7 +734,7 @@ onUnmounted(() => {
             <p v-if="detail.event.source_id.startsWith('advance-retail:')" class="caption">
               近期零售销售初值的发布时刻来自纽约联储月历。
             </p>
-            <p v-else class="caption">日程转引自纽约联储，覆盖不完整，不表示 BLS 主源恢复。</p>
+            <p v-else class="caption">事件转引自纽约联储，覆盖不完整，不表示 BLS 主源恢复。</p>
             <a
               :href="detail.event.provenance.authority_url"
               target="_blank"
@@ -791,7 +782,7 @@ onUnmounted(() => {
       {{ routing ? '正在读取事件…' : '事件读取失败。' }}
     </p>
     <footer v-if="!reminderHistory">
-      日程以官方最新公告为准。自动提醒需在提醒设置中开启并选择设备；改期、取消以最新日程为准。
+      事件以官方最新公告为准。自动提醒需在提醒设置中开启并选择设备；改期、取消以最新事件为准。
     </footer>
   </section>
 </template>
