@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import {
   AppBar as VarAppBar,
+  BottomNavigation as VarBottomNavigation,
+  BottomNavigationItem as VarBottomNavigationItem,
   Button as VarButton,
   Icon as VarIcon,
   Input as VarInput,
   Link as VarLink,
   Loading as VarLoading,
 } from '@varlet/ui';
-import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { useRoute, useRouter, type HistoryState } from 'vue-router';
 
 import { api } from '../api';
 import { returnToList, sectionBack } from '../workspace-navigation';
@@ -17,7 +19,28 @@ import ReportSearchEntry from './ReportSearchEntry.vue';
 const router = useRouter();
 const route = useRoute();
 const back = computed(() => sectionBack(router, route));
-const title = computed(() => (route.name === 'calendar-event' ? '关联日程' : '报道'));
+const title = computed(() => (route.name === 'calendar-event' ? '事件' : '报道'));
+const calendarCurrent = computed(() =>
+  route.name === 'calendar' ? 'page' : route.name === 'calendar-event' ? 'location' : undefined,
+);
+const primaryPage = computed(() => route.name === 'news' || route.name === 'calendar');
+const calendarView = shallowRef<HistoryState>();
+function enterPrimary(name: string) {
+  void router.push({
+    name,
+    state: name === 'calendar' ? { calendarReader: calendarView.value ?? null } : {},
+  });
+}
+function expire() {
+  calendarView.value = undefined;
+  signedIn.value = false;
+}
+function openCalendar(event: Event) {
+  if (route.name === 'calendar-event') {
+    (event.currentTarget as HTMLAnchorElement).blur();
+    returnToList(router, 'calendar');
+  } else enterPrimary('calendar');
+}
 const reportsCurrent = computed(() =>
   route.name === 'news' ? 'page' : route.name === 'news-detail' ? 'location' : undefined,
 );
@@ -143,10 +166,19 @@ onUnmounted(() => {
               @click.exact.prevent="openReports"
               >报道</VarLink
             >
+            <VarLink
+              class="desktop-destination"
+              underline="none"
+              :type="calendarCurrent ? 'primary' : 'default'"
+              :href="router.resolve({ name: 'calendar' }).href"
+              :aria-current="calendarCurrent"
+              @click.exact.prevent="openCalendar"
+              >财经日历</VarLink
+            >
           </nav>
           <div id="reader-desktop-search">
             <ReportSearchEntry
-              v-if="detailPage"
+              v-if="detailPage || route.name === 'calendar'"
               desktop
               label="搜索报道标题或正文"
               @open="openReportSearch"
@@ -173,7 +205,15 @@ onUnmounted(() => {
       /></VarButton>
     </template>
     <template v-if="signedIn" #right>
-      <VarButton text round aria-label="搜索报道" aria-keyshortcuts="/" @click="openReportSearch">
+      <span v-if="route.name === 'calendar-event'" id="calendar-phone-action"></span>
+      <VarButton
+        v-else
+        text
+        round
+        aria-label="搜索报道"
+        aria-keyshortcuts="/"
+        @click="openReportSearch"
+      >
         <VarIcon name="magnify" aria-hidden="true" />
       </VarButton>
     </template>
@@ -182,7 +222,8 @@ onUnmounted(() => {
     <component
       :is="Component"
       :key="route.name === 'calendar-event' ? route.path : 'reports'"
-      @expired="signedIn = false"
+      @calendar-view="calendarView = $event"
+      @expired="expire"
     />
   </RouterView>
   <main v-else class="login">
@@ -204,4 +245,27 @@ onUnmounted(() => {
       <VarButton type="primary" native-type="submit" :loading="busy">登录</VarButton>
     </form>
   </main>
+  <nav v-if="signedIn && primaryPage" class="mobile-primary-nav" aria-label="主导航">
+    <VarBottomNavigation
+      :active="String(route.name)"
+      variant
+      safe-area
+      @change="(name) => enterPrimary(String(name))"
+    >
+      <VarBottomNavigationItem
+        name="news"
+        label="报道"
+        aria-label="报道"
+        icon="file-document-outline"
+        :aria-current="reportsCurrent"
+      />
+      <VarBottomNavigationItem
+        name="calendar"
+        label="财经日历"
+        aria-label="财经日历"
+        icon="calendar-month-outline"
+        :aria-current="calendarCurrent"
+      />
+    </VarBottomNavigation>
+  </nav>
 </template>

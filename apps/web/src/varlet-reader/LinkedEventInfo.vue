@@ -2,7 +2,7 @@
 import { eventOrigin, eventTime, states, type CalendarEvent } from '../calendar';
 import { safeNewsURL } from '../news';
 withDefaults(defineProps<{ event: CalendarEvent; sourceLabel?: string }>(), {
-  sourceLabel: '日程原文',
+  sourceLabel: '事件原文',
 });
 </script>
 <template>

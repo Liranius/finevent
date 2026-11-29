@@ -48,6 +48,362 @@
   margin-block-start: env(safe-area-inset-top);
 }
 
+.calendar-browser,
+.report-page {
+  --report-font: inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+.calendar-browser {
+  --calendar-policy: #188038;
+  --calendar-fund: #b45309;
+
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: fit-content(calc(100% - min(6rem, 26%))) minmax(0, 1fr);
+}
+
+.calendar-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.calendar-pane .calendar-scroll {
+  min-height: 0;
+  flex: 1;
+}
+
+.calendar-pane .calendar-grid-wrap {
+  max-height: calc(100% - min(6rem, 26%));
+  flex-shrink: 0;
+}
+
+.calendar-panes {
+  /* Varlet translates its track. Focusing a day mid-swipe must not scroll it a second time. */
+  overflow: clip;
+  container-type: inline-size;
+  min-height: 0;
+  height: 100%;
+}
+
+/* Both swipe panels need a stable viewport while their saved row positions are restored. */
+.calendar-panes .calendar-view {
+  min-width: 100cqw;
+  height: 100%;
+  overflow: hidden;
+}
+
+.calendar-controls,
+.calendar-content {
+  width: var(--reader-column);
+  max-width: 100%;
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+
+.calendar-controls {
+  /* Keep the list reachable even with six weeks in a short landscape viewport. */
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding-block-end: 0.5rem;
+}
+
+.calendar-month-bar,
+.calendar-kinds {
+  display: flex;
+  align-items: center;
+}
+
+.calendar-kind-short {
+  display: none;
+}
+
+.calendar-month-bar {
+  height: var(--app-bar-height);
+  gap: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar-month-bar > .calendar-today {
+  margin-inline-start: auto;
+}
+
+.calendar-kinds {
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 0 4px;
+}
+
+.calendar-kinds button {
+  min-height: 44px;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.calendar-kinds button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.calendar-weekdays,
+.calendar-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar-weekdays {
+  padding-block: 0.3rem;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--color-on-surface-variant);
+}
+
+.calendar-month-grid {
+  --day-gap: 2px;
+  --day-radius: 8px;
+
+  gap: var(--day-gap);
+  padding: var(--day-gap);
+  border-radius: calc(var(--day-radius) + var(--day-gap));
+  background: var(--color-surface-container-high);
+}
+
+.calendar-day {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto;
+  align-content: start;
+  gap: 2px 0;
+  min-width: 0;
+  min-height: clamp(3.5rem, 8dvh, 5.5rem);
+  padding: 3px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--day-radius);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  color: inherit;
+  background: var(--color-body);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.calendar-day time {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 50%;
+}
+
+.calendar-adjacent {
+  background: var(--button-disabled-color);
+}
+
+.calendar-adjacent time {
+  color: var(--color-on-surface-variant);
+}
+
+.calendar-day[aria-pressed='true'] {
+  outline: 1px solid var(--color-primary);
+  outline-offset: -1px;
+}
+
+.calendar-day[aria-current='date'] time {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 650;
+}
+
+:root[data-theme='dark'] .calendar-browser {
+  --calendar-policy: #81c995;
+  --calendar-fund: #ffb36b;
+}
+
+.calendar-browser [data-kind] {
+  --event-color: var(--color-on-surface-variant);
+}
+
+.calendar-browser [data-kind='all'] {
+  --event-color: var(--color-text);
+}
+
+.calendar-browser [data-kind='macro'] {
+  --event-color: var(--color-primary);
+}
+
+.calendar-browser [data-kind='monetary'] {
+  --event-color: var(--calendar-policy);
+}
+
+.calendar-browser [data-kind='fund'] {
+  --event-color: var(--calendar-fund);
+}
+
+.calendar-preview {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  padding-inline: 4px 2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--event-color) 10%, var(--color-body));
+  border-inline-start: 2px solid var(--event-color);
+  color: var(--event-color);
+  border-radius: 3px;
+  font: 500 0.7rem/1.5 var(--report-font);
+}
+
+.calendar-overflow {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  font-size: 0.625rem;
+  color: var(--color-on-surface-variant);
+}
+
+.calendar-event-row {
+  display: block;
+  color: inherit;
+}
+
+.calendar-day:focus-visible,
+.calendar-event-row:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.calendar-cancelled {
+  text-decoration: line-through;
+}
+
+.calendar-tabs {
+  --tabs-padding: 0px;
+}
+
+.calendar-tabs [role='tab'] {
+  flex: 1 1 0;
+}
+
+.calendar-events > li {
+  display: flex;
+  align-items: center;
+}
+
+.calendar-content .calendar-event-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.calendar-today-date {
+  width: 100%;
+  font-size: inherit;
+}
+
+.event-heading-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.calendar-desktop-edit.var-button {
+  flex: none;
+}
+
+@media (width < 850px) {
+  .calendar-desktop-edit.var-button {
+    display: none;
+  }
+
+  .calendar-tabs {
+    margin-inline: -1rem;
+  }
+
+  #app:has(> .mobile-primary-nav) {
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  #app:has(> .mobile-primary-nav) > .reader-list {
+    grid-row: 1;
+  }
+}
+
+@media (width < 600px) {
+  .calendar-day {
+    padding: 2px 1px;
+  }
+
+  .calendar-day time {
+    width: 1.3rem;
+    height: 1.3rem;
+  }
+
+  .calendar-overflow {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: end;
+  }
+
+  .calendar-preview {
+    padding-inline: 2px 0;
+    font-size: 0.65rem;
+  }
+}
+
+@media (width < 375px) {
+  .calendar-kind-label {
+    display: none;
+  }
+
+  .calendar-kind-short {
+    display: inline;
+  }
+}
+
+@media (height < 700px) {
+  .calendar-day {
+    min-height: 44px;
+  }
+}
+
+@media (width >= 850px) {
+  .mobile-primary-nav {
+    display: none;
+  }
+
+  .calendar-day time {
+    justify-self: start;
+  }
+
+  .calendar-today-date {
+    justify-content: flex-start;
+  }
+
+  /* Align plain date text with the label inside the full-width Varlet Chip. */
+  .calendar-content .feed-day > time {
+    border-inline: thin solid transparent;
+    padding: var(--chip-normal-padding);
+    margin: var(--chip-text-normal-margin);
+  }
+
+  .calendar-controls,
+  .calendar-content {
+    padding-inline: 0;
+  }
+}
+
 .feed-toolbar {
   background: var(--color-body);
 }
@@ -100,6 +456,11 @@
 
 .reader-detail > .reader-scroll {
   flex: 1;
+}
+
+.event-update-notice {
+  width: var(--reader-column);
+  margin: 8px auto 0;
 }
 
 .article-pager {
@@ -299,6 +660,17 @@
   color: var(--color-primary);
 }
 
+.calendar-content .feed-day {
+  padding-inline: 0;
+  text-align: start;
+}
+
+@media (width < 850px) {
+  .calendar-content .feed-day {
+    text-align: center;
+  }
+}
+
 .feed-day-card {
   --card-background: var(--app-bar-surface-color);
   --card-footer-margin: 16px 0 0;
@@ -369,9 +741,13 @@
     background: var(--app-bar-surface-color);
   }
 
+  .desktop-topbar,
+  .calendar-month-bar {
+    --app-bar-height: 72px;
+  }
+
   .desktop-topbar {
     --app-bar-left-gap: 0px;
-    --app-bar-height: 72px;
   }
 
   .desktop-header-row {
@@ -482,8 +858,6 @@
   margin-inline: auto;
   padding-block: 28px max(2rem, env(safe-area-inset-bottom));
   overflow-wrap: anywhere;
-
-  --report-font: inter, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 
 .report-category {
@@ -602,8 +976,12 @@
 }
 
 @media (width < 850px) {
+  .event-update-notice,
   .report-page {
     width: min(620px, calc(100% - 40px));
+  }
+
+  .report-page {
     padding-block-start: 8px;
   }
 
@@ -627,6 +1005,7 @@
 }
 
 @media (width <= 375px) {
+  .event-update-notice,
   .report-page {
     width: calc(100% - 32px);
   }
@@ -691,6 +1070,7 @@
   font-size: 0.875rem;
 }
 
+.calendar-events,
 .calendar-link-list,
 .event-results {
   margin: 0;
@@ -874,6 +1254,7 @@
   padding-block: 0.5rem;
 }
 
+.calendar-event-caption,
 .report-followup .caption,
 .event-results small {
   color: var(--color-on-surface-variant);
@@ -982,7 +1363,8 @@
 }
 
 .link-search,
-.link-edit {
+.link-edit,
+.calendar-edit-form {
   --input-input-font-size: 14px;
   --field-decorator-placeholder-size: 14px;
 }

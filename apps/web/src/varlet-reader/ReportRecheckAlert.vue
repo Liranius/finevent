@@ -7,7 +7,7 @@ import ReportInlineAction from './ReportInlineAction.vue';
 const props = defineProps<{ message: string; busy: boolean }>();
 defineEmits<{ refresh: [] }>();
 const text = computed(() => {
-  const message = props.message || '报道或日程已有修订';
+  const message = props.message || '报道或事件已有修订';
   const index = message.indexOf('刷新');
   return index < 0
     ? [message.replace(/[。，]+$/u, '') + '，请', '后重新核对。']
