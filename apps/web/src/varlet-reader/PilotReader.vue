@@ -12,7 +12,9 @@ import {
   PullRefresh as VarPullRefresh,
   Sticky as VarSticky,
   Tab as VarTab,
+  TabItem as VarTabItem,
   Tabs as VarTabs,
+  TabsItems as VarTabsItems,
 } from '@varlet/ui';
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -39,6 +41,7 @@ import ReportCalendarLinks from './ReportCalendarLinks.vue';
 import ReportCollectionRecord from './ReportCollectionRecord.vue';
 import ReportInlineAction from './ReportInlineAction.vue';
 import ReportSearchEntry from './ReportSearchEntry.vue';
+import ReportSearchFab from './ReportSearchFab.vue';
 import ReportSourceLink from './ReportSourceLink.vue';
 import ReportUpdateNotice from './ReportUpdateNotice.vue';
 
@@ -66,7 +69,7 @@ const byPublication = computed(() => results.value && query.value.order === 'pub
 const scrollport = ref<HTMLElement>();
 const searchEntry = ref<HTMLElement>();
 const feedHeading = ref<HTMLElement>();
-const searchCollapse = ref(0);
+const compactSearch = ref(false);
 const viewport = matchMedia('(width >= 850px)');
 const desktop = ref(viewport.matches);
 function resizeLayout() {
@@ -74,7 +77,6 @@ function resizeLayout() {
   void nextTick(syncSearchEntry);
 }
 const stickyOffset = ref(0);
-const compactSearch = computed(() => searchCollapse.value >= 0.5);
 const articleHeading = ref<HTMLElement>();
 const eventReturn = ref<{ id: string; top?: number; sections: string[] }>();
 let footerReady = 0;
@@ -130,6 +132,7 @@ const feeds = reactive({ all: newFeed(), important: newFeed(), results: newFeed(
 let resultPath = '';
 const section = ref<Section>('all');
 const feed = computed(() => feeds[section.value]);
+const mobileSections = computed(() => route.name === 'news' && !desktop.value);
 const lastRead = ref<number>();
 // The list's history entry owns the scroll anchor. Only a successfully loaded
 // article can advance its reading marker, including across a detail reload.
@@ -140,10 +143,10 @@ try {
 } catch {
   // The in-memory receipt still works when browser storage is unavailable.
 }
-const groups = computed(() => {
+function groupReports(items: NewsEntry[]) {
   const days = new Map<string, { item: NewsEntry; times: ReturnType<typeof newsRowTimes> }[]>();
   const now = Date.now();
-  for (const item of feed.value.items) {
+  for (const item of items) {
     const times = newsRowTimes(item, byPublication.value);
     const day = newsDayHeading(sortTime(item), now) || times.day;
     const row = { item, times };
@@ -152,6 +155,14 @@ const groups = computed(() => {
     else days.set(day, [row]);
   }
   return days;
+}
+const panes = computed(() => {
+  const names: Section[] = mobileSections.value ? ['all', 'important'] : [section.value];
+  return names.map((name) => ({
+    name,
+    feed: feeds[name],
+    groups: groupReports(feeds[name].items),
+  }));
 });
 const restoring = ref(false);
 const article = ref<NewsDetail>();
@@ -238,8 +249,7 @@ async function fetchPage(name: Section, operation: Operation) {
     inFlight.delete(target);
   }
 }
-function load(operation: Operation) {
-  const name = section.value;
+function load(operation: Operation, name = section.value) {
   if (operation === 'more' && !feeds[name].cursor) return Promise.resolve(false);
   const target = feeds[name];
   const pending = inFlight.get(target);
@@ -307,9 +317,7 @@ function syncSearchEntry() {
   }
   const previous = compactSearch.value;
   const focused = document.activeElement;
-  searchCollapse.value = rect?.height
-    ? Math.min(1, Math.max(0, (top - rect.top) / rect.height))
-    : 0;
+  compactSearch.value = !!rect?.height && rect.bottom <= top + 1;
   if (
     previous !== compactSearch.value &&
     (searchEntry.value?.contains(focused) || focused?.id === 'reader-search-icon')
@@ -330,7 +338,8 @@ function openSearch() {
   } else void router.push({ name: 'news-search' });
 }
 function changeSection(next: string | number) {
-  if ((next !== 'all' && next !== 'important') || section.value === next) return;
+  if (route.name !== 'news' || (next !== 'all' && next !== 'important') || section.value === next)
+    return;
   remember(next);
   void showRoute();
 }
@@ -466,6 +475,13 @@ async function showRoute(returning = false) {
     return;
   }
   const row = saved?.lastSelected ? document.getElementById(rowId(saved.lastSelected)) : null;
+  // TabsItems measures its panes after mount. A zero-height pane would clamp a
+  // restored scroll offset to the top when returning from search or detail.
+  const pane = row?.closest<HTMLElement>('[role="tabpanel"]');
+  while (mobileSections.value && pane?.isConnected && (!pane.offsetWidth || !pane.offsetHeight)) {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    if (current !== navigation) return;
+  }
   if (scrollport.value) {
     scrollport.value.scrollTop = saved?.scrollTop ?? 0;
     if (row && saved?.rowTop !== undefined) {
@@ -520,22 +536,51 @@ async function loadArticle() {
     return false;
   }
 }
-// Leave edge-back and horizontal gestures to Android. Varlet handles the pull distance and feedback.
+// Both panes share the sticky header's scroller. While dragging, show the other
+// column at its saved reading position until changeSection restores that position.
+const previewOffset = ref(0);
 const pullBlocked = ref(false);
 const pulling = ref(false);
 let directionChosen = false;
 let startX = 0;
 let startY = 0;
+let tabTouch: Touch | undefined;
+function startTabSwipe(event: TouchEvent) {
+  const point = event.touches[0];
+  tabTouch =
+    mobileSections.value &&
+    event.touches.length === 1 &&
+    point &&
+    point.clientX >= 20 &&
+    point.clientX <= window.innerWidth - 20
+      ? point
+      : undefined;
+}
+function finishTabSwipe(event: TouchEvent) {
+  const start = tabTouch;
+  tabTouch = undefined;
+  const end = event.changedTouches[0];
+  if (!start || !end || end.identifier !== start.identifier) return;
+  const dx = end.clientX - start.clientX;
+  if (Math.abs(dx) < 48 || Math.abs(dx) < 1.5 * Math.abs(end.clientY - start.clientY)) return;
+  if (event.cancelable) event.preventDefault();
+  changeSection(dx < 0 ? 'important' : 'all');
+}
 function startPull(event: TouchEvent) {
   const point = event.touches[0];
   directionChosen = false;
-  pullBlocked.value =
+  const ignoreGesture =
     !point ||
     event.touches.length !== 1 ||
     point.clientX < 20 ||
     point.clientX > window.innerWidth - 20 ||
-    (scrollport.value?.scrollTop ?? 0) > 0 ||
     (event.target instanceof Element && !!event.target.closest('button,input'));
+  pullBlocked.value = ignoreGesture || (scrollport.value?.scrollTop ?? 0) > 0;
+  if (ignoreGesture && mobileSections.value) {
+    directionChosen = true;
+    event.stopPropagation();
+    return;
+  }
   if (point) {
     startX = point.clientX;
     startY = point.clientY;
@@ -543,7 +588,7 @@ function startPull(event: TouchEvent) {
 }
 function movePull(event: TouchEvent) {
   const point = event.touches[0];
-  if (desktop.value || !point || directionChosen || pullBlocked.value) return;
+  if (desktop.value || !point || directionChosen) return;
   const dx = Math.abs(point.clientX - startX);
   const dy = point.clientY - startY;
   if (Math.max(dx, Math.abs(dy)) < 10) {
@@ -551,8 +596,19 @@ function movePull(event: TouchEvent) {
     return;
   }
   directionChosen = true;
-  pullBlocked.value = event.touches.length !== 1 || dx > dy;
-  if (pullBlocked.value) event.stopPropagation();
+  if (event.touches.length !== 1 || dx > dy) {
+    pullBlocked.value = true;
+    if (mobileSections.value && event.touches.length === 1 && dx > Math.abs(dy)) {
+      const next = point.clientX < startX ? 'important' : 'all';
+      if (next !== section.value) {
+        const saved = router.options.history.state[positionKey(next)] as ReaderPosition | undefined;
+        previewOffset.value = (scrollport.value?.scrollTop ?? 0) - (saved?.scrollTop ?? 0);
+        if (!feeds[next].pages && !feeds[next].failed) void load('refresh', next);
+      }
+    }
+    // Let the reactive disabled prop reach PullRefresh before the next move.
+    event.stopPropagation();
+  }
 }
 async function refresh() {
   try {
@@ -640,6 +696,9 @@ onUnmounted(() => {
           role="tablist"
           aria-label="报道栏目"
           :active="section"
+          @touchstart.passive="startTabSwipe"
+          @touchend="finishTabSwipe"
+          @touchcancel="tabTouch = undefined"
           @update:active="changeSection"
         >
           <VarTab
@@ -649,7 +708,7 @@ onUnmounted(() => {
             :name="name"
             role="tab"
             :aria-selected="section === name"
-            aria-controls="reader-feed-panel"
+            :aria-controls="mobileSections ? 'reader-pane-' + name : 'reader-feed-panel'"
             :tabindex="section === name ? 0 : -1"
             @keydown="tabKey($event, name)"
             >{{ label }}</VarTab
@@ -661,146 +720,188 @@ onUnmounted(() => {
           :label="searchLabel"
           @open="openSearch"
         />
-        <VarButton
-          v-else
-          id="reader-search-icon"
-          class="feed-search-icon"
-          text
-          round
-          aria-label="搜索报道"
-          aria-keyshortcuts="/"
-          :inert="!compactSearch"
-          :aria-hidden="!compactSearch"
-          :style="{ '--search-collapse': searchCollapse }"
-          @click="openSearch"
-          ><VarIcon name="magnify" />
-        </VarButton>
       </div>
     </VarSticky>
+    <ReportSearchFab v-if="mobileSections" :visible="compactSearch" @open="openSearch" />
     <div
       id="reader-feed-panel"
-      :role="route.name === 'news' ? 'tabpanel' : undefined"
-      :aria-labelledby="route.name === 'news' ? 'reader-tab-' + section : undefined"
+      :role="route.name === 'news' && !mobileSections ? 'tabpanel' : undefined"
+      :aria-labelledby="
+        route.name === 'news' && !mobileSections ? 'reader-tab-' + section : undefined
+      "
       class="reading-column"
       @touchstart.capture.passive="startPull"
       @touchmove.capture.passive="movePull"
     >
-      <ReportUpdateNotice
-        v-if="listing && feed.pages"
-        :key="section + route.fullPath"
-        :watermark="feed.watermark"
-        :busy="!!feed.loading || restoring"
-        :refresh="() => load('refresh')"
-        @expired="emit('expired')"
-      />
-      <p v-if="topicsFailed" role="alert">
-        暂时无法读取分类名称。<ReportInlineAction @activate="loadTopics">重试</ReportInlineAction>
-      </p>
-      <VarPullRefresh
-        v-model="pulling"
-        :disabled="desktop || !!feed.loading || pullBlocked || restoring"
-        @refresh="refresh"
+      <component
+        :is="mobileSections ? VarTabsItems : 'div'"
+        v-bind="mobileSections ? { active: section } : {}"
+        :class="{ 'report-feed-panes': mobileSections }"
+        @update:active="changeSection"
       >
-        <VarList
-          :loading="!!feed.loading"
-          :finished="!feed.cursor || !listing || restoring"
-          :finished-text="
-            feed.items.length ? '已读到列表末尾' : results ? '没有匹配的报道' : '暂无报道'
+        <component
+          :is="mobileSections ? VarTabItem : 'div'"
+          v-for="pane in panes"
+          :key="pane.name"
+          v-bind="
+            mobileSections
+              ? {
+                  name: pane.name,
+                  id: 'reader-pane-' + pane.name,
+                  role: 'tabpanel',
+                  'aria-labelledby': 'reader-tab-' + pane.name,
+                }
+              : {}
           "
-          :error="!!feed.failed"
-          :immediate-check="false"
-          :offset="80"
-          @load="load('more')"
+          :inert="section !== pane.name"
         >
-          <section v-for="[day, rows] in groups" :key="day">
-            <h2 class="feed-day">{{ day }}</h2>
-            <VarCard class="feed-day-card">
-              <template #extra>
-                <div class="feed-day-card-content">
-                  <a
-                    v-for="({ item, times }, index) in rows"
-                    :id="rowId(item.id)"
-                    :key="item.id"
-                    :data-report-id="item.id"
-                    class="report-link"
-                    :class="{ 'report-just-read': item.id === lastRead }"
-                    :href="router.resolve({ name: 'news-detail', params: { id: item.id } }).href"
-                    @click="enter($event, item)"
-                  >
-                    <VarCell ripple>
-                      <h3>
-                        <VarChip
-                          v-if="item.classification?.importance === 3"
-                          class="report-importance"
-                          type="primary"
-                          size="small"
-                          title="规则判定为重要"
-                          >重要</VarChip
-                        >
-                        {{ item.display_title || item.title }}
-                      </h3>
-                      <div class="report-metadata">
-                        <div>
-                          {{ categoryText(item) }}
-                          <span
-                            v-if="topics && item.classification?.industries?.length"
-                            class="report-industries"
-                          >
-                            行业 -
-                            {{
-                              topicNames(
-                                item.classification.industries.slice(0, 2),
-                                topics.industries,
-                                '、',
-                              )
-                            }}
-                          </span>
-                        </div>
-                        <div>
-                          {{ sourceName(item.source) }}
-                          <span v-if="desktop || times.earlierPublication">
-                            {{ desktop ? times.secondary : times.earlierPublication }}
-                          </span>
-                          {{
-                            sortTime(item)
-                              ? times.clock + (byPublication ? ' 发布' : ' 收录')
-                              : times.day
-                          }}
-                          <span v-if="item.id === lastRead" class="report-read-marker"
-                            >刚读到这里</span
-                          >
-                        </div>
-                      </div>
-                      <VarEllipsis
-                        v-if="item.excerpt"
-                        class="report-excerpt"
-                        :line-clamp="3"
-                        :tooltip="false"
-                        >{{ item.excerpt }}</VarEllipsis
-                      >
-                    </VarCell>
-                    <VarDivider
-                      v-if="index < rows.length - 1"
-                      hairline
-                      class="report-link-divider"
-                    />
-                  </a>
-                </div>
-              </template>
-            </VarCard>
-          </section>
-          <template #error
-            ><div role="alert">
-              {{ feed.message }}
-              <VarButton text @click.stop="retryList">重试</VarButton>
-            </div></template
+          <div
+            :style="
+              section !== pane.name
+                ? { position: 'relative', top: previewOffset + 'px' }
+                : undefined
+            "
           >
-          <template
-            v-if="feed.failed || feed.loading || !listing || restoring"
-            #finished
-          ></template>
-        </VarList>
-      </VarPullRefresh>
+            <ReportUpdateNotice
+              v-if="listing && section === pane.name && feed.pages"
+              :key="section + route.fullPath"
+              :watermark="feed.watermark"
+              :busy="!!feed.loading || restoring"
+              :refresh="() => load('refresh')"
+              @expired="emit('expired')"
+            />
+            <p v-if="topicsFailed && section === pane.name" role="alert">
+              暂时无法读取分类名称。<ReportInlineAction @activate="loadTopics"
+                >重试</ReportInlineAction
+              >
+            </p>
+            <VarPullRefresh
+              :model-value="section === pane.name && pulling"
+              :disabled="
+                section !== pane.name || desktop || !!feed.loading || pullBlocked || restoring
+              "
+              @update:model-value="section === pane.name && (pulling = $event)"
+              @refresh="refresh"
+            >
+              <VarList
+                :loading="!!pane.feed.loading"
+                :finished="section !== pane.name || !pane.feed.cursor || !listing || restoring"
+                :finished-text="
+                  pane.feed.items.length
+                    ? '已读到列表末尾'
+                    : results
+                      ? '没有匹配的报道'
+                      : '暂无报道'
+                "
+                :error="!!pane.feed.failed"
+                :immediate-check="false"
+                :offset="80"
+                @load="section === pane.name && load('more')"
+              >
+                <section v-for="[day, rows] in pane.groups" :key="day">
+                  <h2 class="feed-day">{{ day }}</h2>
+                  <VarCard class="feed-day-card">
+                    <template #extra>
+                      <div class="feed-day-card-content">
+                        <a
+                          v-for="({ item, times }, index) in rows"
+                          :id="section === pane.name ? rowId(item.id) : undefined"
+                          :key="item.id"
+                          :data-report-id="section === pane.name ? item.id : undefined"
+                          class="report-link"
+                          :class="{
+                            'report-just-read': section === pane.name && item.id === lastRead,
+                          }"
+                          :href="
+                            router.resolve({ name: 'news-detail', params: { id: item.id } }).href
+                          "
+                          @click="enter($event, item)"
+                        >
+                          <VarCell ripple>
+                            <h3>
+                              <VarChip
+                                v-if="item.classification?.importance === 3"
+                                class="report-importance"
+                                type="primary"
+                                size="small"
+                                title="规则判定为重要"
+                                >重要</VarChip
+                              >
+                              {{ item.display_title || item.title }}
+                            </h3>
+                            <div class="report-metadata">
+                              <div>
+                                {{ categoryText(item) }}
+                                <span
+                                  v-if="topics && item.classification?.industries?.length"
+                                  class="report-industries"
+                                >
+                                  行业 -
+                                  {{
+                                    topicNames(
+                                      item.classification.industries.slice(0, 2),
+                                      topics.industries,
+                                      '、',
+                                    )
+                                  }}
+                                </span>
+                              </div>
+                              <div>
+                                {{ sourceName(item.source) }}
+                                <span v-if="desktop || times.earlierPublication">
+                                  {{ desktop ? times.secondary : times.earlierPublication }}
+                                </span>
+                                {{
+                                  sortTime(item)
+                                    ? times.clock + (byPublication ? ' 发布' : ' 收录')
+                                    : times.day
+                                }}
+                                <span
+                                  v-if="section === pane.name && item.id === lastRead"
+                                  class="report-read-marker"
+                                  >刚读到这里</span
+                                >
+                              </div>
+                            </div>
+                            <VarEllipsis
+                              v-if="item.excerpt"
+                              class="report-excerpt"
+                              :line-clamp="3"
+                              :tooltip="false"
+                              >{{ item.excerpt }}</VarEllipsis
+                            >
+                          </VarCell>
+                          <VarDivider
+                            v-if="index < rows.length - 1"
+                            hairline
+                            class="report-link-divider"
+                          />
+                        </a>
+                      </div>
+                    </template>
+                  </VarCard>
+                </section>
+                <template #error
+                  ><div role="alert">
+                    {{ pane.feed.message }}
+                    <VarButton text @click.stop="retryList">重试</VarButton>
+                  </div></template
+                >
+                <template
+                  v-if="
+                    section !== pane.name ||
+                    pane.feed.failed ||
+                    pane.feed.loading ||
+                    !listing ||
+                    restoring
+                  "
+                  #finished
+                ></template>
+              </VarList>
+            </VarPullRefresh>
+          </div>
+        </component>
+      </component>
     </div>
     <VarButton
       class="feed-refresh"

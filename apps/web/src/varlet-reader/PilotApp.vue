@@ -8,6 +8,7 @@ import {
   Input as VarInput,
   Link as VarLink,
   Loading as VarLoading,
+  Ripple as vRipple,
 } from '@varlet/ui';
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import { useRoute, useRouter, type HistoryState } from 'vue-router';
@@ -158,6 +159,7 @@ onUnmounted(() => {
           </VarLink>
           <nav aria-label="主导航">
             <VarLink
+              v-ripple
               class="desktop-destination"
               underline="none"
               :type="reportsCurrent ? 'primary' : 'default'"
@@ -167,6 +169,7 @@ onUnmounted(() => {
               >报道</VarLink
             >
             <VarLink
+              v-ripple
               class="desktop-destination"
               underline="none"
               :type="calendarCurrent ? 'primary' : 'default'"
