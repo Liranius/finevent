@@ -2966,6 +2966,9 @@ test('正式策略下使用同源字体，颜色跟随系统并尊重已保存�
   await expect(activeTab).toHaveCSS('color', dayPrimary);
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('body')).not.toHaveCSS('background-color', light);
+  const navSurface = await paletteColor(page, 'dark', 'surface-container-high');
+  await expect(page.locator('.desktop-header')).toHaveCSS('background-color', navSurface);
+  await expect(page.locator('.desktop-topbar')).toHaveCSS('background-color', navSurface);
   await expect(activeTab).toHaveCSS('color', nightPrimary);
   for (const family of ['varlet-icons', 'finevent-icons']) {
     expect(
@@ -3422,7 +3425,11 @@ test.describe('手机报道详情顶栏', () => {
       const container = await paletteColor(page, colorScheme, 'info-container');
       await expect(page.locator('.var-bottom-navigation')).toHaveCSS(
         'background-color',
-        await paletteColor(page, colorScheme, 'surface-container'),
+        await paletteColor(
+          page,
+          colorScheme,
+          colorScheme === 'dark' ? 'surface-container-high' : 'surface-container',
+        ),
       );
       const monthPicker = page.getByRole('button', { name: /^选择月份，/ });
       await expect(monthPicker).not.toHaveCSS(
@@ -3493,6 +3500,21 @@ test.describe('手机报道详情顶栏', () => {
 
 test.describe('手机列表手势', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  async function drag(page: Page, from: number, to: number, y = 360) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: from, y }],
+    });
+    for (let i = 1; i <= 8; i++) {
+      await client.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: from + ((to - from) * i) / 8, y }],
+      });
+    }
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await client.detach();
+  }
   test('日期分组完整落在阅读区内', async ({ page }) => {
     await feed(page, false);
     await page.goto('./news');
@@ -3549,7 +3571,94 @@ test.describe('手机列表手势', () => {
     await expect(field).toBeFocused();
     await expect(history).toBeHidden();
   });
-  test('顶部搜索随内容滚出，深读时可从吸顶栏目右侧搜索，回到顶部恢复宽入口', async ({ page }) => {
+  test('悬浮搜索随阅读位置从停靠侧滑入和滑出，减少动态效果时直接切换', async ({ page }) => {
+    await feed(page, false);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('./news');
+    const list = page.getByRole('main', { name: '报道列表' });
+    const search = list.getByRole('button', { name: '搜索报道', exact: true });
+    const motion = list.locator('.report-search-fab-motion');
+    const row = list.getByRole('link').nth(16);
+    const toTop = () => list.evaluate((el) => el.scrollTo(0, 0));
+    await motion.evaluate((el) => {
+      el.addEventListener('transitionrun', (event) => {
+        if ((event as TransitionEvent).propertyName === 'translate') {
+          for (const animation of el.getAnimations()) animation.pause();
+        }
+      });
+    });
+
+    async function checkSlide(side: 'left' | 'right', entering: boolean) {
+      if (entering) await row.scrollIntoViewIfNeeded();
+      else await toTop();
+      await expect(search).toHaveCount(entering ? 1 : 0);
+      await expect
+        .poll(() =>
+          motion.evaluate((el) => el.getAnimations().some((a) => a.playState === 'paused')),
+        )
+        .toBe(true);
+      const path = await motion.evaluate((el, entering) => {
+        const animations = el.getAnimations();
+        const frame = (fraction: number) => {
+          for (const animation of animations) {
+            animation.currentTime =
+              Number(animation.effect!.getComputedTiming().endTime) * fraction;
+          }
+          return el.getBoundingClientRect();
+        };
+        const dock = el.closest('.report-search-fab')!.getBoundingClientRect();
+        const hitsDock = () =>
+          !!document
+            .elementFromPoint(dock.left + dock.width / 2, dock.top + dock.height / 2)
+            ?.closest('.report-search-fab');
+        const start = frame(0).left;
+        const hitsStart = hitsDock();
+        const middle = frame(0.5).left;
+        const end = frame(1).left;
+        for (const animation of animations) animation.finish();
+        return {
+          offscreen: entering ? start : end,
+          middle,
+          docked: entering ? end : start,
+          width: dock.width,
+          hitsStart,
+        };
+      }, entering);
+      expect(path.hitsStart).toBe(false);
+      if (side === 'right') {
+        expect(path.offscreen).toBeGreaterThanOrEqual(page.viewportSize()!.width);
+        expect(path.middle).toBeLessThan(path.offscreen);
+        expect(path.middle).toBeGreaterThan(path.docked);
+      } else {
+        expect(path.offscreen + path.width).toBeLessThanOrEqual(0);
+        expect(path.middle).toBeGreaterThan(path.offscreen);
+        expect(path.middle).toBeLessThan(path.docked);
+      }
+    }
+
+    await checkSlide('right', true);
+    await checkSlide('right', false);
+    await checkSlide('right', true);
+    const box = (await search.boundingBox())!;
+    await drag(page, box.x + box.width / 2, 100, box.y + box.height / 2);
+    await expect
+      .poll(() => search.evaluate((el) => el.getBoundingClientRect().left))
+      .toBeCloseTo(page.viewportSize()!.width - box.x - box.width, 0);
+    await checkSlide('left', false);
+    await checkSlide('left', true);
+    await checkSlide('left', false);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await row.scrollIntoViewIfNeeded();
+    await expect(search).toBeInViewport({ ratio: 1 });
+    await expect(motion).toHaveCSS('visibility', 'visible');
+    await toTop();
+    await expect(search).toHaveCount(0);
+    await expect(motion).toHaveCSS('visibility', 'hidden');
+    expect(await motion.evaluate((el) => el.getAnimations().length)).toBe(0);
+  });
+
+  test('深读时搜索按钮在底栏上方左右吸附，搜索返回保留停靠侧、阅读位置和焦点', async ({ page }) => {
     await feed(page, false);
     await page.goto('./news');
     const list = page.getByRole('main', { name: '报道列表' });
@@ -3566,13 +3675,35 @@ test.describe('手机列表手势', () => {
     const offset = await list.evaluate((el) => el.scrollTop);
     await expect(search).toBeFocused();
     await expect(tabs).toBeInViewport();
+    await search.tap({ trial: true });
     const compact = await search.boundingBox();
-    const bar = await tabs.boundingBox();
-    expect(compact!.x).toBeGreaterThanOrEqual(bar!.x + bar!.width);
+    const nav = page.getByRole('navigation', { name: '主导航' });
+    const bottomBar = (await nav.boundingBox())!;
+    const gap = bottomBar.y - compact!.y - compact!.height;
+    const inset = bottomBar.width - compact!.x - compact!.width;
+    expect(inset).toBeGreaterThan(0);
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThan(compact!.height);
+    const buttonX = () => search.evaluate((el) => el.getBoundingClientRect().left);
+    const y = compact!.y + compact!.height / 2;
+    await drag(page, compact!.x + compact!.width / 2, 110, y);
+    await expect.poll(buttonX).toBeCloseTo(inset, 0);
+    expect((await search.boundingBox())!.y).toBeCloseTo(compact!.y, 0);
+    await expect(tabs.getByRole('tab', { name: '全部' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(/\/news$/);
+    expect(await list.evaluate((el) => el.scrollTop)).toBe(offset);
+    const [leftTab, rightTab] = await Promise.all([
+      tabs.getByRole('tab', { name: '全部' }).boundingBox(),
+      tabs.getByRole('tab', { name: '重要' }).boundingBox(),
+    ]);
+    expect(leftTab!.x).toBe(0);
+    expect(leftTab!.width).toBeCloseTo(rightTab!.width, 0);
+    expect(rightTab!.x + rightTab!.width).toBeCloseTo(page.viewportSize()!.width, 0);
     await search.tap();
     await expect(keyword).toBeFocused();
     await page.goBack();
     await expect(search).toBeFocused();
+    await expect.poll(buttonX).toBeCloseTo(inset, 0);
     await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeCloseTo(offset, 0);
     await list.evaluate((el) => el.scrollBy(0, -60));
     await expect(search).toBeInViewport();
@@ -3580,6 +3711,47 @@ test.describe('手机列表手势', () => {
     await expect(entry).toBeFocused();
     await expect(page).toHaveURL(/\/news$/);
     await expect(search).toHaveCount(0);
+    await list.getByRole('link').nth(16).scrollIntoViewIfNeeded();
+    await expect.poll(buttonX).toBeCloseTo(inset, 0);
+    await drag(page, inset + compact!.width / 2, 290, y);
+    await expect.poll(buttonX).toBeCloseTo(compact!.x, 0);
+    await page.setViewportSize({ width: 460, height: 750 });
+    await expect.poll(buttonX).toBeCloseTo(460 - inset - compact!.width, 0);
+    await expect
+      .poll(async () => {
+        const button = (await search.boundingBox())!;
+        return (await nav.boundingBox())!.y - button.y - button.height;
+      })
+      .toBeCloseTo(gap, 0);
+    await search.press('Enter');
+    await expect(keyword).toBeFocused();
+  });
+
+  test('横滑切换报道栏目，保留各自的第二页位置并避开系统返回边缘', async ({ page }) => {
+    await feed(page, false);
+    await page.goto('./news');
+    const all = page.getByRole('tab', { name: '全部' });
+    const important = page.getByRole('tab', { name: '重要' });
+    const report = (id: number) =>
+      page.getByRole('link', { name: new RegExp('^报道 ' + id + '\\b') });
+    const position = (row: Locator) => row.evaluate((el) => el.getBoundingClientRect().top);
+    await report(30).scrollIntoViewIfNeeded();
+    await report(41).scrollIntoViewIfNeeded();
+    const allTop = await position(report(41));
+    await drag(page, 310, 60);
+    await expect(important).toHaveAttribute('aria-selected', 'true');
+    await report(45).scrollIntoViewIfNeeded();
+    await report(50).scrollIntoViewIfNeeded();
+    const importantTop = await position(report(50));
+    await drag(page, 5, 280);
+    await expect(important).toHaveAttribute('aria-selected', 'true');
+    await drag(page, 60, 310);
+    await expect(all).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => position(report(41))).toBeCloseTo(allTop, 0);
+    const bar = (await page.getByRole('tablist').boundingBox())!;
+    await drag(page, 310, 60, bar.y + bar.height / 2);
+    await expect(important).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => position(report(50))).toBeCloseTo(importantTop, 0);
   });
 
   test('触摸过的报道经过吸顶栏时，仍可点中上方的栏目', async ({ page }) => {

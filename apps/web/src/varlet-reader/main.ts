@@ -22,6 +22,7 @@ import '@varlet/ui/es/dialog/style/index.mjs';
 import '@varlet/ui/es/divider/style/index.mjs';
 import '@varlet/ui/es/menu-select/style/index.mjs';
 import '@varlet/ui/es/ellipsis/style/index.mjs';
+import '@varlet/ui/es/fab/style/index.mjs';
 import '@varlet/ui/es/icon/style/index.mjs';
 import '@varlet/ui/es/form/style/index.mjs';
 import '@varlet/ui/es/form-details/style/index.mjs';
@@ -43,6 +44,7 @@ import '@varlet/ui/es/tooltip/style/index.mjs';
 
 import 'virtual:varlet-md3.css';
 import 'virtual:finevent-icons.css';
+import '@varlet/ui/es/styles/elevation.css';
 import './reader.css';
 
 const router = createRouter({

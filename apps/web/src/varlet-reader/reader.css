@@ -42,6 +42,14 @@
   display: none;
 }
 
+:root[data-theme='dark'] .desktop-header {
+  --app-bar-surface-color: var(--color-surface-container-high);
+}
+
+:root[data-theme='dark'] .mobile-primary-nav {
+  --bottom-navigation-background-color: var(--color-surface-container-high);
+}
+
 .reader-list {
   min-height: 0;
   grid-row: 1 / -1;
@@ -438,10 +446,6 @@
   outline-offset: 2px;
 }
 
-.feed-search-icon {
-  display: none;
-}
-
 .reader-detail {
   --report-ink: #202124;
 
@@ -486,6 +490,11 @@
   isolation: isolate;
 }
 
+.report-feed-panes {
+  overflow: clip;
+  padding-block-end: calc(var(--fab-trigger-size) + var(--fab-bottom));
+}
+
 .report-body,
 .login {
   padding: 1rem;
@@ -524,16 +533,14 @@
     grid-column: 1 / -1;
   }
 
-  .feed-heading {
-    overflow-x: clip;
+  .feed-heading [role='tablist'] {
+    --tabs-padding: 0px;
+
+    width: 100%;
   }
 
-  .feed-search-icon {
-    display: inline-flex;
-    min-width: var(--tabs-item-horizontal-height);
-    min-height: var(--tabs-item-horizontal-height);
-    opacity: var(--search-collapse);
-    transform: translateX(calc((1 - var(--search-collapse)) * 1rem));
+  .feed-heading [role='tab'] {
+    flex: 1 1 0;
   }
 
   .feed-day-card {
@@ -542,9 +549,53 @@
   }
 }
 
+.report-search-fab {
+  --dock-offset: calc(100% + var(--fab-right));
+
+  pointer-events: none;
+}
+
+.report-search-fab[data-dock='left-bottom'] {
+  --dock-offset: calc(-100% - var(--fab-left));
+}
+
+.report-search-fab-motion {
+  display: flex;
+}
+
+.report-search-fab:not([inert]) button {
+  pointer-events: auto;
+}
+
+.report-search-fab[inert] .report-search-fab-motion {
+  visibility: hidden;
+  opacity: 0;
+  translate: var(--dock-offset) 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .report-search-fab-motion {
+    transition:
+      translate 240ms ease-out,
+      opacity 240ms ease-out,
+      visibility 0s;
+  }
+
+  .report-search-fab[inert] .report-search-fab-motion {
+    transition-delay: 0s, 0s, 240ms;
+  }
+
+  @starting-style {
+    .report-search-fab[data-appear]:not([inert]) .report-search-fab-motion {
+      translate: var(--dock-offset) 0;
+      opacity: 0;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .feed-search-icon {
-    transform: none;
+  .report-search-fab {
+    transition: none;
   }
 }
 
@@ -770,12 +821,20 @@
 
   .desktop-destination {
     min-height: 40px;
-    padding-inline: 1rem;
-    border-radius: 999px;
+    padding: var(--button-normal-padding);
+    border-radius: var(--button-border-radius);
+  }
+
+  .desktop-destination:hover,
+  .desktop-destination[aria-current] {
+    background: color-mix(
+      in srgb,
+      currentcolor calc(var(--hover-overlay-opacity) * 100%),
+      transparent
+    );
   }
 
   .desktop-destination[aria-current] {
-    background: var(--color-primary-container);
     font-weight: 600;
   }
 
