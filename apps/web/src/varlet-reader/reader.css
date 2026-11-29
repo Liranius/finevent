@@ -672,7 +672,6 @@
 }
 
 .feed-day-card {
-  --card-background: var(--app-bar-surface-color);
   --card-footer-margin: 16px 0 0;
 }
 
@@ -697,6 +696,10 @@
   color: color-mix(in srgb, var(--color-on-surface-variant) 82%, var(--color-text-disabled));
   font-size: var(--cell-description-font-size);
   line-height: var(--cell-description-line-height);
+}
+
+:root[data-theme='dark'] .report-metadata {
+  color: var(--color-on-surface-variant);
 }
 
 .report-industries {
@@ -828,6 +831,8 @@
 
   .feed-refresh.var-button {
     display: inline-flex;
+    transform: scale(1.25);
+    transform-origin: bottom right;
   }
 
   .article-pager {
@@ -836,6 +841,8 @@
     padding: 0;
     justify-content: flex-end;
     pointer-events: none;
+    transform: scale(1.25);
+    transform-origin: bottom right;
   }
 
   .article-pager > * {
@@ -1078,11 +1085,6 @@
   list-style: none;
 }
 
-.calendar-link-list li + li,
-.event-results li + li {
-  border-block-start: 1px solid var(--color-outline);
-}
-
 .calendar-link-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1240,9 +1242,7 @@
 }
 
 .report-followup {
-  --collapse-background: var(--app-bar-surface-color);
-
-  margin-block-start: 1.5rem;
+  margin-block-start: 1rem;
 }
 
 .report-followup > section + section {
@@ -1367,6 +1367,7 @@
 .calendar-edit-form {
   --input-input-font-size: 14px;
   --field-decorator-placeholder-size: 14px;
+  --select-label-font-size: 14px;
 }
 
 .link-edit .link-basis {

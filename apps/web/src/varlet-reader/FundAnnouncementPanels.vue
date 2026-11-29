@@ -4,6 +4,7 @@ import {
   Button as VarButton,
   Cell as VarCell,
   Form as VarForm,
+  Icon as VarIcon,
   Input as VarInput,
   Link as VarLink,
 } from '@varlet/ui';
@@ -119,6 +120,7 @@ onBeforeRouteUpdate(() => !extracting.value);
     :show="entry.visible.value"
     title="基金公告录入"
     step="fund-entry"
+    class="fund-entry-panel"
     :busy="extracting"
     :ready="!!drafts || !!listError"
     @back="entry.close()"
@@ -148,7 +150,7 @@ onBeforeRouteUpdate(() => !extracting.value);
         placeholder="公告正文"
         aria-label="公告正文"
         textarea
-        rows="4"
+        rows="5"
         :rules="[validateAnnouncement]"
       />
       <VarAlert v-if="extractError" type="warning" variant="tonal" role="alert">{{
@@ -205,11 +207,15 @@ onBeforeRouteUpdate(() => !extracting.value);
           v-if="safeNewsURL(draft.url)"
           :href="safeNewsURL(draft.url)"
           type="primary"
+          underline="none"
           target="_blank"
           rel="noopener noreferrer"
-          >打开原文链接</VarLink
-        >
-        <p class="fund-original">{{ draft.text }}</p>
+          >打开原文链接
+          <VarIcon name="chevron-right" aria-hidden="true" />
+        </VarLink>
+        <blockquote>
+          <p class="fund-original">{{ draft.text }}</p>
+        </blockquote>
       </section>
       <section aria-label="开放窗口草稿">
         <h3>开放窗口草稿</h3>
@@ -241,6 +247,12 @@ onBeforeRouteUpdate(() => !extracting.value);
 .fund-entry {
   display: grid;
   gap: 1rem;
+  margin-bottom: 8px;
+}
+
+.fund-entry-panel h3 {
+  margin: 1rem 0 0;
+  font-size: 14px;
 }
 
 .fund-review {
@@ -250,9 +262,11 @@ onBeforeRouteUpdate(() => !extracting.value);
 
 .fund-review h3 {
   margin-block: 0 0.75rem;
+  font-size: 1rem;
 }
 
 .fund-original {
+  font-size: 14px;
   white-space: pre-wrap;
 }
 
