@@ -5,6 +5,7 @@ import {
   Checkbox as VarCheckbox,
   DateInput as VarDateInput,
   Form as VarForm,
+  FormDetails as VarFormDetails,
   Input as VarInput,
   Option as VarOption,
   Select as VarSelect,
@@ -70,9 +71,8 @@ const statusOptions = computed(() =>
 );
 
 // DateInput labels its wrapper. Name the editable input for focus and error recovery.
-const vDateLabel: Directive<HTMLElement, string> = {
-  mounted: (el, { value }) => el.querySelector('input')?.setAttribute('aria-label', value),
-};
+const vDateLabel: Directive<HTMLElement, string> = (el, { value }) =>
+  el.querySelector('input')?.setAttribute('aria-label', value);
 function displayDate(value: string, precision: CalendarEvent['precision']) {
   return precision === 'minute' ? fullMinute.format(new Date(value)) : value;
 }
@@ -232,25 +232,28 @@ async function submit(valid: boolean) {
       maxlength="6"
       inputmode="numeric"
     />
-    <VarSegmentedButtons
-      v-if="!fund"
-      size="small"
-      :model-value="draft.precision"
-      aria-label="时间精度"
-      :options="precisionOptions"
-      @update:model-value="precisionChanged"
-    />
-    <p v-if="fundDraft">开放窗口按北京时间记录，包含开始和结束日期。</p>
-    <p v-else>
-      {{ minute ? '开始和结束时间均为北京时间。' : '单日填同一天，日期区间包含结束日。' }}
-    </p>
+    <div>
+      <VarSegmentedButtons
+        v-if="!fund"
+        size="small"
+        :checkmark="false"
+        :model-value="draft.precision"
+        aria-label="时间精度"
+        :options="precisionOptions"
+        @update:model-value="precisionChanged"
+      />
+      <VarFormDetails
+        :extra-message="
+          fundDraft
+            ? '开放窗口按北京时间记录，包含开始和结束日期'
+            : minute
+              ? '开始和结束时间均为北京时间'
+              : '单日填同一天，日期区间包含结束日'
+        "
+      />
+    </div>
     <div class="calendar-edit-dates" @change.capture="keepIncompleteDate">
-      <div
-        v-for="edge in edges"
-        :key="edge + draft.precision"
-        data-editor-field
-        @input="typeDate(edge, $event)"
-      >
+      <div v-for="edge in edges" :key="edge" data-editor-field @input="typeDate(edge, $event)">
         <VarDateInput
           v-date-label="(edge === 'start' ? '开始' : '结束') + (minute ? '时间' : '日期')"
           size="small"
@@ -317,7 +320,7 @@ async function submit(valid: boolean) {
         aria-label="原文依据"
         placeholder="原文依据"
         textarea
-        rows="2"
+        rows="5"
         maxlength="3000"
       />
     </template>
@@ -330,7 +333,7 @@ async function submit(valid: boolean) {
       :aria-label="fund ? '开放业务及限制条件' : '备注与成立条件'"
       :placeholder="fund ? '开放业务及限制条件' : '备注与成立条件'"
       textarea
-      rows="2"
+      rows="5"
       maxlength="3000"
     />
     <VarAlert v-if="problem" type="warning" variant="tonal" role="alert">
@@ -344,14 +347,13 @@ async function submit(valid: boolean) {
     >
     <div class="calendar-edit-actions">
       <VarButton
-        size="small"
         type="primary"
         native-type="submit"
         :loading="busy"
         :disabled="conflict || busy || (!!fundDraft && !acknowledged)"
         >{{ fundDraft ? '确认入历' : '保存事件' }}</VarButton
       >
-      <VarButton size="small" text :disabled="busy" @click="emit('back')">{{
+      <VarButton text :disabled="busy" @click="emit('back')">{{
         fundDraft ? '返回' : '取消编辑'
       }}</VarButton>
     </div>
@@ -359,12 +361,18 @@ async function submit(valid: boolean) {
 </template>
 <style scoped>
 .calendar-edit-form {
+  --form-details-extra-message-color: var(--color-on-surface-variant);
+
   display: grid;
   gap: 1rem;
 }
 
 .calendar-edit-form p {
   margin: 0;
+}
+
+.calendar-edit-form :deep(.var-checkbox) {
+  font-size: 14px;
 }
 
 .calendar-edit-dates {

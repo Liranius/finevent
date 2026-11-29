@@ -73,8 +73,8 @@ const steps = {
   'link-menu': '关联操作',
 } as const;
 const menuActions = [
-  { value: 'link-edit', label: '编辑关联', icon: 'file-document-outline' },
-  { value: 'link-remove', label: '解除关联', icon: 'trash-can-outline' },
+  { value: 'link-edit', label: '编辑', namespace: 'finevent', icon: 'pencil-outline' },
+  { value: 'link-remove', label: '解除', namespace: 'var-icon', icon: 'trash-can-outline' },
 ] as const;
 const { panel, item, open, close, show, remember: rememberFocus } = useReportPanels();
 const phase = computed(() =>
@@ -445,7 +445,12 @@ onUnmounted(() => {
                   :label="action.label"
                   :class="{ 'unlink-option': action.value === 'link-remove' }"
                 >
-                  <VarIcon class="link-action-icon" :name="action.icon" aria-hidden="true" />
+                  <VarIcon
+                    class="link-action-icon"
+                    :namespace="action.namespace"
+                    :name="action.icon"
+                    aria-hidden="true"
+                  />
                   {{ action.label }}
                 </VarMenuOption>
               </div>
@@ -508,11 +513,10 @@ onUnmounted(() => {
             :disabled="linkedIds.has(event.id)"
             @click="choose(event, $event)"
           >
-            <VarCell :description="eventSummary(event)">
+            <VarCell :description="eventSummary(event)" icon="calendar-month-outline">
               <strong>{{ event.title }}</strong>
               <template #extra>
                 <small v-if="linkedIds.has(event.id)">已关联</small>
-                <VarIcon v-else name="chevron-right" aria-hidden="true" />
               </template>
             </VarCell>
           </button>

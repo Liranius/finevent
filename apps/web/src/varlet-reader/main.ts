@@ -24,6 +24,7 @@ import '@varlet/ui/es/menu-select/style/index.mjs';
 import '@varlet/ui/es/ellipsis/style/index.mjs';
 import '@varlet/ui/es/icon/style/index.mjs';
 import '@varlet/ui/es/form/style/index.mjs';
+import '@varlet/ui/es/form-details/style/index.mjs';
 import '@varlet/ui/es/input/style/index.mjs';
 import '@varlet/ui/es/link/style/index.mjs';
 import '@varlet/ui/es/list/style/index.mjs';

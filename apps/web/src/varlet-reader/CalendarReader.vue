@@ -82,16 +82,27 @@ const views = [
 ];
 const monthPanel = useOverlayNavigation(['month-picker']);
 const createPanel = useOverlayNavigation(['new-event', 'fund-entry', 'fund-review']);
-const createdMessage = ref('');
+const editPanel = useOverlayNavigation(['edit-event']);
+const panelOpen = computed(
+  () => monthPanel.visible.value || createPanel.visible.value || editPanel.visible.value,
+);
+const noticeMessage = ref('');
 const VarSnackbar = Snackbar.Component;
-const createdNotice = ref(false);
+const showSnackbar = ref(false);
 let created: CalendarEvent | undefined;
-let focusCreated = '';
+let focusSaved = '';
 const pickerVisit = ref(0);
 let pickedMonth: string | undefined;
 const weekdays = [...'日一二三四五六'];
 const days = computed(() => monthDays(month.value, { weekStartsOn: 0, fixedWeeks: false }));
 const data = ref<CalendarData>();
+function canEdit(event: CalendarEvent) {
+  return ['manual', 'fund'].includes(event.source);
+}
+const editingEvent = ref<CalendarEvent>();
+const editError = ref('');
+const editRetry = ref(0);
+let relocatedEdit: CalendarEvent | undefined;
 const snapshotCount = computed(() => officialSnapshotCount(data.value?.sources ?? []));
 const problem = ref('');
 const ports = shallowReactive<Partial<Record<CalendarView['layout'], HTMLElement>>>({});
@@ -231,9 +242,12 @@ function selectDay(date: string) {
   day.value = date;
   month.value = date.slice(0, 7);
 }
-function openCalendarPanel(panel: 'month-picker' | 'new-event' | 'fund-entry') {
+function openCalendarPanel(
+  panel: 'month-picker' | 'new-event' | 'fund-entry' | 'edit-event',
+  id?: string,
+) {
   remember();
-  const target = monthPanel.panelRoute(panel);
+  const target = monthPanel.panelRoute(panel, id);
   void router.push({
     ...target,
     state: { ...target.state, calendarReader: router.options.history.state.calendarReader },
@@ -241,8 +255,7 @@ function openCalendarPanel(panel: 'month-picker' | 'new-event' | 'fund-entry') {
 }
 function finishCreate(event: CalendarEvent) {
   created = event;
-  createdMessage.value =
-    createPanel.panel.value === 'fund-review' ? '基金事件已入历' : '已补录事件';
+  noticeMessage.value = createPanel.panel.value === 'fund-review' ? '基金事件已入历' : '已补录事件';
   createPanel.close(true);
 }
 // A direct link to the entry panel has no calendar frame underneath it.
@@ -258,6 +271,10 @@ watch(createPanel.visible, async (open) => {
   }
   const event = created;
   created = undefined;
+  showSnackbar.value = true;
+  await revealSavedEvent(event);
+});
+async function revealSavedEvent(event: CalendarEvent) {
   const date = eventDays(event)[0];
   const changedMonth = month.value !== date.slice(0, 7);
   restoringDate = true;
@@ -265,14 +282,13 @@ watch(createPanel.visible, async (open) => {
     selectedKinds.value = [...selectedKinds.value, event.kind];
   selectDay(date);
   lastEvent.value = event.id;
-  focusCreated = event.id;
+  focusSaved = event.id;
   rowTop = undefined;
   scrollTop = undefined;
   restoringDate = false;
   remember();
-  createdNotice.value = true;
   if (!changedMonth) await load();
-});
+}
 function chooseMonth(value: unknown) {
   if (typeof value !== 'string' || !isISODay(value + '-01')) return;
   pickedMonth = value;
@@ -334,16 +350,77 @@ function rememberRow(target: HTMLElement, id: string, date: string) {
   scrollTop = port.value?.scrollTop;
   remember(date);
 }
-function editFromList(id: string, date: string) {
-  const row = document.getElementById('calendar-event-' + id);
-  if (row) rememberRow(row, id, date);
-  void router.push({
-    name: 'calendar-event',
-    params: { id },
-    query: { panel: 'edit-event' },
-    state: { overlayDepth: 1 },
-  });
+function updateListEvent(event: CalendarEvent) {
+  editingEvent.value = event;
+  if (data.value)
+    data.value.events = data.value.events.map((item) => (item.id === event.id ? event : item));
 }
+function finishEdit(event: CalendarEvent) {
+  const dates = eventDays(event);
+  const moved =
+    editingEvent.value &&
+    eventDays(editingEvent.value).some((date, index) => date !== dates[index]);
+  if (
+    moved ||
+    !selectedKinds.value.includes(event.kind) ||
+    !document.getElementById('calendar-more-' + event.id)
+  )
+    relocatedEdit = event;
+  updateListEvent(event);
+  noticeMessage.value = '事件已保存';
+  showSnackbar.value = true;
+  editPanel.close();
+}
+watch(
+  [editPanel.visible, editPanel.item, editRetry],
+  async ([open, id], _, onCleanup) => {
+    if (!open || route.name !== 'calendar') return;
+    editError.value = '';
+    editingEvent.value = data.value?.events.find((event) => event.id === id && canEdit(event));
+    if (editingEvent.value) return;
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    try {
+      const event = id && (await api<EventDetail>('calendar/' + encodeURIComponent(id))).event;
+      if (!active) return;
+      if (event && canEdit(event)) {
+        editingEvent.value = event;
+        return;
+      }
+    } catch (cause) {
+      if (!active) return;
+      if (cause instanceof ApiError && cause.status === 401) {
+        emit('expired');
+        return;
+      }
+      if (!(cause instanceof ApiError && cause.status === 404)) {
+        editError.value = '暂时无法读取要编辑的事件。';
+        return;
+      }
+    }
+    noticeMessage.value = '找不到可编辑的对应事件。';
+    showSnackbar.value = true;
+    editPanel.close();
+  },
+  { immediate: true },
+);
+watch(editPanel.visible, async (open) => {
+  if (open || route.name !== 'calendar') return;
+  if (relocatedEdit) {
+    const event = relocatedEdit;
+    relocatedEdit = undefined;
+    await revealSavedEvent(event);
+    return;
+  }
+  await nextTick();
+  const trigger = document.getElementById('calendar-more-' + editPanel.item.value);
+  (trigger ?? document.getElementById('calendar-tab-' + layout.value))?.focus({
+    preventScroll: true,
+  });
+  if (data.value) void load(true);
+});
 function openEvent(event: MouseEvent, id: string, date: string) {
   if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
@@ -401,7 +478,7 @@ async function load(background = false) {
   try {
     const next = await api<CalendarData>(`calendar?from=${days.value[0]}&to=${days.value.at(-1)}`);
     if (current !== request) return;
-    if (background && (monthPanel.visible.value || createPanel.visible.value)) return;
+    if (background && panelOpen.value) return;
     if (!background && lastEvent.value) {
       await restoreEventDay(next, lastEvent.value, current);
       if (current !== request || month.value !== requestedMonth) return;
@@ -422,8 +499,8 @@ async function load(background = false) {
       return;
     }
     const row = lastEvent.value && document.getElementById('calendar-event-' + lastEvent.value);
-    if (row && focusCreated === lastEvent.value) {
-      focusCreated = '';
+    if (row && focusSaved === lastEvent.value) {
+      focusSaved = '';
       row.scrollIntoView({ block: 'nearest' });
       row.focus({ preventScroll: true });
     } else if (row && typeof rowTop === 'number') {
@@ -447,8 +524,7 @@ async function load(background = false) {
 remember();
 watch(month, () => load(), { immediate: true });
 useCalendarRefresh(() => {
-  if (!pending && data.value && !monthPanel.visible.value && !createPanel.visible.value)
-    void load(true);
+  if (!pending && data.value && !panelOpen.value) void load(true);
 });
 onUnmounted(() => {
   request++;
@@ -478,13 +554,19 @@ onUnmounted(() => {
           ><VarIcon name="home-outline" aria-hidden="true"
         /></VarButton>
         <VarMenuSelect placement="bottom-end" @select="openCalendarPanel($event)">
-          <VarButton id="new-calendar-event" text round aria-label="添加事件" aria-haspopup="menu">
+          <VarButton
+            id="new-calendar-event"
+            text
+            round
+            aria-label="添加事件或基金公告"
+            aria-haspopup="menu"
+          >
             <VarIcon name="plus" aria-hidden="true" />
           </VarButton>
           <template #options>
-            <div role="menu" aria-label="添加事件">
-              <VarMenuOption role="menuitem" value="new-event" label="手工补录" />
-              <VarMenuOption role="menuitem" value="fund-entry" label="基金公告录入" />
+            <div role="menu" aria-label="添加事件或基金公告">
+              <VarMenuOption role="menuitem" value="new-event" label="补录事件" />
+              <VarMenuOption role="menuitem" value="fund-entry" label="基金公告" />
             </div>
           </template>
         </VarMenuSelect>
@@ -545,6 +627,7 @@ onUnmounted(() => {
         type="warning"
         variant="tonal"
         closeable
+        style="margin-top: 12px"
         @close="setDismissal(snapshotState)"
       >
         全部来源中有 {{ snapshotCount }} 项事件沿用已核对的官方快照，后续改期尚未自动核对。
@@ -669,11 +752,12 @@ onUnmounted(() => {
                         />
                       </a>
                       <VarMenuSelect
-                        v-if="['manual', 'fund'].includes(event.source)"
+                        v-if="canEdit(event)"
                         placement="bottom-end"
-                        @select="editFromList(event.id, group.day)"
+                        @select="openCalendarPanel('edit-event', event.id)"
                       >
                         <VarButton
+                          :id="layout === view.value ? 'calendar-more-' + event.id : undefined"
                           text
                           round
                           :aria-label="'更多操作 · ' + event.title"
@@ -711,8 +795,20 @@ onUnmounted(() => {
       @expired="emit('expired')"
     />
     <FundAnnouncementPanels @saved="finishCreate" @expired="emit('expired')" />
-    <VarSnackbar v-model:show="createdNotice" position="bottom"
-      ><span role="status">{{ createdMessage }}</span></VarSnackbar
+    <CalendarEditPanel
+      :key="editPanel.item.value"
+      edit
+      :show="editPanel.visible.value"
+      :event="editingEvent"
+      :read-error="editError"
+      @retry="editRetry++"
+      @back="editPanel.close()"
+      @saved="finishEdit"
+      @refreshed="updateListEvent($event.event)"
+      @expired="emit('expired')"
+    />
+    <VarSnackbar v-model:show="showSnackbar" position="bottom"
+      ><span role="status">{{ noticeMessage }}</span></VarSnackbar
     >
     <ReportPanel
       :show="monthPanel.visible.value"
@@ -725,6 +821,7 @@ onUnmounted(() => {
         :model-value="month"
         type="month"
         :show-title="false"
+        style="width: calc(100% + 32px); margin: -16px"
         @update:model-value="chooseMonth"
       />
     </ReportPanel>
