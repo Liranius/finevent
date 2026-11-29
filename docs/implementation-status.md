@@ -62,6 +62,16 @@ TODO: Varlet 界面正式替换旧版后，为手工补录的事件增加删除�
 
 **阶段收尾。** 本阶段的报道详情交互已实现。费用、请求解读、重试解读和正文重试的文字入口沿用时间行「查看详情」的主色、无下划线和键盘焦点样式。阅读期间的更新提示、更新失败后保留原文、分类名称读取失败后重试均有试点浏览器回归。
 
+#### 2026-11-29 样式审核与修复
+
+维护者已在小米真机验收本批样式调整和审核修复。
+
+- [x] 事件提醒读取成功且存在单独设置时才显示「恢复默认关注规则」。首次读取、失败和重试期间均有键盘与触摸回归。常态说明使用普通状态播报，读取失败仍使用告警。[EventFollow.vue](../apps/web/src/varlet-reader/EventFollow.vue)
+- [x] 列表内改期后，日历定位到新日期并聚焦该事件。取消或同日改名后，焦点回到原菜单按钮。独立打开编辑链接或刷新时可按 ID 读取其他月份的事件，暂时读取失败可以在弹层重试。[CalendarReader.vue](../apps/web/src/varlet-reader/CalendarReader.vue)
+- [x] 夜间已读条目的分类、来源和时间对比度从 4.36∶1 提高到 5.22∶1，日间为 4.97∶1。补录表单的日期说明采用主题次要文字色，日间为 7.68∶1，夜间为 8.42∶1。浏览器回归也覆盖了明确时刻与基金开放区间的说明。[阅读样式](../apps/web/src/varlet-reader/reader.css) · [补录表单](../apps/web/src/varlet-reader/CalendarEventForm.vue)
+- [x] 报道关联菜单使用扩展铅笔图标。键盘与触摸测试已按当前菜单名称和更新失败提示定位，保留草稿找回、改期、核对和解除关联的完整回归。[ReportCalendarLinks.vue](../apps/web/src/varlet-reader/ReportCalendarLinks.vue) · [试点浏览器测试](../apps/web/e2e/reader.spec.ts)
+- [x] 已整理审核涉及的 Vue 文件格式和属性顺序。
+
 #### 报道阶段收尾核对
 
 - 维护者已在小米验收手机报道详情顶栏。左侧返回，「报道」居中，右侧打开搜索并聚焦关键词框。从详情发起搜索后，页内返回和系统返回均可回到原报道。[顶栏](../apps/web/src/varlet-reader/PilotApp.vue) · [搜索返回](../apps/web/src/varlet-reader/PilotSearch.vue)
