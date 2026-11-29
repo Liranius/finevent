@@ -85,7 +85,7 @@ onUnmounted(() => {
             ><input v-model="form.enabled" type="checkbox" />开启日历自动提醒</label
           >
           <p class="caption">
-            按已入历的日程发送；预定时间仍可能调整。改期或取消后，尚未发送的提醒会重新计算。
+            按已入历的事件发送；预定时间仍可能调整。改期或取消后，尚未发送的提醒会重新计算。
           </p>
           <fieldset>
             <legend>接收设备</legend>

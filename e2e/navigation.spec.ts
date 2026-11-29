@@ -61,7 +61,7 @@ async function createEvent(page: Page) {
     headers: { Origin: new URL(page.url()).origin },
     data: {
       ...blankEvent(),
-      title: '导航测试日程',
+      title: '导航测试事件',
       kind: 'other',
       start: '2026-11-09',
       end: '2026-11-09',
@@ -121,7 +121,7 @@ test('日历：旧通知链接只占一次历史，返回保留筛选、月份�
   const event = await createEvent(page);
   await page.reload();
   await page.getByLabel('事件类别').selectOption(event.kind);
-  await page.getByRole('button', { name: '议程', exact: true }).click();
+  await page.getByRole('button', { name: '事件', exact: true }).click();
   await page.evaluate((id) => {
     window.location.hash = `event=${id}`;
   }, event.id);

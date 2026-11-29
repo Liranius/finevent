@@ -34,13 +34,13 @@ for (const width of [1280, 393]) {
     await upload(body);
     const apply = page.getByRole('button', { name: '确认导入 1 项' });
     await apply.press('Enter');
-    await expect(page.getByText('已导入 1 项日程变更。')).toBeFocused();
+    await expect(page.getByText('已导入 1 项事件变更。')).toBeFocused();
     const changed = body.replace('20280107T083000', '20280110T083000');
     await upload(changed);
     await expect(page.getByText('原定 2028-01-07 21:30 · 北京时间')).toBeVisible();
     await expect(page.getByText('改为 2028-01-10 21:30 · 北京时间')).toBeVisible();
     await apply.click();
-    await expect(page.getByText('已导入 1 项日程变更。')).toBeVisible();
+    await expect(page.getByText('已导入 1 项事件变更。')).toBeVisible();
     await upload(changed);
     await expect(page.getByText('此文件已导入。')).toBeVisible();
     await expect(apply).toHaveCount(0);

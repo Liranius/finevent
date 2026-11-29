@@ -111,7 +111,7 @@ test('基金：草稿持久化、人工确认、区间修改与取消', async ({
   await page.screenshot({ path: testInfo.outputPath('calendar-fund-detail.png'), fullPage: true });
 });
 
-test('日历：补录时刻、月份切换、日期选择、窄屏议程', async ({ page }, testInfo) => {
+test('日历：补录时刻、月份切换、日期选择、窄屏事件', async ({ page }, testInfo) => {
   await login(page);
   await page.getByRole('button', { name: '补录事件' }).click();
   await expect(page.getByRole('heading', { name: '补录官方事件' })).toBeFocused();
@@ -133,7 +133,7 @@ test('日历：补录时刻、月份切换、日期选择、窄屏议程', async
   await page.getByRole('button', { name: '下个月' }).click();
   await expect(page.getByRole('heading', { name: '2026 年 12 月' })).toBeVisible();
   await page.getByRole('button', { name: '上个月' }).click();
-  await page.getByRole('button', { name: '议程', exact: true }).click();
+  await page.getByRole('button', { name: '事件', exact: true }).click();
   await openSettings(page);
   await page.getByRole('link', { name: '日历官方来源', exact: true }).click();
   await page.getByText('官方来源 · 8 项待核查', { exact: true }).click();
@@ -204,7 +204,7 @@ test('官方快照：主源未恢复、核对时间、原文下载及窄屏键�
   // The official fixture is November 2026; month navigation must not depend on today's date.
   await page.clock.setFixedTime(new Date('2026-10-31T04:00:00Z'));
   await login(page);
-  await expect(page.getByRole('status')).toContainText('58 项日程来自已核对的官方快照');
+  await expect(page.getByRole('status')).toContainText('58 项事件来自已核对的官方快照');
   const response = await page.request.get('api/v1/calendar?from=2026-11-01&to=2026-11-30');
   const data = await response.json();
   const source = data.sources.find((item: { id: string }) => item.id === 'nbs');
@@ -236,7 +236,7 @@ test('官方快照：主源未恢复、核对时间、原文下载及窄屏键�
   await page.setViewportSize({ width: 393, height: 852 });
   await page.getByRole('button', { name: '下个月' }).click();
   await expect(page.getByRole('heading', { name: '2026 年 11 月', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '议程', exact: true }).click();
+  await page.getByRole('button', { name: '事件', exact: true }).click();
   await page
     .getByRole('button', { name: new RegExp(snapshotEvent.title) })
     .first()
@@ -274,7 +274,7 @@ for (const width of [1280, 393]) {
       'https://www.bls.gov/schedule/2027/home.htm',
     );
     await openCalendar(page);
-    await page.getByRole('button', { name: '议程', exact: true }).click();
+    await page.getByRole('button', { name: '事件', exact: true }).click();
     const national = page.getByRole('button', { name: /非农就业年度基准初步修订（全国）/ });
     await expect(national).toHaveCount(1);
     await expect(page.getByRole('button', { name: /年度基准初步修订（州及地区）/ })).toHaveCount(1);
@@ -283,8 +283,8 @@ for (const width of [1280, 393]) {
       page.getByRole('heading', { name: /非农就业年度基准初步修订（全国）/ }),
     ).toBeFocused();
     await expect(page.locator('.event-datetime')).toHaveText('2027-08-26 22:00 · 北京时间');
-    await expect(page.getByText('官方日程摘录', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: '下载核对时日程摘录' })).toBeVisible();
+    await expect(page.getByText('官方事件摘录', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: '下载核对时事件摘录' })).toBeVisible();
     const watch = page.getByRole('button', { name: /^(取消)?关注此事件$/ });
     const pressed = await watch.getAttribute('aria-pressed');
     await watch.press('Enter');
@@ -350,11 +350,11 @@ test('补充来源：单独标记、来源链接和 BLS 故障同时保留', asy
   await openCalendar(page);
   await page.getByRole('button', { name: '下个月' }).click();
   await expect(page.getByRole('heading', { name: '2026 年 11 月', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '议程', exact: true }).click();
+  await page.getByRole('button', { name: '事件', exact: true }).click();
   await page.getByRole('button', { name: /美国就业报告/ }).click();
   await expect(page.getByText('纽约联储 · 补充来源 · 预定 · 第 1 版')).toBeVisible();
   await expect(
-    page.getByText('日程转引自纽约联储，覆盖不完整，不表示 BLS 主源恢复。'),
+    page.getByText('事件转引自纽约联储，覆盖不完整，不表示 BLS 主源恢复。'),
   ).toBeVisible();
   await expect(page.getByRole('link', { name: '查看 BLS 指标页面 ↗' })).toHaveAttribute(
     'href',
