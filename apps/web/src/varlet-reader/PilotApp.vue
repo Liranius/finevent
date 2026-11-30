@@ -26,14 +26,22 @@ const calendarCurrent = computed(() =>
 );
 const primaryPage = computed(() => route.name === 'news' || route.name === 'calendar');
 const calendarView = shallowRef<HistoryState>();
+const reportView = shallowRef(router.options.history.state.reportView as HistoryState | undefined);
+const workspace = ref<{ rememberOnExit?: () => void }>();
 function enterPrimary(name: string) {
+  if (route.name === name) return;
+  if (route.name === 'news') workspace.value?.rememberOnExit?.();
   void router.push({
     name,
-    state: name === 'calendar' ? { calendarReader: calendarView.value ?? null } : {},
+    state:
+      name === 'calendar'
+        ? { calendarReader: calendarView.value ?? null, reportView: reportView.value ?? null }
+        : reportView.value,
   });
 }
 function expire() {
   calendarView.value = undefined;
+  reportView.value = undefined;
   signedIn.value = false;
 }
 function openCalendar(event: Event) {
@@ -49,8 +57,10 @@ function openReports(event: Event) {
   if (route.name === 'news-detail') {
     // The shared header stays mounted. Release its focus so the returning list can focus the row.
     (event.currentTarget as HTMLAnchorElement).blur();
-    returnToList(router, 'news');
-  } else void router.push({ name: 'news' });
+    if (router.options.history.state.back === router.resolve({ name: 'news' }).fullPath)
+      router.back();
+    else void router.replace({ name: 'news', state: reportView.value });
+  } else enterPrimary('news');
 }
 const signedIn = ref(false);
 const detailPage = computed(() => route.name === 'news-detail' || route.name === 'calendar-event');
@@ -224,8 +234,10 @@ onUnmounted(() => {
   <RouterView v-if="signedIn" v-slot="{ Component }">
     <component
       :is="Component"
+      ref="workspace"
       :key="route.name === 'calendar-event' ? route.path : 'reports'"
       @calendar-view="calendarView = $event"
+      @report-view="reportView = $event"
       @expired="expire"
     />
   </RouterView>

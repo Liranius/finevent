@@ -123,29 +123,6 @@ function tabKey(event: KeyboardEvent) {
           : 'month';
   document.getElementById('calendar-tab-' + layout.value)?.focus();
 }
-// Trackpads deliver horizontal wheel deltas; accumulate short movements before switching tabs.
-let horizontalDistance = 0;
-let lastWheelTime = 0;
-function wheelTabs(event: WheelEvent) {
-  if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
-  event.preventDefault();
-  if (
-    event.timeStamp - lastWheelTime > 180 ||
-    Math.sign(horizontalDistance) !== Math.sign(event.deltaX)
-  ) {
-    horizontalDistance = 0;
-  }
-  lastWheelTime = event.timeStamp;
-  const unit =
-    event.deltaMode === WheelEvent.DOM_DELTA_LINE
-      ? 16
-      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-        ? (port.value?.clientWidth ?? 1)
-        : 1;
-  horizontalDistance += event.deltaX * unit;
-  if (Math.abs(horizontalDistance) >= 48)
-    layout.value = horizontalDistance > 0 ? 'month' : 'agenda';
-}
 const entries = computed(() =>
   calendarEntries(
     (data.value?.events ?? []).filter((event) =>
@@ -637,7 +614,7 @@ onUnmounted(() => {
         ></template>
       </VarAlert>
     </div>
-    <VarTabsItems v-model:active="layout" class="calendar-panes" @wheel="wheelTabs">
+    <VarTabsItems v-model:active="layout" class="calendar-panes">
       <VarTabItem
         v-for="view in views"
         :id="'calendar-panel-' + view.value"
@@ -740,10 +717,10 @@ onUnmounted(() => {
                       >
                         <CalendarEventCell
                           :event="event"
+                          :important="event.importance === 3"
                           :description="
                             [
                               kinds[event.kind]?.label ?? event.kind,
-                              event.importance === 3 ? '重要' : '',
                               event.fund_code ? '基金 ' + event.fund_code : '',
                             ]
                               .filter(Boolean)

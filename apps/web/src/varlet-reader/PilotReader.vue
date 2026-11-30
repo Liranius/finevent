@@ -17,7 +17,7 @@ import {
   TabsItems as VarTabsItems,
 } from '@varlet/ui';
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter, type HistoryState } from 'vue-router';
 
 import { api, ApiError } from '../api';
 import {
@@ -35,6 +35,7 @@ import { dateError, feedQuery, readSearch } from '../news-search';
 import { returnToSearch, type ArticleSequence, type ReaderPosition } from '../workspace-navigation';
 import PilotArticlePager from './PilotArticlePager.vue';
 import PilotSearch from './PilotSearch.vue';
+import ReaderRetryMessage from './ReaderRetryMessage.vue';
 import { useReportPanels, restoreReportFocus } from './report-panels';
 import ReportAnalysis from './ReportAnalysis.vue';
 import ReportCalendarLinks from './ReportCalendarLinks.vue';
@@ -45,7 +46,7 @@ import ReportSearchFab from './ReportSearchFab.vue';
 import ReportSourceLink from './ReportSourceLink.vue';
 import ReportUpdateNotice from './ReportUpdateNotice.vue';
 
-const emit = defineEmits<{ expired: [] }>();
+const emit = defineEmits<{ expired: []; reportView: [view: HistoryState] }>();
 const router = useRouter();
 const route = useRoute();
 const { panel } = useReportPanels();
@@ -132,7 +133,7 @@ const feeds = reactive({ all: newFeed(), important: newFeed(), results: newFeed(
 let resultPath = '';
 const section = ref<Section>('all');
 const feed = computed(() => feeds[section.value]);
-const mobileSections = computed(() => route.name === 'news' && !desktop.value);
+const hasSections = computed(() => route.name === 'news');
 const lastRead = ref<number>();
 // The list's history entry owns the scroll anchor. Only a successfully loaded
 // article can advance its reading marker, including across a detail reload.
@@ -157,7 +158,7 @@ function groupReports(items: NewsEntry[]) {
   return days;
 }
 const panes = computed(() => {
-  const names: Section[] = mobileSections.value ? ['all', 'important'] : [section.value];
+  const names: Section[] = hasSections.value ? ['all', 'important'] : [section.value];
   return names.map((name) => ({
     name,
     feed: feeds[name],
@@ -177,13 +178,6 @@ const articleTitle = computed(
     '报道详情',
 );
 const detailError = ref('');
-const retryText = computed(() => {
-  const message = detailError.value;
-  const index = message.lastIndexOf('重试');
-  return index < 0
-    ? { before: message.replace(/[。，！？]+$/u, '') + '，请', after: '。' }
-    : { before: message.slice(0, index), after: message.slice(index + '重试'.length) };
-});
 const inFlight = new WeakMap<Feed, Promise<boolean>>();
 let disposed = false;
 let navigation = 0;
@@ -274,18 +268,13 @@ function remember(next: Section, selected?: HTMLElement, searchFocus = false, re
     Array.from(port.querySelectorAll<HTMLElement>('[data-report-id]')).find(
       (row) => row.getBoundingClientRect().bottom > top,
     );
-  const state = { readerSection: next, searchFocus };
-  if (!selected && (restoring.value || interruptedRestore || !feed.value.pages)) {
-    router.options.history.replace(route.fullPath, state);
-    return;
-  }
-  const anchorId = anchor ? Number(anchor.dataset.reportId) : undefined;
-  const item = feed.value.items.find((row) => row.id === anchorId);
-  const key = positionKey(section.value);
-  const previous = router.options.history.state[key] as ReaderPosition | undefined;
-  router.options.history.replace(route.fullPath, {
-    ...state,
-    [key]: {
+  const state: HistoryState = { readerSection: next, searchFocus };
+  if (selected || (!restoring.value && !interruptedRestore && feed.value.pages)) {
+    const anchorId = anchor ? Number(anchor.dataset.reportId) : undefined;
+    const item = feed.value.items.find((row) => row.id === anchorId);
+    const key = positionKey(section.value);
+    const previous = router.options.history.state[key] as ReaderPosition | undefined;
+    state[key] = {
       lastSelected: anchorId,
       lastRead: lastRead.value,
       readVisit: readVisit ?? previous?.readVisit,
@@ -293,8 +282,13 @@ function remember(next: Section, selected?: HTMLElement, searchFocus = false, re
       rowTop: anchor?.getBoundingClientRect().top,
       pages: feed.value.pages,
       scrollTop: port.scrollTop,
-    },
-  });
+    };
+  }
+  router.options.history.replace(route.fullPath, state);
+  if (hasSections.value) {
+    const { readerSection, readerPosition, importantReaderPosition } = router.options.history.state;
+    emit('reportView', { readerSection, readerPosition, importantReaderPosition });
+  }
 }
 function visibleSearchControl() {
   if (desktop.value)
@@ -478,7 +472,7 @@ async function showRoute(returning = false) {
   // TabsItems measures its panes after mount. A zero-height pane would clamp a
   // restored scroll offset to the top when returning from search or detail.
   const pane = row?.closest<HTMLElement>('[role="tabpanel"]');
-  while (mobileSections.value && pane?.isConnected && (!pane.offsetWidth || !pane.offsetHeight)) {
+  while (hasSections.value && pane?.isConnected && (!pane.offsetWidth || !pane.offsetHeight)) {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     if (current !== navigation) return;
   }
@@ -544,28 +538,6 @@ const pulling = ref(false);
 let directionChosen = false;
 let startX = 0;
 let startY = 0;
-let tabTouch: Touch | undefined;
-function startTabSwipe(event: TouchEvent) {
-  const point = event.touches[0];
-  tabTouch =
-    mobileSections.value &&
-    event.touches.length === 1 &&
-    point &&
-    point.clientX >= 20 &&
-    point.clientX <= window.innerWidth - 20
-      ? point
-      : undefined;
-}
-function finishTabSwipe(event: TouchEvent) {
-  const start = tabTouch;
-  tabTouch = undefined;
-  const end = event.changedTouches[0];
-  if (!start || !end || end.identifier !== start.identifier) return;
-  const dx = end.clientX - start.clientX;
-  if (Math.abs(dx) < 48 || Math.abs(dx) < 1.5 * Math.abs(end.clientY - start.clientY)) return;
-  if (event.cancelable) event.preventDefault();
-  changeSection(dx < 0 ? 'important' : 'all');
-}
 function startPull(event: TouchEvent) {
   const point = event.touches[0];
   directionChosen = false;
@@ -576,7 +548,7 @@ function startPull(event: TouchEvent) {
     point.clientX > window.innerWidth - 20 ||
     (event.target instanceof Element && !!event.target.closest('button,input'));
   pullBlocked.value = ignoreGesture || (scrollport.value?.scrollTop ?? 0) > 0;
-  if (ignoreGesture && mobileSections.value) {
+  if (ignoreGesture && hasSections.value) {
     directionChosen = true;
     event.stopPropagation();
     return;
@@ -588,7 +560,7 @@ function startPull(event: TouchEvent) {
 }
 function movePull(event: TouchEvent) {
   const point = event.touches[0];
-  if (desktop.value || !point || directionChosen) return;
+  if (!point || directionChosen) return;
   const dx = Math.abs(point.clientX - startX);
   const dy = point.clientY - startY;
   if (Math.max(dx, Math.abs(dy)) < 10) {
@@ -598,7 +570,7 @@ function movePull(event: TouchEvent) {
   directionChosen = true;
   if (event.touches.length !== 1 || dx > dy) {
     pullBlocked.value = true;
-    if (mobileSections.value && event.touches.length === 1 && dx > Math.abs(dy)) {
+    if (hasSections.value && event.touches.length === 1 && dx > Math.abs(dy)) {
       const next = point.clientX < startX ? 'important' : 'all';
       if (next !== section.value) {
         const saved = router.options.history.state[positionKey(next)] as ReaderPosition | undefined;
@@ -634,6 +606,7 @@ watch(
 function rememberOnExit() {
   if (listing.value) remember(section.value);
 }
+defineExpose({ rememberOnExit });
 onMounted(() => {
   viewport.addEventListener('change', resizeLayout);
   window.addEventListener('resize', syncSearchEntry);
@@ -696,9 +669,6 @@ onUnmounted(() => {
           role="tablist"
           aria-label="报道栏目"
           :active="section"
-          @touchstart.passive="startTabSwipe"
-          @touchend="finishTabSwipe"
-          @touchcancel="tabTouch = undefined"
           @update:active="changeSection"
         >
           <VarTab
@@ -708,7 +678,7 @@ onUnmounted(() => {
             :name="name"
             role="tab"
             :aria-selected="section === name"
-            :aria-controls="mobileSections ? 'reader-pane-' + name : 'reader-feed-panel'"
+            :aria-controls="'reader-pane-' + name"
             :tabindex="section === name ? 0 : -1"
             @keydown="tabKey($event, name)"
             >{{ label }}</VarTab
@@ -722,29 +692,25 @@ onUnmounted(() => {
         />
       </div>
     </VarSticky>
-    <ReportSearchFab v-if="mobileSections" :visible="compactSearch" @open="openSearch" />
+    <ReportSearchFab v-if="hasSections && !desktop" :visible="compactSearch" @open="openSearch" />
     <div
       id="reader-feed-panel"
-      :role="route.name === 'news' && !mobileSections ? 'tabpanel' : undefined"
-      :aria-labelledby="
-        route.name === 'news' && !mobileSections ? 'reader-tab-' + section : undefined
-      "
       class="reading-column"
       @touchstart.capture.passive="startPull"
       @touchmove.capture.passive="movePull"
     >
       <component
-        :is="mobileSections ? VarTabsItems : 'div'"
-        v-bind="mobileSections ? { active: section } : {}"
-        :class="{ 'report-feed-panes': mobileSections }"
+        :is="hasSections ? VarTabsItems : 'div'"
+        v-bind="hasSections ? { active: section } : {}"
+        :class="{ 'report-feed-panes': hasSections }"
         @update:active="changeSection"
       >
         <component
-          :is="mobileSections ? VarTabItem : 'div'"
+          :is="hasSections ? VarTabItem : 'div'"
           v-for="pane in panes"
           :key="pane.name"
           v-bind="
-            mobileSections
+            hasSections
               ? {
                   name: pane.name,
                   id: 'reader-pane-' + pane.name,
@@ -754,6 +720,7 @@ onUnmounted(() => {
               : {}
           "
           :inert="section !== pane.name"
+          :aria-hidden="section !== pane.name"
         >
           <div
             :style="
@@ -956,10 +923,7 @@ onUnmounted(() => {
         <p v-if="article" class="story-text report-copy">
           {{ article.item.content || '来源未提供正文，仅保留标题。' }}
         </p>
-        <div v-else-if="detailError" role="alert">
-          {{ retryText.before }}<ReportInlineAction @activate="retryDetail">重试</ReportInlineAction
-          >{{ retryText.after }}
-        </div>
+        <ReaderRetryMessage v-else-if="detailError" :message="detailError" @retry="retryDetail" />
         <VarLoading v-else class="reader-status" aria-label="读取报道" />
         <div v-if="article" :key="article.item.version" class="report-followup">
           <ReportAnalysis

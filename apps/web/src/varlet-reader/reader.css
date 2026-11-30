@@ -492,7 +492,6 @@
 
 .report-feed-panes {
   overflow: clip;
-  padding-block-end: calc(var(--fab-trigger-size) + var(--fab-bottom));
 }
 
 .report-body,
@@ -506,6 +505,16 @@
   gap: 0.5rem;
   width: var(--reader-column);
   margin-inline: auto;
+}
+
+.feed-heading [role='tablist'] {
+  --tabs-padding: 0px;
+
+  width: 100%;
+}
+
+.feed-heading [role='tab'] {
+  flex: 1 1 0;
 }
 
 @media (width < 850px) {
@@ -533,14 +542,8 @@
     grid-column: 1 / -1;
   }
 
-  .feed-heading [role='tablist'] {
-    --tabs-padding: 0px;
-
-    width: 100%;
-  }
-
-  .feed-heading [role='tab'] {
-    flex: 1 1 0;
+  .report-feed-panes {
+    padding-block-end: calc(var(--fab-trigger-size) + var(--fab-bottom));
   }
 
   .feed-day-card {
