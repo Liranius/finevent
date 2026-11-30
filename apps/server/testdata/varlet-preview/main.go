@@ -19,6 +19,7 @@ func main() {
 	calendarOnly := flag.Bool("calendar-only", false, "install only the month-view examples")
 	updateDemo := flag.Bool("calendar-update-demo", false, "serve the calendar update controls on the preview computer")
 	sourceDemo := flag.Bool("calendar-sources-demo", false, "install calendar source and versioned download examples")
+	reportPages := flag.Bool("important-pages", false, "add two pages of important reports to the phone preview")
 	flag.Parse()
 	// Run from apps/server. mode=rw requires an existing preview database.
 	db, err := sql.Open("sqlite", "file:../../.validation/varlet-reader/data/finevent.db?mode=rw&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
@@ -27,6 +28,27 @@ func main() {
 	}
 	defer db.Close()
 
+	if *reportPages {
+		store := probe.Store{DB: db}
+		topics := []string{"CPI 价格样本", "GDP 统计口径", "非农就业样本", "降准观察"}
+		start := time.Date(2026, 11, 18, 8, 0, 0, 0, time.FixedZone("UTC+8", 8*60*60))
+		var items []probe.Item
+		for i := 1; i <= 40; i++ {
+			seen := start.Add(-time.Duration(i) * time.Hour).Unix()
+			items = append(items, probe.Item{
+				Source: source, SourceID: fmt.Sprintf("important-page-%02d", i),
+				Title:     fmt.Sprintf("续读样本 %02d · %s", i, topics[(i-1)%len(topics)]),
+				Content:   "此条为报道分页演示。可记下标题编号和屏幕位置，再从财经日历切回报道核对。",
+				FirstSeen: seen, PublishedAt: seen, Baseline: true,
+			})
+		}
+		added, changed, err := store.SaveItems(items, start.Unix())
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("important report samples: %d added, %d updated\n", added, changed)
+		return
+	}
 	if *updateDemo {
 		log.Fatal(serveCalendarUpdateDemo(db, *origin))
 	}
