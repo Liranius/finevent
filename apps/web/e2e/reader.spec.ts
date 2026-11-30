@@ -320,6 +320,9 @@ for (const mobile of [false, true]) {
           ...base,
           id: 'later',
           title: '晚间发布',
+          kind: 'fund',
+          importance: 3,
+          fund_code: '960218',
           precision: 'minute',
           start: '2026-11-28T20:00:00+08:00',
         },
@@ -381,6 +384,12 @@ for (const mobile of [false, true]) {
       }
       const today = list.getByRole('region', { name: '2026-11-28 事件' });
       await expect(today.locator('a strong')).toHaveText(['晚间发布', '上午发布', '仅日期的事件']);
+      const importantEvent = /重要\s*晚间发布/;
+      const fundMetadata = '基金窗口 · 基金 960218';
+      const importantRow = today.getByRole('link', { name: importantEvent });
+      await expect(importantRow.getByText('重要', { exact: true })).toBeVisible();
+      await expect(importantRow.getByText(fundMetadata, { exact: true })).toBeVisible();
+      await expect(today.getByRole('link', { name: /上午发布/ })).not.toContainText('重要');
       const todayDate = today.getByRole('heading').locator('[aria-current=date]');
       expect(await todayDate.evaluate((el) => getComputedStyle(el).fontSize)).toBe(
         await list
@@ -406,13 +415,18 @@ for (const mobile of [false, true]) {
       await expect(close).toBeVisible();
       await close.click();
 
-      const swipe = async (from: number, to: number) => {
-        const y = (await tabs.boundingBox())!.y + 230;
+      const changeView = async (from: number, to: number) => {
+        const pane = from > to ? list : month;
+        await expect(pane).toBeInViewport({ ratio: 0.99 });
+        const bounds = (await pane.boundingBox())!;
+        const y = bounds.y + Math.min(140, bounds.height / 2);
         if (!mobile) {
           await page.mouse.move(left.x + left.width, y);
           await page.mouse.wheel(0, 60);
           await expect(from > to ? first : second).toHaveAttribute('aria-selected', 'true');
           await page.mouse.wheel(from - to, 2);
+          await expect(from > to ? first : second).toHaveAttribute('aria-selected', 'true');
+          await (from > to ? second : first).click();
           return;
         }
         const cdp = await page.context().newCDPSession(page);
@@ -427,7 +441,7 @@ for (const mobile of [false, true]) {
           });
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       };
-      await swipe(330, 55);
+      await changeView(330, 55);
       await expect(second).toHaveAttribute('aria-selected', 'true');
       await page.getByRole('button', { name: '今天', exact: true }).click();
       await expect(month.getByRole('group', { name: '月历选日' })).toBeInViewport({ ratio: 0.99 });
@@ -461,6 +475,9 @@ for (const mobile of [false, true]) {
       ).toBe(true);
       await busyDay.click();
       const dayList = month.getByRole('region', { name: '2026-11-28 事件' });
+      const importantDayRow = dayList.getByRole('link', { name: importantEvent });
+      await expect(importantDayRow.getByText('重要', { exact: true })).toBeVisible();
+      await expect(importantDayRow.getByText(fundMetadata, { exact: true })).toBeVisible();
       await expect(dayList.locator('a strong')).toHaveText([
         '晚间发布',
         '上午发布',
@@ -492,7 +509,7 @@ for (const mobile of [false, true]) {
         await page.goBack();
         await expect(dayRow).toBeFocused();
       }
-      await swipe(55, 330);
+      await changeView(55, 330);
       await expect(first).toHaveAttribute('aria-selected', 'true');
       await expect(list.getByRole('button', { name: '更多操作 · 官方公告' })).toHaveCount(0);
       const more = list.getByRole('button', { name: '更多操作 · 上午发布' });
@@ -935,6 +952,64 @@ for (const mobile of [false, true]) {
     test.use({
       viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 900 },
       hasTouch: mobile,
+    });
+    test('主导航切回报道恢复重要栏第二页，并保留全部栏的阅读位置', async ({ page }) => {
+      await feed(page, false);
+      await page.route('**/api/v1/calendar?**', (r) => r.fulfill({ json: { events: [] } }));
+      await page.goto('./news');
+      const nav = page.getByRole('navigation', { name: '主导航' });
+      const all = page.getByRole('tab', { name: '全部' });
+      const important = page.getByRole('tab', { name: '重要' });
+      const tabs = (await page.getByRole('tablist').boundingBox())!;
+      expect((await all.boundingBox())!.width).toBeCloseTo(tabs.width / 2, 0);
+      expect((await important.boundingBox())!.width).toBeCloseTo(tabs.width / 2, 0);
+      const row = (id: number) => page.locator('[data-report-id="' + id + '"]');
+      const top = (id: number) => row(id).evaluate((el) => el.getBoundingClientRect().top);
+      await row(30).scrollIntoViewIfNeeded();
+      await row(41).scrollIntoViewIfNeeded();
+      const allTop = await top(41);
+      await important.click();
+      await row(45).scrollIntoViewIfNeeded();
+      await row(50).scrollIntoViewIfNeeded();
+      const importantTop = await top(50);
+      await nav.getByRole(mobile ? 'button' : 'link', { name: '财经日历' }).click();
+      await expect(page.getByRole('main', { name: '财经日历' })).toBeVisible();
+      await page.reload();
+      await nav.getByRole(mobile ? 'button' : 'link', { name: '报道', exact: true }).click();
+      await expect(important).toHaveAttribute('aria-selected', 'true');
+      await expect.poll(() => top(50)).toBeCloseTo(importantTop, 0);
+      await all.click();
+      await expect.poll(() => top(41)).toBeCloseTo(allTop, 0);
+    });
+    test('事件详情读取失败后可用句内重试打开原事件', async ({ page }) => {
+      await feed(page, false);
+      const event = {
+        ...blankEvent(),
+        id: 'retry',
+        title: '资料核对',
+        start: '2026-11-30',
+        end: '2026-11-30',
+      };
+      await page.route('**/api/v1/calendar/retry', (r) =>
+        r.fulfill({ json: { event, revisions: [] } }),
+      );
+      await page.route(
+        '**/api/v1/calendar/retry',
+        (r) => r.fulfill({ status: 503, json: { error: '暂时无法读取事件，请重试。' } }),
+        { times: 1 },
+      );
+      await page.route('**/api/v1/calendar/retry/news-links?**', (r) =>
+        r.fulfill({ json: { items: [] } }),
+      );
+      await page.goto('./calendar/events/retry');
+      const error = page.getByRole('alert');
+      await expect(error).toHaveText('暂时无法读取事件，请重试。');
+      const retry = error.getByRole('button', { name: '重试' });
+      if (mobile) await retry.tap();
+      else await retry.press('Enter');
+      const heading = page.getByRole('heading', { name: event.title });
+      await expect(heading).toBeVisible();
+      if (!mobile) await expect(heading).toBeFocused();
     });
     test('基金草稿退出后可找回，对照原文确认后定位到开放首日', async ({ page }) => {
       await feed(page, false);
@@ -3750,6 +3825,8 @@ test.describe('手机列表手势', () => {
     await expect.poll(() => position(report(41))).toBeCloseTo(allTop, 0);
     const bar = (await page.getByRole('tablist').boundingBox())!;
     await drag(page, 310, 60, bar.y + bar.height / 2);
+    await expect(all).toHaveAttribute('aria-selected', 'true');
+    await drag(page, 310, 60);
     await expect(important).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => position(report(50))).toBeCloseTo(importantTop, 0);
   });

@@ -20,6 +20,7 @@ import CalendarSourceInfo from './CalendarSourceInfo.vue';
 import EventFollow from './EventFollow.vue';
 import LinkConfirmationEvidence from './LinkConfirmationEvidence.vue';
 import LinkedEventInfo from './LinkedEventInfo.vue';
+import ReaderRetryMessage from './ReaderRetryMessage.vue';
 import { restoreReportFocus, useReportPanels } from './report-panels';
 import ReportInlineAction from './ReportInlineAction.vue';
 import ReportPanel from './ReportPanel.vue';
@@ -141,6 +142,13 @@ async function load(more = false, background = false) {
   } finally {
     pending.value = false;
   }
+}
+async function retryDetail(event: MouseEvent) {
+  const opening = !detail.value;
+  await load(failedMore);
+  await nextTick();
+  if (opening && event.detail === 0 && document.activeElement === document.body)
+    heading.value?.focus({ preventScroll: true });
 }
 function rememberList() {
   router.options.history.replace(route.fullPath, {
@@ -279,9 +287,7 @@ onUnmounted(() => {
         <p v-if="updateProblem && !offeredEvent" role="alert">
           {{ updateProblem }} <VarButton text @click="refreshEvent()">重试更新</VarButton>
         </p>
-        <p v-if="problem" role="alert">
-          {{ problem }} <VarButton text @click="load(failedMore)">重试</VarButton>
-        </p>
+        <ReaderRetryMessage v-if="problem" :message="problem" @retry="retryDetail" />
         <p v-if="!detail && pending" role="status">正在读取事件…</p>
         <template v-if="detail">
           <header class="report-heading">
