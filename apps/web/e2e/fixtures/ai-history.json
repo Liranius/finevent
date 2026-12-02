@@ -1,0 +1,80 @@
+{
+  "id": "aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11",
+  "model": "演示模型",
+  "prompt_version": "demo-v1",
+  "status": "succeeded",
+  "created": 1796166000,
+  "completed": 1796166030,
+  "expires": 1827702030,
+  "attempts": 1,
+  "stale": true,
+  "error": "",
+  "evidence": [
+    {
+      "id": "e1",
+      "news_id": 51,
+      "version": 2,
+      "source": "wallstreetcn",
+      "url": "https://example.org/release",
+      "title": "演示月报公布修订后的样本数",
+      "text": "本期样本按同一口径重新核对。\n有效样本增至 120 份。附表将另行发布。",
+      "published_at": 1796162400,
+      "truncated": false
+    },
+    {
+      "id": "e2",
+      "news_id": 52,
+      "version": 1,
+      "source": "cls-telegraph",
+      "url": "",
+      "title": "月报编制说明",
+      "text": "样本覆盖范围按登记日期确认。此段保存在模型输入中。",
+      "published_at": 1796162300,
+      "truncated": true
+    }
+  ],
+  "result": {
+    "facts": [
+      {
+        "text": "月报将本期有效样本数更新为 120 份。",
+        "evidence": "e1",
+        "quote": "有效样本增至 120 份"
+      }
+    ],
+    "categories": ["macro"],
+    "impacts": [
+      {
+        "target": "使用月报进行跨期比较的读者",
+        "market": "未指明",
+        "industry": "未指明",
+        "direction": "uncertain",
+        "path": "样本数上调后，跨期变化可能受到样本构成的影响。",
+        "conditions": ["本期与前期的样本构成有差异"],
+        "horizon": "本期月报",
+        "counterfactors": ["若新增样本与原样本构成相近，影响可能较小"],
+        "evidence": ["e1"]
+      }
+    ],
+    "metrics": [
+      {
+        "name": "本期有效样本数",
+        "actual": { "value": "120 份", "evidence": "e1", "quote": "有效样本增至 120 份" },
+        "expected": null,
+        "previous": null
+      }
+    ],
+    "uncertainty": "完整附表尚未发布，无法判断样本构成的变化。"
+  },
+  "calls": [
+    {
+      "started": 1796166002,
+      "status": "succeeded",
+      "reserved_nano": 5000000,
+      "estimated_nano": 1900000,
+      "prompt_tokens": 320,
+      "completion_tokens": 160,
+      "price_version": "演示价格",
+      "price_basis": "peak_upper"
+    }
+  ]
+}

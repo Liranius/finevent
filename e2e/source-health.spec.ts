@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 import type { NewsMeta } from '../apps/web/src/news.js';
 import type { TrendHealth, TrendFailurePage } from '../apps/web/src/source-health.js';
+import { test } from './previous-client.js';
 import { readerDevices, openSettings } from './reader-devices.js';
 
 async function sourceFixtures(page: Page) {

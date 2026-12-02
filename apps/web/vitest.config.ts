@@ -7,7 +7,6 @@ import viteConfig from './vite.config.ts';
 export default mergeConfig(
   viteConfig,
   defineConfig({
-    ssr: { noExternal: ['vuetify'] },
     test: {
       name: 'web',
       environment: 'jsdom',

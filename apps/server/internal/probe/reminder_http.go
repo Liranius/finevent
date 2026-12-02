@@ -97,7 +97,7 @@ func (a *App) reminderStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	result := map[string]any{"settings": p}
 	queries := map[string]string{
-		"devices":  `SELECT id,label,active FROM subscriptions ORDER BY id`,
+		"devices":  `SELECT id,label,active,inactive_reason FROM subscriptions WHERE inactive_reason!='removed' ORDER BY id`,
 		"watches":  `SELECT w.event_id,w.enabled,json_extract(e.payload,'$.title') AS title FROM calendar_reminder_watches w JOIN calendar_events e ON e.id=w.event_id ORDER BY e.start_day DESC LIMIT 100`,
 		"upcoming": `SELECT d.id,j.event_id,j.title,j.body,j.scheduled_at,d.due,d.status,s.label,d.accepted_at,d.received_at,d.clicked_at,d.error FROM calendar_reminder_jobs j JOIN deliveries d ON d.id=j.delivery_id JOIN subscriptions s ON s.id=d.subscription_id WHERE d.status IN ('queued','sending') ORDER BY j.scheduled_at LIMIT 30`,
 		"history":  `SELECT d.id,j.event_id,j.title,j.body,j.scheduled_at,d.due,d.status,s.label,d.accepted_at,d.received_at,d.clicked_at,d.error FROM calendar_reminder_jobs j JOIN deliveries d ON d.id=j.delivery_id JOIN subscriptions s ON s.id=d.subscription_id WHERE d.status NOT IN ('queued','sending') ORDER BY j.scheduled_at DESC,d.id DESC LIMIT 30`,

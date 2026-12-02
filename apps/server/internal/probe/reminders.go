@@ -82,7 +82,7 @@ func (p ReminderSettings) validate(db reminderReader) error {
 	seen := map[int64]bool{}
 	for _, id := range p.Devices {
 		var active int
-		if seen[id] || db.QueryRow(`SELECT active FROM subscriptions WHERE id=?`, id).Scan(&active) != nil || (p.Enabled && active != 1) {
+		if seen[id] || db.QueryRow(`SELECT active FROM subscriptions WHERE id=? AND inactive_reason!='removed'`, id).Scan(&active) != nil || (p.Enabled && active != 1) {
 			return errors.New("请重新选择有效接收设备")
 		}
 		seen[id] = true

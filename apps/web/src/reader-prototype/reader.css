@@ -1,7 +1,7 @@
 @import url('quasar/dist/quasar.prod.css');
-@import url('../assets/main.css');
-@import url('../assets/reader-search.css');
-@import url('../assets/reader-nav.css');
+@import url('./base.css');
+@import url('./reader-search.css');
+@import url('./reader-nav.css');
 
 :root {
   --q-primary: var(--accent);

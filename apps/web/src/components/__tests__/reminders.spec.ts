@@ -1,9 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryHistory } from 'vue-router';
 
 import { api } from '../../api';
 import type { ReminderData } from '../../reminders';
-import ReminderSettings from '../ReminderSettings.vue';
+import { createAppRouter } from '../../router';
+import ReminderSettings from '../../varlet-reader/CalendarReminderPreferences.vue';
+import NotificationHistory from '../../varlet-reader/NotificationHistory.vue';
 
 vi.mock('../../api', async (original) => ({
   ...(await original<typeof import('../../api')>()),
@@ -11,8 +14,8 @@ vi.mock('../../api', async (original) => ({
 }));
 const fixture: ReminderData = {
   settings: {
-    enabled: false,
-    devices: [],
+    enabled: true,
+    devices: [1],
     kinds: [],
     fund_codes: [],
     early_hours: 24,
@@ -21,7 +24,7 @@ const fixture: ReminderData = {
     date_same: true,
     fund_end: true,
   },
-  devices: [],
+  devices: [{ id: 1, label: '设备', active: 1 }],
   watches: [],
   upcoming: [],
   history: [],
@@ -37,15 +40,18 @@ afterEach(() => {
 
 describe('reminder settings', () => {
   it('keeps unsaved edits and validation errors while records refresh', async () => {
-    const wrapper = mount(ReminderSettings);
+    const wrapper = mount(ReminderSettings, {
+      global: { plugins: [createAppRouter(createMemoryHistory())] },
+    });
     await flushPromises();
-    await wrapper.get('#reminder-funds').setValue('12');
-    await wrapper.get('form').trigger('submit');
-    expect(wrapper.get('[role="alert"]').text()).toContain('六位基金代码');
+    await wrapper.get('input[aria-label="关注基金代码"]').setValue('12');
+    expect(wrapper.text()).toContain('六位基金代码');
     await vi.advanceTimersByTimeAsync(30000);
     await flushPromises();
-    expect((wrapper.get('#reminder-funds').element as HTMLInputElement).value).toBe('12');
-    expect(wrapper.get('[role="alert"]').text()).toContain('六位基金代码');
+    expect(
+      (wrapper.get('input[aria-label="关注基金代码"]').element as HTMLInputElement).value,
+    ).toBe('12');
+    expect(wrapper.text()).toContain('六位基金代码');
     expect(vi.mocked(api).mock.calls.every((call) => call[1] !== 'PUT')).toBe(true);
     wrapper.unmount();
   });
@@ -65,13 +71,16 @@ describe('reminder settings', () => {
       error: '',
     };
     vi.mocked(api).mockResolvedValue({ ...fixture, history: [record] });
-    const wrapper = mount(ReminderSettings, { props: { recordsOnly: true } });
+    const wrapper = mount(NotificationHistory, {
+      props: { reports: false },
+      global: { plugins: [createAppRouter(createMemoryHistory())] },
+    });
     await flushPromises();
-    expect(wrapper.find('.reminder-history strong').text()).toBe('推送服务已接受');
+    expect(wrapper.text()).toContain('推送服务已接受');
     vi.mocked(api).mockResolvedValue({ ...fixture, history: [{ ...record, received_at: 102 }] });
     await vi.advanceTimersByTimeAsync(30000);
     await flushPromises();
-    expect(wrapper.find('.reminder-history strong').text()).toBe('设备已回执');
+    expect(wrapper.text()).toContain('设备已回执');
     wrapper.unmount();
   });
 });

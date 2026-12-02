@@ -1,0 +1,113 @@
+{
+  "server_time": 1796205600,
+  "vapid_public_key": "",
+  "collection_enabled": true,
+  "trendradar_enabled": true,
+  "devices": [
+    { "id": 3, "label": "演示手机", "active": 1 },
+    { "id": 2, "label": "演示桌面", "active": 1 },
+    { "id": 1, "label": "旧设备", "active": 0, "inactive_reason": "manual" }
+  ],
+  "deliveries": [
+    {
+      "id": 12,
+      "label": "演示手机",
+      "scenario": "locked",
+      "status": "accepted",
+      "due": 1796205010,
+      "accepted_at": 1796205012,
+      "received_at": 0,
+      "clicked_at": 0,
+      "error": "",
+      "manual_result": "pending"
+    },
+    {
+      "id": 11,
+      "label": "演示桌面",
+      "scenario": "foreground",
+      "status": "accepted",
+      "due": 1796204030,
+      "accepted_at": 1796204031,
+      "received_at": 1796204034,
+      "clicked_at": 1796204040,
+      "error": "",
+      "manual_result": "seen"
+    }
+  ],
+  "latencies": [
+    {
+      "source": "wallstreetcn",
+      "samples": 24,
+      "p50_seconds": 48,
+      "p95_seconds": 121,
+      "within_5_minutes": 0.958333,
+      "clock_errors": 0,
+      "unknown_publication": 2
+    },
+    {
+      "source": "trendradar:cls-telegraph",
+      "samples": 0,
+      "p50_seconds": 0,
+      "p95_seconds": 0,
+      "within_5_minutes": 0,
+      "clock_errors": 0,
+      "unknown_publication": 3
+    }
+  ],
+  "coverage": [
+    {
+      "source": "wallstreetcn",
+      "first_poll": 1796119200,
+      "last_poll": 1796205400,
+      "polls": 12,
+      "successes": 11,
+      "gaps": 1
+    }
+  ],
+  "polls": [
+    {
+      "id": 6,
+      "source": "wallstreetcn",
+      "started": 1796205390,
+      "completed": 1796205400,
+      "success": 1,
+      "added": 3,
+      "changed": 1,
+      "error": "",
+      "gap": ""
+    },
+    {
+      "id": 5,
+      "source": "wallstreetcn",
+      "started": 1796203000,
+      "completed": 1796203020,
+      "success": 0,
+      "added": 0,
+      "changed": 0,
+      "error": "样例来源读取超时",
+      "gap": "此轮未获得窗口数据"
+    }
+  ],
+  "news": [
+    {
+      "id": 101,
+      "source": "wallstreetcn",
+      "title": "样例月报发布更新说明",
+      "url": "https://example.org/monthly",
+      "published_at": 1796205300,
+      "first_seen": 1796205380,
+      "baseline": 0
+    }
+  ],
+  "resources": [
+    {
+      "at": 1796205580,
+      "rss": 22334668,
+      "go_sys": 15099494,
+      "available": 644245094,
+      "cgroup_current": 34603008,
+      "cgroup_peak": 41943040,
+      "oom_kills": 0
+    }
+  ]
+}

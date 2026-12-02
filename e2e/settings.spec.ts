@@ -1,5 +1,6 @@
-import { expect, test, type Page, type Locator } from '@playwright/test';
+import { expect, type Page, type Locator } from '@playwright/test';
 
+import { test } from './previous-client.js';
 import { readerDevices, openSettings } from './reader-devices.js';
 
 const destinations = [

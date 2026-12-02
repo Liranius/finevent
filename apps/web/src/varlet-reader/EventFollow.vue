@@ -6,13 +6,34 @@ import {
   Icon as VarIcon,
 } from '@varlet/ui';
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 
 import { api, ApiError } from '../api';
 import { fullMinute } from '../date-format';
 import type { EventReminder } from '../reminders';
+import { returnToLinkedItem } from '../workspace-navigation';
 import { useCalendarRefresh } from './use-calendar-refresh';
 
+const router = useRouter();
+const route = useRoute();
+const settings = { name: 'reminders' };
+function openSettings(event: MouseEvent) {
+  if (returnToLinkedItem(router, event, settings)) return;
+  const link = event.currentTarget as HTMLElement;
+  const history = router.options.history;
+  history.replace(route.fullPath, {
+    reportFocus: link.id,
+    reportTop: link.getBoundingClientRect().top,
+  });
+  void router.push({
+    ...settings,
+    state: {
+      linkedFrom: route.fullPath,
+      calendarReader: history.state.calendarReader,
+      reportView: history.state.reportView,
+    },
+  });
+}
 const props = defineProps<{ eventId: string; cancelled: boolean }>();
 const emit = defineEmits<{ expired: [] }>();
 const state = ref<EventReminder>();
@@ -140,5 +161,12 @@ onBeforeRouteLeave(() => phase.value !== 'save');
       </ul>
     </template>
     <p v-else role="status" class="caption">正在读取关注与提醒状态…</p>
+    <a
+      id="event-reminder-settings"
+      class="delivery-title"
+      :href="router.resolve(settings).href"
+      @click.left.exact.prevent="openSettings"
+      >日历提醒设置</a
+    >
   </section>
 </template>

@@ -1,11 +1,11 @@
 """Publish static files and switch the Nginx document root without touching the API."""
 
-import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 from urllib.parse import quote
 
 
@@ -84,7 +84,7 @@ def switch(web, version):
         link.replace(web/'current')
 
 
-def verify(host, directory):
+def verify(host, directory, *, index_routes=()):
     # Verify the bytes through the actual HTTPS server, including the PWA update files.
     prefix = '/finevent/'
     urls = json.loads((directory/'precache.json').read_bytes())['urls']
@@ -94,9 +94,17 @@ def verify(host, directory):
         if not url.startswith(prefix) or path.is_absolute() or '..' in path.parts:
             raise RuntimeError('Invalid precache URL')
         names.add(path.as_posix())
-    for name in sorted(names):
-        result = subprocess.run(['curl', '--disable', '--noproxy', '*', '--fail', '--silent',
-                                 '--max-time', '5', '--resolve', f'{host}:443:127.0.0.1',
-                                 f'https://{host}/finevent/{quote(name)}'], capture_output=True, check=True)
-        if hashlib.sha256(result.stdout).digest() != hashlib.sha256((directory/name).read_bytes()).digest():
-            raise RuntimeError('Static HTTPS response differs from the selected release')
+    checks = [(quote(name), name, 1) for name in sorted(names)]
+    # A reload can return before new Nginx workers handle the first History request.
+    checks.extend((route, 'index.html', 5) for route in index_routes)
+    for route, name, attempts in checks:
+        expected = (directory/name).read_bytes()
+        for attempt in range(attempts):
+            result = subprocess.run(['curl', '--disable', '--noproxy', '*', '--fail', '--silent',
+                                     '--max-time', '5', '--resolve', f'{host}:443:127.0.0.1',
+                                     f'https://{host}{prefix}{route}'], capture_output=True)
+            if result.returncode == 0 and result.stdout == expected:
+                break
+            if attempt + 1 == attempts:
+                raise RuntimeError(f'Static HTTPS response differs from the selected release: {route}')
+            time.sleep(0.25)

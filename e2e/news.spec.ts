@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 import type { NewsDetail, NewsEntry, NewsMeta, NewsPage } from '../apps/web/src/news.js';
+import { test } from './previous-client.js';
 import { readerDevices, openSettings, openCalendar, returnFromDetail } from './reader-devices.js';
 
 // UI fixtures only: the Go tests exercise the real storage, migration and JSON routes.

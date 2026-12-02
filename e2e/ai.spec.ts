@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 import type { AIJob, AIOverview } from '../apps/web/src/ai.js';
 import type { NewsEntry } from '../apps/web/src/news.js';
+import { test } from './previous-client.js';
 import { openSettings } from './reader-devices.js';
 
 // Explicit UI fixtures: paid network requests and persistence are exercised separately by Go tests.

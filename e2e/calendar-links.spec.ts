@@ -1,8 +1,9 @@
-import { expect, test, type Page, type TestInfo, type Locator } from '@playwright/test';
+import { expect, type Page, type TestInfo, type Locator } from '@playwright/test';
 
 import type { CalendarLink } from '../apps/web/src/calendar-links.js';
 import type { CalendarEvent } from '../apps/web/src/calendar.js';
 import type { NewsEntry } from '../apps/web/src/news.js';
+import { test } from './previous-client.js';
 import { returnFromDetail } from './reader-devices.js';
 
 // Browser fixtures exercise interaction; Go tests cover actual transactions and persistence.

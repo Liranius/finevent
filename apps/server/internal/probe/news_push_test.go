@@ -20,7 +20,7 @@ func newsPushFixture(t *testing.T) (*App, int64, NewsPushSettings) {
 	insertDelivery(t, a, now-1)
 	p := NewsPushSettings{Enabled: true, Devices: []int64{1}, Categories: []string{"monetary"}, Industries: []string{}}
 	setNewsPush(t, a, p)
-	return a, now, p
+	return a, time.Now().Unix(), p
 }
 func setNewsPush(t *testing.T, a *App, p NewsPushSettings) {
 	t.Helper()
@@ -56,6 +56,7 @@ func TestNewsPushWindowScopeAndNoBackfill(t *testing.T) {
 	setNewsPush(t, a, p)
 	p.Enabled = true
 	setNewsPush(t, a, p)
+	now = time.Now().Unix()
 	baseline := pushNews("baseline")
 	baseline.Baseline = true
 	stale := pushNews("stale")
@@ -169,6 +170,7 @@ func TestNewsPushSimilarTitlesAreSeparateAndIndustryMatches(t *testing.T) {
 	p.Categories = []string{}
 	p.Industries = []string{"finance"}
 	setNewsPush(t, a, p)
+	now = time.Now().Unix()
 	one := pushNews("one")
 	two := pushNews("two")
 	two.Title = "另一央行宣布降准0.5个百分点"

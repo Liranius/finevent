@@ -1,36 +1,30 @@
 import { expect, test } from '@playwright/test';
 
 import { startOfflineServer } from './offline-server.js';
-import { openSettings } from './reader-devices.js';
 
 test('真实 API：登录失败、键盘登录、三个验证页与退出', async ({ page }, testInfo) => {
   await page.goto('./');
-  await page.getByLabel('访问密码').fill('wrong');
+  await page.getByRole('textbox', { name: '访问密码' }).fill('wrong');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('密码不正确');
-  await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
-  await page.getByLabel('访问密码').press('Tab');
-  const reveal = page.getByRole('button', { name: '显示密码' });
-  await expect(reveal).toBeFocused();
-  await reveal.press('Space');
-  await expect(page.getByLabel('访问密码')).toHaveAttribute('type', 'text');
-  await page.keyboard.press('Tab');
+  await page.getByRole('textbox', { name: '访问密码' }).fill('finevent-e2e-password-only');
+  await page.getByRole('textbox', { name: '访问密码' }).press('Tab');
   await expect(page.getByRole('button', { name: '登录', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
-  await openSettings(page);
-  await page.getByRole('link', { name: '设备、测试通知与诊断', exact: true }).click();
+  await page.getByRole('button', { name: '账户菜单' }).click();
+  await page.getByRole('menuitem', { name: '设置', exact: true }).click();
+  await page.getByRole('link', { name: '开发者功能', exact: true }).click();
   await expect(page.getByRole('heading', { name: '开发者功能', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '发送测试提醒' })).toBeDisabled();
-  await page.getByRole('button', { name: '02 采集时效' }).click();
+  await page.getByRole('tab', { name: '通知送达' }).press('ArrowRight');
   await expect(page.getByText('当前服务未开启来源采样', { exact: false })).toBeVisible();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: '03 资源共存' })).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(page.getByText('AI 并发验证以服务器验收报告为准', { exact: false })).toBeVisible();
+  await page.getByRole('tab', { name: '采集时效' }).press('End');
+  await expect(page.getByRole('tab', { name: '资源共存' })).toBeFocused();
+  await expect(page.getByText('并发运行验证以服务器验收报告为准', { exact: false })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('desktop-resources.png'), fullPage: true });
   await page.getByRole('button', { name: '账户菜单' }).click();
   await page.getByRole('menuitem', { name: '退出登录' }).click();
-  await expect(page.getByLabel('访问密码')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: '访问密码' })).toBeVisible();
   const response = await page.request.get('api/v1/status');
   expect(response.status()).toBe(401);
 });
@@ -44,33 +38,36 @@ test.describe('真实离线资源', () => {
     baseURL,
     browserName,
   }, testInfo) => {
-    const server = await startOfflineServer(baseURL);
+    const server = await startOfflineServer(baseURL, process.env.FINEVENT_TEST_WEB_DIST);
     try {
       await page.setViewportSize({ width: 393, height: 852 });
-      await page.goto(server.url);
-      await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
+      await page.goto(server.url + 'verification/push');
+      await page.getByRole('textbox', { name: '访问密码' }).fill('finevent-e2e-password-only');
       await page.getByRole('button', { name: '登录', exact: true }).click();
-      await openSettings(page);
-      await page.getByRole('link', { name: '设备、测试通知与诊断', exact: true }).click();
-      await expect(page.getByRole('heading', { name: '连接这台设备' })).toBeVisible();
-      await page.getByLabel('测试场景').selectOption('reconnect');
-      await expect(page.getByLabel('测试场景')).toHaveValue('reconnect');
-      await page.getByLabel('发送延迟').selectOption('60');
-      await expect(page.getByLabel('发送延迟')).toHaveValue('60');
+      const form = page.getByRole('region', { name: '发送测试提醒' });
+      for (const [label, option] of [
+        ['测试场景', '断网后恢复'],
+        ['发送延迟', '60 秒'],
+      ]) {
+        const field = form.getByRole('button', { name: new RegExp('^' + label + '，') });
+        await field.click();
+        await page.getByRole('button', { name: option, exact: true }).click();
+        await expect(field).toHaveAccessibleName(label + '，' + option);
+      }
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth,
       );
       expect(overflow).toBe(false);
       await page.screenshot({ path: testInfo.outputPath('mobile-push.png'), fullPage: true });
-      await page.getByRole('button', { name: '03 资源共存' }).click();
+      await page.getByRole('tab', { name: '资源共存' }).click();
       await expect(
-        page.getByText('AI 并发验证以服务器验收报告为准', { exact: false }),
+        page.getByText('并发运行验证以服务器验收报告为准', { exact: false }),
       ).toBeVisible();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
       ).toBe(false);
       await page.screenshot({ path: testInfo.outputPath('mobile-resources.png'), fullPage: true });
-      await page.getByRole('button', { name: '01 通知送达' }).click();
+      await page.getByRole('tab', { name: '通知送达' }).click();
       const workerScope = await page.evaluate(
         async () => (await navigator.serviceWorker.ready).scope,
       );
@@ -101,7 +98,7 @@ test.describe('真实离线资源', () => {
       await context.setOffline(browserName !== 'webkit');
       await page.reload();
       await expect(page.getByRole('alert')).toBeVisible();
-      await expect(page.getByLabel('访问密码')).toBeVisible();
+      await expect(page.getByRole('button', { name: '重试' })).toBeVisible();
       await context.setOffline(false);
     } finally {
       await server.stop();
@@ -146,14 +143,15 @@ test('通知记录：接受与接收分离，人工确认写入接口', async ({
     recorded = (route.request().postDataJSON() as { result: string }).result;
     await route.fulfill({ json: { ok: true } });
   });
-  await page.goto('./');
-  await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
+  await page.goto('./verification/push?delivery=7');
+  await page.getByRole('textbox', { name: '访问密码' }).fill('finevent-e2e-password-only');
   await page.getByRole('button', { name: '登录', exact: true }).click();
-  await openSettings(page);
-  await page.getByRole('link', { name: '设备、测试通知与诊断', exact: true }).click();
+  await expect(page.locator('#delivery-7')).toBeFocused();
   await expect(page.getByText('服务已接受', { exact: true })).toBeVisible();
-  await expect(page.getByText('设备接收 —', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('#delivery-7 dt').filter({ hasText: '设备接收' }).locator('..').getByText('—'),
+  ).toBeVisible();
   await page.getByRole('button', { name: '记录第 7 条未看到通知' }).click();
-  await expect(page.getByRole('status')).toHaveText('实际观察结果已保存。');
+  await expect(page.getByText('实际观察结果已保存。')).toBeVisible();
   expect(recorded).toBe('not_seen');
 });

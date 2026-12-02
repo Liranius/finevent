@@ -11,20 +11,17 @@ sources:
   - DESIGN.md
   - apps/web/package.json
   - apps/web/src/router.ts
-  - apps/web/src/main.ts
-  - apps/web/src/App.vue
+  - apps/web/src/varlet-reader/main.ts
+  - apps/web/src/varlet-reader/PilotApp.vue
   - apps/web/src/workspace-navigation.ts
-  - apps/web/src/components/CalendarWorkspace.vue
-  - apps/web/src/components/NewsWorkspace.vue
-  - apps/web/src/components/VerificationWorkspace.vue
   - apps/web/src/components/__tests__/router.spec.ts
-  - e2e/navigation.spec.ts
+  - e2e/release-cutover.spec.ts
   - docs/implementation-status.md
 ---
 
 # 采用 Vue Router 统一导航，暂缓 Pinia
 
-2026-11-21 起，本文关于 hash 地址和旧链接兼容的决定只适用于旧入口。新版的地址和兼容起点见 [[新版采用 History 路由并从首次正式发布起兼容地址]]。Vue Router 的选型与暂缓引入 Pinia 的决定继续适用。
+本文记录旧版 hash 路由的选型背景。2026-12-02 正式入口切换通过验收，旧客户端已冻结为升级回归样本。新版的地址和兼容起点见 [[新版采用 History 路由并从首次正式发布起兼容地址]]。Vue Router 的选型与暂缓引入 Pinia 的决定继续适用。
 
 ## 决定与背景
 

@@ -8,35 +8,45 @@ import {
   Input as VarInput,
   Link as VarLink,
   Loading as VarLoading,
+  MenuSelect as VarMenuSelect,
+  MenuOption as VarMenuOption,
   Ripple as vRipple,
+  Snackbar,
 } from '@varlet/ui';
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, onMounted, onUnmounted, ref, shallowRef, watchEffect } from 'vue';
 import { useRoute, useRouter, type HistoryState } from 'vue-router';
 
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { returnToList, sectionBack } from '../workspace-navigation';
+import { applyUpdate, updateAvailable } from './app-update';
+import { appearance, readingFont, readingSize } from './reading-preferences';
 import ReportSearchEntry from './ReportSearchEntry.vue';
 
 const router = useRouter();
 const route = useRoute();
 const back = computed(() => sectionBack(router, route));
-const title = computed(() => (route.name === 'calendar-event' ? '事件' : '报道'));
+const title = computed(() =>
+  route.meta.settings ? undefined : route.name === 'calendar-event' ? '事件' : '报道',
+);
 const calendarCurrent = computed(() =>
   route.name === 'calendar' ? 'page' : route.name === 'calendar-event' ? 'location' : undefined,
 );
-const primaryPage = computed(() => route.name === 'news' || route.name === 'calendar');
-const calendarView = shallowRef<HistoryState>();
+const primaryPage = computed(() => ['news', 'calendar', 'settings'].includes(String(route.name)));
+const calendarView = shallowRef(
+  router.options.history.state.calendarReader as HistoryState | undefined,
+);
 const reportView = shallowRef(router.options.history.state.reportView as HistoryState | undefined);
-const workspace = ref<{ rememberOnExit?: () => void }>();
+const workspace = ref<{ rememberOnExit?: () => void; titleOpacity?: number }>();
 function enterPrimary(name: string) {
   if (route.name === name) return;
-  if (route.name === 'news') workspace.value?.rememberOnExit?.();
+  workspace.value?.rememberOnExit?.();
   void router.push({
     name,
-    state:
-      name === 'calendar'
-        ? { calendarReader: calendarView.value ?? null, reportView: reportView.value ?? null }
-        : reportView.value,
+    state: {
+      ...(name === 'news' ? reportView.value : {}),
+      calendarReader: calendarView.value ?? null,
+      reportView: reportView.value ?? null,
+    },
   });
 }
 function expire() {
@@ -63,7 +73,12 @@ function openReports(event: Event) {
   } else enterPrimary('news');
 }
 const signedIn = ref(false);
-const detailPage = computed(() => route.name === 'news-detail' || route.name === 'calendar-event');
+const detailPage = computed(
+  () =>
+    route.name === 'news-detail' ||
+    route.name === 'calendar-event' ||
+    (route.meta.settings && route.name !== 'settings'),
+);
 function openReportSearch() {
   void router.push({ name: 'news-search' });
 }
@@ -72,20 +87,60 @@ const sessionFailed = ref(false);
 const busy = ref(false);
 const password = ref('');
 const error = ref('');
+const accountOpen = ref(false);
+function focusAccount() {
+  document.getElementById('pilot-account')?.focus();
+}
+function closeAccount() {
+  accountOpen.value = false;
+  focusAccount();
+}
+function selectAccount(value: string) {
+  focusAccount();
+  if (value === 'settings') {
+    if (route.meta.settings && route.name !== 'settings') returnToList(router, 'settings');
+    else enterPrimary('settings');
+  } else if (value === 'logout') void logout();
+}
+async function logout() {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    await api('logout', 'POST');
+  } catch (cause) {
+    if (!(cause instanceof ApiError && cause.status === 401)) {
+      Snackbar.error(cause instanceof Error ? '退出失败：' + cause.message : '退出失败，请重试。');
+      return;
+    }
+  } finally {
+    busy.value = false;
+  }
+  expire();
+  await router.replace({
+    name: 'news',
+    force: true,
+    state: {
+      readerPosition: null,
+      importantReaderPosition: null,
+      readerSection: 'all',
+      calendarReader: null,
+      reportView: null,
+    },
+  });
+}
 const system = matchMedia('(prefers-color-scheme: dark)');
 function applyAppearance() {
-  let dark = system.matches;
-  try {
-    const saved = localStorage.getItem('finevent.appearance');
-    if (saved === 'dark' || saved === 'light') dark = saved === 'dark';
-  } catch {
-    /* Use the system appearance when storage is unavailable. */
-  }
+  const dark = appearance.value === 'auto' ? system.matches : appearance.value === 'dark';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document
     .querySelector('meta[name="theme-color"]')
     ?.setAttribute('content', getComputedStyle(document.body).backgroundColor);
 }
+watchEffect(applyAppearance);
+watchEffect(() => {
+  document.documentElement.dataset.readingSize = readingSize.value;
+  document.documentElement.dataset.readingFont = readingFont.value;
+});
 async function session() {
   checking.value = true;
   sessionFailed.value = false;
@@ -122,6 +177,7 @@ function searchShortcut(event: KeyboardEvent) {
     event.ctrlKey ||
     event.metaKey ||
     event.altKey ||
+    accountOpen.value ||
     route.query.panel ||
     (event.target instanceof HTMLElement &&
       (event.target.isContentEditable ||
@@ -141,7 +197,6 @@ function searchShortcut(event: KeyboardEvent) {
   else control.click();
 }
 onMounted(() => {
-  applyAppearance();
   system.addEventListener('change', applyAppearance);
   window.addEventListener('keydown', searchShortcut);
   void session();
@@ -153,6 +208,15 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <div v-if="updateAvailable" class="app-update" role="status">
+    新版本已准备好，完成当前编辑后可更新。<VarButton
+      text
+      size="small"
+      type="primary"
+      @click="applyUpdate"
+      >更新应用</VarButton
+    >
+  </div>
   <header v-if="signedIn" class="desktop-header">
     <VarAppBar type="surface" :elevation="0" class="desktop-topbar">
       <template #left>
@@ -191,12 +255,48 @@ onUnmounted(() => {
           </nav>
           <div id="reader-desktop-search">
             <ReportSearchEntry
-              v-if="detailPage || route.name === 'calendar'"
+              v-if="detailPage || route.name === 'calendar' || route.name === 'settings'"
               desktop
               label="搜索报道标题或正文"
               @open="openReportSearch"
             />
           </div>
+          <VarMenuSelect v-model:show="accountOpen" placement="bottom-end" @select="selectAccount">
+            <VarButton
+              id="pilot-account"
+              text
+              round
+              aria-label="账户菜单"
+              aria-haspopup="menu"
+              :aria-expanded="accountOpen"
+              :aria-current="route.meta.settings ? 'page' : undefined"
+              :type="route.meta.settings ? 'primary' : 'default'"
+              @keydown.esc.stop="closeAccount"
+            >
+              <VarIcon name="account-circle-outline" :size="28" aria-hidden="true" />
+            </VarButton>
+            <template #options>
+              <div role="menu" aria-label="账户" @keydown.esc.stop.prevent="closeAccount">
+                <VarMenuOption role="menuitem" value="settings" label="设置">
+                  <VarIcon class="link-action-icon" name="cog-outline" aria-hidden="true" />设置
+                </VarMenuOption>
+                <VarMenuOption
+                  role="menuitem"
+                  value="logout"
+                  label="退出登录"
+                  class="logout-option"
+                  :disabled="busy"
+                >
+                  <VarIcon
+                    class="link-action-icon"
+                    namespace="finevent"
+                    name="logout"
+                    aria-hidden="true"
+                  />退出登录
+                </VarMenuOption>
+              </div>
+            </template>
+          </VarMenuSelect>
         </div>
       </template>
     </VarAppBar>
@@ -212,6 +312,14 @@ onUnmounted(() => {
     :title="signedIn ? title : 'Finevent（财事）'"
     :title-position="signedIn ? 'center' : 'left'"
   >
+    <template v-if="signedIn && route.meta.settings" #default>
+      <span
+        aria-hidden="true"
+        class="phone-settings-title"
+        :style="{ opacity: workspace?.titleOpacity ?? 0 }"
+        >{{ route.meta.title }}</span
+      >
+    </template>
     <template v-if="signedIn" #left>
       <VarButton :key="route.name" text round :aria-label="'返回' + back.label" @click="back.go()"
         ><VarIcon name="arrow-left" aria-hidden="true"
@@ -220,7 +328,7 @@ onUnmounted(() => {
     <template v-if="signedIn" #right>
       <span v-if="route.name === 'calendar-event'" id="calendar-phone-action"></span>
       <VarButton
-        v-else
+        v-else-if="route.name === 'news-detail'"
         text
         round
         aria-label="搜索报道"
@@ -235,7 +343,11 @@ onUnmounted(() => {
     <component
       :is="Component"
       ref="workspace"
-      :key="route.name === 'calendar-event' ? route.path : 'reports'"
+      :key="
+        route.meta.settings ? route.name : route.name === 'calendar-event' ? route.path : 'reports'
+      "
+      v-bind="route.name === 'settings' ? { loggingOut: busy } : {}"
+      @logout="logout"
       @calendar-view="calendarView = $event"
       @report-view="reportView = $event"
       @expired="expire"
@@ -280,6 +392,13 @@ onUnmounted(() => {
         aria-label="财经日历"
         icon="calendar-month-outline"
         :aria-current="calendarCurrent"
+      />
+      <VarBottomNavigationItem
+        name="settings"
+        label="设置"
+        aria-label="设置"
+        icon="cog-outline"
+        :aria-current="route.name === 'settings' ? 'page' : undefined"
       />
     </VarBottomNavigation>
   </nav>

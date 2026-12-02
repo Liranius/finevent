@@ -3,7 +3,7 @@
 ## 项目入口
 
 - 初始化、日常命令、提交与合并方式见 [README](README.md)。环境版本以 [.node-version](.node-version) 和 [package.json](package.json) 为准，依赖使用 pnpm 与现有锁文件。
-- 正式前端从 [main.ts](apps/web/src/main.ts) 加载 [App.vue](apps/web/src/App.vue)，组件测试在 `apps/web/src/components/__tests__/`，浏览器测试在 [e2e/](e2e/)。Varlet 报道试点使用[独立入口](apps/web/src/varlet-reader/main.ts)和[浏览器测试](apps/web/e2e/reader.spec.ts)。
+- 正式前端使用 [Varlet 入口](apps/web/src/varlet-reader/main.ts)。组件测试在 `apps/web/src/components/__tests__/`，界面回归见 [reader.spec.ts](apps/web/e2e/reader.spec.ts)。[集成与升级回归](e2e/)使用真实 Go 服务，并以冻结的旧客户端验证兼容性。
 - 后端入口为 [main.go](apps/server/cmd/finevent/main.go)，部署工具在 `deploy/`。常用命令从仓库根目录执行。
 - 远端检查见 [CI 工作流](.github/workflows/ci.yml)，本地提交检查见 [lefthook.yml](lefthook.yml)。
 
@@ -34,7 +34,7 @@
 
 - 文档修改核对内容和链接，运行 `git diff --check`，并对改动文件运行 `pnpm exec oxfmt --check <文件路径>`。
 - 应用代码修改运行 `pnpm ci:format`、`pnpm ci:lint`、`pnpm test:unit` 和 `pnpm build`；行为变更补充有意义的测试，缺陷修复验证原问题与相关回归。
-- 页面、路由、样式和构建配置变更按受影响的入口验证。正式前端运行 `pnpm test:e2e`，Varlet 报道试点运行 `pnpm test:e2e:pilot`，共用代码变更时运行两条命令。两套检查各自包含对应入口的类型检查和构建。首次安装浏览器见 [README](README.md#验证命令)。
+- 页面、路由、样式和构建配置变更按受影响的入口验证。正式入口变更运行 `pnpm test:e2e` 和 `pnpm test:e2e:pilot`，分别验证版本切换与真实后端集成、Varlet 键盘与触摸交互。首次安装浏览器见 [README](README.md#验证命令)。
 - 依赖、类型或检查配置变更执行全量格式、Lint、单测与 Chromium 冒烟，并验证受影响的配置和必要失败路径。
 - `ci:*` 为只读检查；自动修复、提交钩子的副作用与提交前要求见 [README](README.md#提交与合并)。
 - 不通过降低类型要求、删除有效测试、扩大忽略范围或跳过门禁制造通过；合理调整需说明作用与影响。
