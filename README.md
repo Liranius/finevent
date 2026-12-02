@@ -223,6 +223,10 @@ GitHub 的 `production` environment 仅允许 `main` 分支，配置三个 envir
 
 若最新部署明确在安装前失败，审核原报告后可同时传入 `-RecoverPreflight <失败ID>`、`-FailedReportSha256 <报告摘要>`，`-AfterReview` 仍指向前一个已完成验收的操作；Actions 使用相应的 snake_case 参数。仅接受已停止、未进入安装、无安装/回滚/观察替换痕迹的 calendar/news 失败；重新复核原前序验收及当前版本，保留失败记录，以新 ID 登记恢复操作。报告变化、进程仍活动、安装结果不明或 AI 初始化失败均不能用此入口放行。服务端该恢复功能要求控制器协议 2 或更高，独立前端发布使用协议 3：沿用已有专用密钥再次运行初始化脚本即可，不改变生产应用。
 
+若最新的日历或新闻部署已安装，在业务观察阶段失败并自动回退，使用 `-RecoverRollback <失败ID>`、`-FailedReportSha256 <报告摘要>` 和原来的 `-AfterReview`。Actions 对应参数为 `recover_rollback`、`failed_report_sha256`、`after_review`。此入口要求控制器协议 4，可沿用现有凭据运行 `scripts/bootstrap-deployment.ps1` 升级。控制器和后台任务均核对原报告摘要、观察进程已停止、安装备份标记、最新业务数据在回退时的快照摘要，以及当前服务确实指向已验收前序。通过后新操作重新执行发布检查，原失败报告保留。前端回退后再次发布时，以最近一次前端回退操作 ID 作为前序。
+
+TrendRadar 跨日观察报告按本地日期列出尚未创建的日库（`missing_databases`）和缺少采集表的日库（`incomplete_databases`）。已有周期和来源失败照常计入报告，缺少日库证据时结果为 `needs_review`。
+
 部署预检与只读基线复验按原固化报告核对 OOM 计数。对 `calendar-release-…` 已确认的验收进程 OOM，两份报告的 SHA-256 均匹配时才承认主机计数从 19 变为 20。此后计数增加或回退、Finevent 或 TrendRadar 计数变化，均会阻止验收。
 
 若日历部署的验收进程发生 OOM，原报告停在 `deploying/install`，可从已完成的安装继续。先用 Report 核对操作 ID、提交和原报告摘要，再在管理终端运行：

@@ -59,6 +59,10 @@ try {
         $position = [Array]::IndexOf($arguments, $pair[0])
         Assert-Deployment ($position -ge 0 -and $arguments[$position+1] -eq $pair[1]) 'Recovery option argument boundary changed'
     }
+    & (Join-Path $PSScriptRoot 'publish-news.ps1') -Archive 'fixture.tar.gz' -AfterReview 'previous' -RecoverRollback 'restored' -FailedReportSha256 'digest'
+    $arguments = Get-Content -LiteralPath $env:FINEVENT_TEST_ARGUMENTS -Raw | ConvertFrom-Json
+    $position = [Array]::IndexOf($arguments, '--recover-rollback')
+    Assert-Deployment ($position -ge 0 -and $arguments[$position+1] -eq 'restored') 'Rollback recovery option was lost'
     & (Join-Path $PSScriptRoot 'verify-baseline.ps1') -Archive 'fixture.tar.gz'
     $arguments = Get-Content -LiteralPath $env:FINEVENT_TEST_ARGUMENTS -Raw | ConvertFrom-Json
     Assert-Deployment ($arguments[1] -eq 'baseline' -and $arguments -notcontains 'deploy') 'Read-only baseline selected the deployment action'

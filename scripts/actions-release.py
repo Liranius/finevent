@@ -100,7 +100,7 @@ def main():
     parser.add_argument('--id')
     parser.add_argument('--profile', choices=('calendar', 'news'), default='calendar')
     parser.add_argument('--after-review')
-    for key in ('baseline-id', 'baseline-sha256', 'recover-preflight', 'failed-report-sha256'):
+    for key in ('baseline-id', 'baseline-sha256', 'recover-preflight', 'recover-rollback', 'failed-report-sha256'):
         parser.add_argument('--'+key)
     parser.add_argument('--directory')
     args = parser.parse_args()
@@ -139,7 +139,7 @@ def main():
             with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as summary:
                 summary.write('Operation: `'+run_id+'`\n\nCI: `'+args.ci_run+'`; source: `'+run['head_sha']+'`.\n\n')
             if args.component == 'web':
-                require(not any((args.baseline_id, args.baseline_sha256, args.recover_preflight, args.failed_report_sha256)),
+                require(not any((args.baseline_id, args.baseline_sha256, args.recover_preflight, args.recover_rollback, args.failed_report_sha256)),
                         'Backend recovery options do not apply to web releases')
                 response = client['publish_web'](ssh, archive, run_id, args.after_review)
             else:
@@ -149,7 +149,8 @@ def main():
                 require(result.returncode == 0, 'Private deployment rendering failed')
                 response = client['deploy'](ssh, temporary/'rendered'/archive.name, run_id, args.profile, args.after_review, None,
                                            baseline_id=args.baseline_id, baseline_sha256=args.baseline_sha256,
-                                           recover_preflight=args.recover_preflight, failed_report_sha256=args.failed_report_sha256)
+                                           recover_preflight=args.recover_preflight, recover_rollback=args.recover_rollback,
+                                           failed_report_sha256=args.failed_report_sha256)
         else:
             require(args.id, 'Report requires an operation ID or latest')
             response = client['request_remote'](ssh, {'action': 'status', 'id': args.id})

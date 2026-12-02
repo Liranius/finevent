@@ -136,10 +136,24 @@ class ControllerTests(unittest.TestCase):
     def test_baseline_and_recovery_options_are_validated_before_transport(self):
         bad = ({'baseline_id': '../../x', 'baseline_sha256': 'a'*64}, {'baseline_id': 'persistence-check-20261110T000000Z-11111111'},
                {'recover_preflight': PREVIOUS}, {'failed_report_sha256': 'a'*64},
-               {'recover_preflight': CURRENT, 'failed_report_sha256': 'a'*64})
+               {'recover_preflight': CURRENT, 'failed_report_sha256': 'a'*64}, {'recover_rollback': PREVIOUS},
+               {'recover_rollback': PREVIOUS, 'recover_preflight': PREVIOUS, 'failed_report_sha256': 'a'*64})
         for change in bad:
             with self.subTest(change=change), self.assertRaises(RuntimeError):
                 control.parse_request('finevent-release '+base64.b64encode(json.dumps({**self.request, **change}).encode()).decode())
+
+    def test_rollback_recovery_is_bound_to_latest_registered_failure_and_original_predecessor(self):
+        self.send()
+        request = {**self.request, 'id': 'calendar-release-20261110T000000Z-11111111', 'recover_rollback': CURRENT,
+                   'failed_report_sha256': 'd'*64}
+        with self.assertRaisesRegex(RuntimeError, 'latest'):
+            self.send({**request, 'recover_rollback': PREVIOUS})
+        with self.assertRaisesRegex(RuntimeError, 'successor'):
+            self.send({**request, 'after_review': CURRENT})
+        result = self.send(request)
+        self.assertEqual(result['identity']['recover_rollback'], CURRENT)
+        self.assertEqual(self.send(request, data=b''), result)
+        self.assertEqual(self.launch.call_count, 2)
 
     def test_baseline_launch_uses_only_readonly_runner(self):
         request = {'action': 'baseline', 'id': 'persistence-check-20261110T000000Z-11111111'}

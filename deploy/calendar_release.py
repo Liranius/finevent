@@ -485,22 +485,43 @@ def review_previous(run_id):
 
 
 def review_failed_preflight(run_id, report_sha256, after_review):
-    """Explicitly cross one stopped, pre-install failure; retain its original evidence."""
+    # Controllers already installed on older hosts call this entry point.
+    return review_failed_operation(run_id, report_sha256, after_review, rolled_back=False)
+
+
+def review_failed_operation(run_id, report_sha256, after_review, *, rolled_back):
     require(ID_PATTERN.fullmatch(run_id) and run_id != after_review, 'Invalid failed operation ID')
     path = BACKUPS/run_id/'report.json'
     require(re.fullmatch(r'[a-f0-9]{64}', report_sha256 or '') and recovery.sha(path) == report_sha256,
             'Failed operation report changed')
     failed = json.loads(path.read_text())
-    require(failed.get('id') == run_id and failed.get('status') == 'incomplete' and failed.get('stage') == 'preflight'
+    require(failed.get('id') == run_id and failed.get('status') == 'incomplete'
             and failed.get('failure') and failed.get('finished_at') and failed.get('after_review') == after_review
             and failed.get('verification_profile', 'calendar') in ('calendar', 'news')
-            and not any(key in failed for key in ('installer_evidence', 'deployment', 'rollback', 'replace_observation')),
-            'Only an explicit pre-install failure can be recovered')
+            and not failed.get('replace_observation'), 'Invalid failed release or predecessor')
+    if rolled_back:
+        rollback = failed.get('rollback') or {}
+        deployment = failed.get('deployment') or {}
+        current = str((ROOT / 'current').resolve(strict=True))
+        require(failed.get('stage') in ('news_and_resources', 'scheduled_sync_and_resources')
+                and rollback.get('status') == 'restored' and rollback.get('latest_data_preserved') is True
+                and rollback.get('previous_release') == current == failed.get('preflight', {}).get('previous_release')
+                and deployment.get('backup') and failed.get('installer_evidence') == deployment['backup']
+                and deployment.get('release') and deployment['release'] != current
+                and re.fullmatch(r'[a-f0-9]{64}', rollback.get('database_sha256_before_start') or ''),
+                'Post-install recovery requires a confirmed rollback to the active reviewed release with current data')
+    else:
+        require(failed.get('stage') == 'preflight' and not any(key in failed for key in ('installer_evidence', 'deployment', 'rollback', 'replace_observation')),
+                'Only an explicit pre-install failure can be recovered')
     active = observer_state(run_id)
     require(active['ActiveState'] in ('inactive', 'failed') and active['MainPID'] == '0', 'Failed observer is still active or unknown')
     previous = review_previous(after_review)
     require(failed.get('previous_review') == previous, 'Original predecessor evidence changed or was not reviewed')
-    return {'id': run_id, 'report_sha256': report_sha256, 'previous_review': previous}
+    result = {'id': run_id, 'report_sha256': report_sha256, 'previous_review': previous}
+    if rolled_back:
+        result['rollback'] = {'status': 'restored', 'latest_data_preserved': True,
+                              'previous_release': current, 'database_sha256_before_start': rollback['database_sha256_before_start']}
+    return result
 
 
 def validate_interruptible(report, run_id, active_release):
@@ -669,11 +690,24 @@ def restart_check(directory, report, current):
 
 def trend_outputs(start, end, minimum_cycles=2, *, post_start_cycles=False):
     records, sources = [], []
+    missing_databases, incomplete_databases = [], []
     periods = trend_settings.observation_periods(TREND.parent/'config')
-    day = datetime.fromtimestamp(start, ZONE).date()
+    first = datetime.fromtimestamp(start, ZONE).date()
     last = datetime.fromtimestamp(end, ZONE).date()
-    while day <= last:
-        with closing(readonly(TREND/'news'/f'{day.isoformat()}.db')) as conn:
+    for offset in range((last-first).days + 1):
+        day = first + timedelta(days=offset)
+        path = TREND/'news'/f'{day.isoformat()}.db'
+        try:
+            path.stat()
+        except FileNotFoundError:
+            missing_databases.append(day.isoformat())
+            continue
+        with closing(readonly(path)) as conn:
+            # At midnight the upstream can create the daily file before committing its schema.
+            tables = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('crawl_records','crawl_source_status')").fetchone()[0]
+            if tables != 2:
+                incomplete_databases.append(day.isoformat())
+                continue
             for row in conn.execute('SELECT id,crawl_time,total_items FROM crawl_records ORDER BY id'):
                 at = int(datetime.strptime(f'{day} {row["crawl_time"]}', '%Y-%m-%d %H-%M').replace(tzinfo=ZONE).timestamp())
                 if start <= at <= end:
@@ -683,19 +717,19 @@ def trend_outputs(start, end, minimum_cycles=2, *, post_start_cycles=False):
                     complete = expected is not None and sorted(expected) == sorted(s['source'] for s in actual)
                     records.append({'at': at, 'items': row['total_items'], 'expected': expected, 'complete': complete})
                     sources.extend(actual)
-        day += timedelta(days=1)
     with closing(readonly(DATA/'finevent.db')) as conn:
         polls = conn.execute("SELECT COUNT(*),SUM(CASE WHEN success=0 THEN 1 ELSE 0 END),MAX(CASE WHEN success=1 THEN completed END) FROM polls WHERE source='trendradar' AND started>=?", (start,)).fetchone()
     html = TREND/'index.html'
     cycles = {r['at']//1800 for r in records if r['items'] > 0 or r['expected'] == []}
     if post_start_cycles:
         cycles = {slot for slot in cycles if slot*1800 >= start}
-    good = (len(cycles) >= minimum_cycles and all(r['complete'] for r in records)
+    good = (not missing_databases and not incomplete_databases and len(cycles) >= minimum_cycles and all(r['complete'] for r in records)
             and all(s['status'] == 'success' for s in sources) and polls[0] > 0 and polls[1] == 0
             and polls[2] is not None and end-polls[2] <= 180
             and html.is_file() and html.stat().st_size > 0 and html.stat().st_mtime >= max((r['at'] for r in records), default=end))
     return {'status': 'passed' if good else 'needs_review', 'cycles': len(records),
-            'distinct_cycles': len(cycles), 'expected_by_cycle': {str(r['at']): r['expected'] for r in records},
+            'distinct_cycles': len(cycles), 'missing_databases': missing_databases, 'incomplete_databases': incomplete_databases,
+            'expected_by_cycle': {str(r['at']): r['expected'] for r in records},
             'source_failures': sum(s['status'] != 'success' for s in sources), 'polls': polls[0],
             'poll_failures': polls[1], 'last_import': polls[2], 'html_mtime': html.stat().st_mtime if html.exists() else None}
 
@@ -835,8 +869,10 @@ def run(directory, report):
                 report['previous_review'] = finish_replacement(directory, report)
             elif report.get('after_review'):
                 report['previous_review'] = review_previous(report['after_review'])
-            if report.get('recover_preflight'):
-                report['recovery'] = review_failed_preflight(report['recover_preflight'], report['failed_report_sha256'], report['after_review'])
+            failed_id = report.get('recover_preflight') or report.get('recover_rollback')
+            if failed_id:
+                report['recovery'] = review_failed_operation(failed_id, report['failed_report_sha256'], report['after_review'],
+                                                             rolled_back=bool(report.get('recover_rollback')))
             report['preflight'] = preflight(directory, report.get('baseline_id'), report.get('baseline_sha256'), report)
             if report.get('verification_profile') == 'ai':
                 import ai_release
@@ -894,7 +930,9 @@ def main():
     predecessor.add_argument('--replace-observation')
     parser.add_argument('--baseline-id')
     parser.add_argument('--baseline-sha256')
-    parser.add_argument('--recover-preflight')
+    recovery_mode = parser.add_mutually_exclusive_group()
+    recovery_mode.add_argument('--recover-preflight')
+    recovery_mode.add_argument('--recover-rollback')
     parser.add_argument('--failed-report-sha256')
     parser.add_argument('--wait-ready', type=int, default=0)
     parser.add_argument('--news', action='store_true')
@@ -908,10 +946,11 @@ def main():
     require(not args.news or (args.launch and not args.replace_observation), 'News profile requires a new launch after a completed review')
     require(not args.ai or (args.launch and args.after_review and not args.news and not args.replace_observation),
             'AI profile requires a completed predecessor and cannot replace another observation')
-    require(bool(args.baseline_id) == bool(args.baseline_sha256) and bool(args.recover_preflight) == bool(args.failed_report_sha256),
+    failed_id = args.recover_preflight or args.recover_rollback
+    require(bool(args.baseline_id) == bool(args.baseline_sha256) and bool(failed_id) == bool(args.failed_report_sha256),
             'Evidence IDs and digests must be paired')
-    require(not (args.baseline_id or args.recover_preflight) or (args.launch and args.after_review and not args.ai),
-            'Baseline renewal and pre-install recovery require a non-AI launch after review')
+    require(not (args.baseline_id or failed_id) or (args.launch and args.after_review and not args.ai),
+            'Baseline renewal and failure recovery require a non-AI launch after review')
     require(os.geteuid() == 0 and ID_PATTERN.fullmatch(args.run_id), 'Root and a valid operation ID are required')
     os.umask(0o077)
     directory = BACKUPS/args.run_id
@@ -926,7 +965,7 @@ def main():
             report['after_review'] = args.after_review
         if args.replace_observation:
             report['replace_observation'] = args.replace_observation
-        for key in ('baseline_id', 'baseline_sha256', 'recover_preflight', 'failed_report_sha256'):
+        for key in ('baseline_id', 'baseline_sha256', 'recover_preflight', 'recover_rollback', 'failed_report_sha256'):
             if getattr(args, key):
                 report[key] = getattr(args, key)
         recovery.save(directory/'report.json', report)

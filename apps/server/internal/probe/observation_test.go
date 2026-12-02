@@ -3,7 +3,9 @@ package probe
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -64,4 +66,20 @@ func TestLiveWallstreet(t *testing.T) {
 		t.Fatal(e)
 	}
 	t.Logf("source items=%d, newest published UTC=%s", len(items), time.Unix(items[0].PublishedAt, 0).UTC().Format(time.RFC3339))
+	page, err := url.Parse(WallstreetURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor := items[len(items)-1].PublishedAt
+	query := page.Query()
+	query.Set("cursor", strconv.FormatInt(cursor, 10))
+	page.RawQuery = query.Encode()
+	older, err := FetchWallstreet(context.Background(), client, page.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if older[len(older)-1].PublishedAt >= cursor {
+		t.Fatal("cursor did not advance to older reports")
+	}
+	t.Logf("cursor page items=%d", len(older))
 }

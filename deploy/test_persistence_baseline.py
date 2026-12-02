@@ -232,6 +232,29 @@ class PreflightRecoveryTests(unittest.TestCase):
             self.report = original
             self.observer.return_value = {'ActiveState': 'failed', 'MainPID': '0'}
 
+    def test_recovery_requires_observed_rollback_to_the_reviewed_active_release(self):
+        current = self.directory/'current'
+        current.mkdir()
+        active = str(current.resolve())
+        self.report.update(stage='news_and_resources', installer_evidence='backup',
+                           preflight={'previous_release': active}, deployment={'release': 'candidate', 'backup': 'backup'},
+                           rollback={'status': 'restored', 'previous_release': active, 'latest_data_preserved': True,
+                                     'database_sha256_before_start': 'd'*64})
+        with patch.object(calendar, 'ROOT', self.directory):
+            digest = self.write()
+            receipt = calendar.review_failed_operation(FAILED, digest, PREVIOUS, rolled_back=True)
+            self.assertEqual(receipt['rollback'], self.report['rollback'])
+            self.assertEqual(receipt['report_sha256'], digest)
+            with self.assertRaises(RuntimeError):
+                calendar.review_failed_preflight(FAILED, digest, PREVIOUS)
+            for group, key, value in (('rollback','status','needs_review'), ('rollback','previous_release','other'),
+                                      ('rollback','latest_data_preserved',False), ('rollback','database_sha256_before_start',''),
+                                      ('deployment','backup','other'), ('deployment','release',active), ('preflight','previous_release','other')):
+                with self.subTest(group=group, key=key), patch.dict(self.report[group], {key: value}), self.assertRaises(RuntimeError):
+                    calendar.review_failed_operation(FAILED, self.write(), PREVIOUS, rolled_back=True)
+            with patch.dict(self.report, {'stage': 'install'}), self.assertRaises(RuntimeError):
+                calendar.review_failed_operation(FAILED, self.write(), PREVIOUS, rolled_back=True)
+
     def test_recovery_rejection_occurs_before_install_and_preserves_failed_report(self):
         checksum = self.write()
         self.observer.return_value = {'ActiveState': 'active', 'MainPID': '7'}

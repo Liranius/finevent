@@ -59,13 +59,14 @@ def request_remote(ssh, request, archive=None):
 
 
 def deploy(ssh, archive, run_id, profile, after_review, replace_observation, transport=request_remote,
-           baseline_id=None, baseline_sha256=None, recover_preflight=None, failed_report_sha256=None, action='deploy'):
+           baseline_id=None, baseline_sha256=None, recover_preflight=None, failed_report_sha256=None, action='deploy', recover_rollback=None):
     files = runpy.run_path(str(ROOT/'scripts/check-release.py'))['check_archive'](archive)
     request = {'action': 'deploy', 'id': run_id, 'profile': profile, 'after_review': after_review,
                'replace_observation': replace_observation, 'content_sha256': controller['content_digest'](files),
                'archive_sha256': hashlib.sha256(Path(archive).read_bytes()).hexdigest()}
-    request.update({key: value for key, value in zip(controller['EVIDENCE_OPTIONS'],
-                    (baseline_id, baseline_sha256, recover_preflight, failed_report_sha256)) if value})
+    evidence = dict(baseline_id=baseline_id, baseline_sha256=baseline_sha256, recover_preflight=recover_preflight,
+                    recover_rollback=recover_rollback, failed_report_sha256=failed_report_sha256)
+    request.update({key: value for key, value in evidence.items() if value})
     if action == 'baseline':
         request = {key: value for key, value in request.items() if key not in ('profile', 'after_review', 'replace_observation')}
         request['action'] = action

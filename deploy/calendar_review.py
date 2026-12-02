@@ -101,6 +101,8 @@ def accepted(report, raw):
     failures = review.get('observation_source_failures', [])
     latest = review.get('source_latest', {})
     trend = report.get('trendradar', {})
+    if trend.get('missing_databases') or trend.get('incomplete_databases'):
+        return False
     started = datetime.fromisoformat(report['observation_started']).timestamp()
     finished = datetime.fromisoformat(report['finished_at']).timestamp()
     inspected = datetime.fromisoformat(review['inspected_at']).timestamp()

@@ -109,6 +109,38 @@ class SettingsTests(unittest.TestCase):
             periods[1]['ids'] = ['first']  # Equal count, wrong identity.
             self.assertEqual(calendar_release.trend_outputs(1800,3600)['status'], 'needs_review')
 
+    def test_midnight_window_preserves_evidence_until_second_daily_database_is_ready(self):
+        news = self.folder/'news'
+        news.mkdir()
+        midnight = 16*3600  # 1970-01-02 00:00 Beijing
+        start, end = midnight-3600, midnight+13
+        schema = "CREATE TABLE crawl_records(id,crawl_time,total_items); CREATE TABLE crawl_source_status(crawl_record_id,platform_id,status);"
+        with closing(sqlite3.connect(news/'1970-01-01.db')) as conn, conn:
+            conn.executescript(schema)
+            conn.executemany("INSERT INTO crawl_records VALUES(?,?,1)", [(1,'23-00'), (2,'23-30')])
+            conn.executemany("INSERT INTO crawl_source_status VALUES(?,'a','success')", [(1,), (2,)])
+        with closing(sqlite3.connect(self.folder/'finevent.db')) as conn, conn:
+            conn.execute("CREATE TABLE polls(source,started,completed,success)")
+            conn.execute("INSERT INTO polls VALUES('trendradar',?,?,1)", (start,end))
+        (self.folder/'index.html').write_text('OK')
+        next_db = news/'1970-01-02.db'
+        with patch.object(calendar_release,'TREND',self.folder), patch.object(calendar_release,'DATA',self.folder), \
+                patch.object(settings,'observation_periods',return_value=[dict(start=0,end=None,ids=['a'])]):
+            report = calendar_release.trend_outputs(start,end)
+            self.assertEqual((report['status'], report['distinct_cycles'], report['missing_databases']),
+                             ('needs_review', 2, ['1970-01-02']))
+            self.assertFalse(next_db.exists())
+            next_db.touch()
+            report = calendar_release.trend_outputs(start,end)
+            self.assertEqual((report['status'], report['incomplete_databases']), ('needs_review',['1970-01-02']))
+            with closing(sqlite3.connect(next_db)) as conn, conn:
+                conn.executescript(schema)
+                conn.execute("INSERT INTO crawl_records VALUES(1,'00-01',1)")
+                conn.execute("INSERT INTO crawl_source_status VALUES(1,'a','failed')")
+            report = calendar_release.trend_outputs(start,end)
+            self.assertEqual((report['status'],report['distinct_cycles'],report['source_failures']), ('passed',2,0))
+            self.assertEqual(calendar_release.trend_outputs(start,midnight+60)['status'], 'needs_review')
+
     def test_recovery_review_uses_frozen_and_followup_config(self):
         review = dict(original_trendradar={'expected_by_cycle': {'100':['a']}},
                       observation_cycles=1,followup_cycles=2,cycles=[])
