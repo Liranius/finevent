@@ -19,6 +19,21 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+func TestNotificationURL(t *testing.T) {
+	for _, tc := range []struct {
+		delivery claimedDelivery
+		want     string
+	}{
+		{claimedDelivery{Scenario: "news", NewsID: 123}, "/finevent/news/123"},
+		{claimedDelivery{Scenario: "calendar", EventID: "abcd"}, "/finevent/calendar/events/abcd"},
+		{claimedDelivery{Scenario: "locked", ID: 42}, "/finevent/verification/push?delivery=42"},
+	} {
+		if got := notificationURL(&tc.delivery); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.delivery.Scenario, got, tc.want)
+		}
+	}
+}
+
 func testApp(t *testing.T) *App {
 	t.Helper()
 	s, e := OpenStore(t.TempDir())
@@ -304,18 +319,163 @@ func TestPushExpiredAndGone(t *testing.T) {
 			if e := a.SendDue(context.Background()); e != nil {
 				t.Fatal(e)
 			}
-			var state string
+			var state, reason string
 			var active int
-			if e := a.Store.DB.QueryRow(`SELECT d.status,s.active FROM deliveries d JOIN subscriptions s ON s.id=d.subscription_id WHERE d.id=?`, id).Scan(&state, &active); e != nil {
+			if e := a.Store.DB.QueryRow(`SELECT d.status,s.active,s.inactive_reason FROM deliveries d JOIN subscriptions s ON s.id=d.subscription_id WHERE d.id=?`, id).Scan(&state, &active, &reason); e != nil {
 				t.Fatal(e)
 			}
 			if expired && (calls != 0 || state != "expired") {
 				t.Fatal(state, calls)
 			}
-			if !expired && (active != 0 || state != "failed") {
+			if !expired && (active != 0 || state != "failed" || reason != "expired") {
 				t.Fatal(state, active)
 			}
+			if !expired {
+				var payload string
+				if err := a.Store.DB.QueryRow(`SELECT s.payload FROM subscriptions s JOIN deliveries d ON s.id=d.subscription_id WHERE d.id=?`, id).Scan(&payload); err != nil {
+					t.Fatal(err)
+				}
+				w := perform(a, authed(t, a, "POST", "push/subscriptions", fmt.Sprintf(`{"label":"手机","subscription":%s}`, payload)))
+				if w.Code != 409 {
+					t.Fatal("expired subscription accepted again", w.Code)
+				}
+			}
 		})
+	}
+}
+func TestDeviceRegistrationReservesVisibleNames(t *testing.T) {
+	a := testApp(t)
+	insertDelivery(t, a, time.Now().Add(time.Minute).Unix())
+	var raw string
+	if err := a.Store.DB.QueryRow(`UPDATE subscriptions SET label=? WHERE id=1 RETURNING payload`, "\t客厅 Laptop　").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var original webpush.Subscription
+	if err := json.Unmarshal([]byte(raw), &original); err != nil {
+		t.Fatal(err)
+	}
+	request := func(endpoint, label string) *http.Request {
+		t.Helper()
+		sub := original
+		sub.Endpoint = endpoint
+		body, err := json.Marshal(map[string]any{"label": label, "subscription": sub})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return authed(t, a, "POST", "push/subscriptions", string(body))
+	}
+	other := original.Endpoint + "-other"
+	register := func(endpoint, label string, want int) int64 {
+		t.Helper()
+		w := perform(a, request(endpoint, label))
+		if w.Code != want {
+			t.Fatalf("register %q: %d %s", label, w.Code, w.Body.String())
+		}
+		var result struct {
+			ID    int64
+			Error string
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if want == 409 && !strings.Contains(result.Error, "设备名称已被使用") {
+			t.Fatal(result.Error)
+		}
+		return result.ID
+	}
+	register(other, "客厅 laptop", 409)
+	if id := register(original.Endpoint, " 客厅 LAPTOP ", 200); id != 1 {
+		t.Fatal(id)
+	}
+	var label string
+	if err := a.Store.DB.QueryRow(`SELECT label FROM subscriptions WHERE id=1`).Scan(&label); err != nil || label != "客厅 LAPTOP" {
+		t.Fatal(label, err)
+	}
+	register(other, "平板", 200)
+	register(original.Endpoint, "平板", 409)
+	if w := perform(a, authed(t, a, "DELETE", "push/subscriptions/1", "")); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	register(other, "客厅 Laptop", 409)
+	if w := perform(a, authed(t, a, "PUT", "push/subscriptions/1", `{"action":"remove"}`)); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	if id := register(other, "客厅 laptop", 200); id != 2 {
+		t.Fatal(id)
+	}
+
+	first := request(original.Endpoint+"-new1", "新设备")
+	second := request(original.Endpoint+"-new2", "新设备")
+	results := make(chan int, 2)
+	for _, r := range []*http.Request{first, second} {
+		go func() { results <- perform(a, r).Code }()
+	}
+	one, two := <-results, <-results
+	if !((one == 200 && two == 409) || (one == 409 && two == 200)) {
+		t.Fatalf("concurrent registrations: %d, %d", one, two)
+	}
+}
+
+func TestDeviceLifecycleKeepsHistoryAndCleansRecipients(t *testing.T) {
+	a := testApp(t)
+	_, _ = insertDelivery(t, a, time.Now().Add(time.Minute).Unix())
+	var originalSubscription string
+	if err := a.Store.DB.QueryRow(`SELECT payload FROM subscriptions WHERE id=1`).Scan(&originalSubscription); err != nil {
+		t.Fatal(err)
+	}
+	_, err := a.Store.DB.Exec(`INSERT INTO subscriptions(endpoint,payload,label,active,created,inactive_reason) VALUES('legacy','{}','旧设备',0,0,''),('expired','{}','失效设备',0,0,'expired');
+		INSERT INTO news_push_settings VALUES(1,'{"enabled":true,"devices":[1],"categories":["macro"],"industries":[]}',7,123);
+		INSERT INTO calendar_reminder_settings VALUES(1,'{"enabled":true,"devices":[1,2]}');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := func(method, id, action string, want int) {
+		t.Helper()
+		w := perform(a, authed(t, a, method, "push/subscriptions/"+id, action))
+		if w.Code != want {
+			t.Fatalf("%s %s %s: %d %s", method, id, action, w.Code, w.Body.String())
+		}
+	}
+	for _, id := range []string{"2", "3"} {
+		change("DELETE", id, "", 200)
+		change("PUT", id, `{"action":"enable"}`, 409)
+	}
+	change("PUT", "1", `{"action":"remove"}`, 409)
+	change("DELETE", "1", "", 200)
+	change("PUT", "1", `{"action":"enable"}`, 200)
+	change("PUT", "1", `{"action":"enable"}`, 200)
+	change("DELETE", "1", "", 200)
+	change("PUT", "1", `{"action":"remove"}`, 200)
+	change("PUT", "1", `{"action":"remove"}`, 200)
+	change("PUT", "1", `{"action":"enable"}`, 404)
+	news, cursor, _, err := newsPushSettings(a.Store.DB)
+	if err != nil || news.Enabled || len(news.Devices) != 0 || cursor != 7 || len(news.Categories) != 1 {
+		t.Fatal(news, cursor, err)
+	}
+	reminders, err := reminderSettings(a.Store.DB)
+	if err != nil || !reminders.Enabled || len(reminders.Devices) != 1 || reminders.Devices[0] != 2 {
+		t.Fatal(reminders, err)
+	}
+	for _, path := range []string{"status", "news-push", "reminders"} {
+		w := perform(a, authed(t, a, "GET", path, ""))
+		var result struct{ Devices []struct{ ID int64 } }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Devices) != 2 {
+			t.Fatal(path, w.Code, w.Body.String())
+		}
+		for _, d := range result.Devices {
+			if d.ID == 1 {
+				t.Fatal(path, "returned removed device")
+			}
+		}
+	}
+	w := perform(a, authed(t, a, "POST", "push/subscriptions", fmt.Sprintf(`{"label":%q,"subscription":%s}`, strings.Repeat("机", 60), originalSubscription)))
+	var reconnected struct{ ID int64 }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reconnected) != nil || reconnected.ID <= 3 {
+		t.Fatal("reconnecting after removal must create a new device", w.Code, w.Body.String())
+	}
+	var label, state string
+	if err = a.Store.DB.QueryRow(`SELECT s.label,d.status FROM deliveries d JOIN subscriptions s ON s.id=d.subscription_id WHERE s.id=1`).Scan(&label, &state); err != nil || label != "test" || state != "cancelled" {
+		t.Fatal(label, state, err)
 	}
 }
 func TestPushRetriesAndRecovery(t *testing.T) {

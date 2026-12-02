@@ -14,7 +14,11 @@ interface ClickEventStub {
   waitUntil: (promise: Promise<unknown>) => void;
 }
 const origin = 'https://www.example.com';
-const data = { id: 42, url: '/finevent/?delivery=42', receipt_token: 'test-only-token' };
+const data = {
+  id: 42,
+  url: '/finevent/verification/push?delivery=42',
+  receipt_token: 'test-only-token',
+};
 const script = readFileSync(new URL('../../../public/sw.js', import.meta.url), 'utf8');
 
 function windowClient(path = '/finevent/') {
@@ -59,14 +63,17 @@ function worker() {
 }
 
 describe('通知点击窗口激活', () => {
-  it('新闻通知保留详情哈希并唤起应用', async () => {
-    const app = worker();
-    app.openWindow.mockResolvedValue(windowClient());
-    const payload = { ...data, url: '/finevent/#news=123' };
-    await app.click(payload).finished;
-    expect(app.openWindow).toHaveBeenCalledWith(origin + payload.url);
-    expect(app.acknowledge).toHaveBeenCalledWith(payload, 'clicked');
-  });
+  it.each(['/finevent/news/123', '/finevent/calendar/events/abcdef', '/finevent/#news=123'])(
+    '按推送携带的详情地址唤起应用 %s',
+    async (url) => {
+      const app = worker();
+      app.openWindow.mockResolvedValue(windowClient());
+      const payload = { ...data, url };
+      await app.click(payload).finished;
+      expect(app.openWindow).toHaveBeenCalledWith(origin + payload.url);
+      expect(app.acknowledge).toHaveBeenCalledWith(payload, 'clicked');
+    },
+  );
   it('立即请求打开应用，不先等待枚举或重载旧窗口', async () => {
     const app = worker();
     const opened = windowClient();

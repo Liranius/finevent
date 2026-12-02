@@ -10,7 +10,6 @@ export interface ReaderPosition {
   pages?: number;
   scrollTop?: number;
 }
-export type NewsNavigation = Record<string, ReaderPosition>;
 export type ArticleSequence = { ids: number[]; cursor: string; query: string; readVisit?: string };
 export interface CalendarNavigation {
   lastEvent?: string;
@@ -23,7 +22,16 @@ export interface CalendarNavigation {
 
 export function linkedOrigin(
   router: Router,
-  name: 'news-detail' | 'calendar-event' | 'news-notifications' | 'reminder-history',
+  name:
+    | 'news-detail'
+    | 'calendar'
+    | 'calendar-event'
+    | 'news-notifications'
+    | 'reminder-history'
+    | 'reminders'
+    | 'news-push'
+    | 'verification'
+    | 'news-channels',
 ) {
   const { back, linkedFrom } = router.options.history.state;
   return typeof back === 'string' && linkedFrom === back && router.resolve(back).name === name;
@@ -47,6 +55,17 @@ export function returnToLinkedItem(router: Router, event: MouseEvent, target: Ro
 // application or creating a detail -> list -> back-to-detail loop.
 export function returnToList(router: Router, name: 'calendar' | 'news' | 'settings') {
   const target = { name };
+  const { verificationIndex, position } = router.options.history.state;
+  if (
+    name === 'settings' &&
+    router.currentRoute.value.name === 'verification' &&
+    typeof verificationIndex === 'number' &&
+    typeof position === 'number' &&
+    verificationIndex < position
+  ) {
+    router.go(verificationIndex - position);
+    return;
+  }
   if (router.options.history.state.back === router.resolve(target).fullPath) router.back();
   else void router.replace(target);
 }
@@ -58,13 +77,6 @@ export function returnToSearch(router: Router) {
   } else {
     void router.replace({ name: 'news-search', query: router.currentRoute.value.query });
   }
-}
-
-// All routed pages share this scrollport, including during history restoration.
-export function workspaceScroll(): HTMLElement {
-  const scrollport = document.getElementById('workspace-scroll');
-  if (!scrollport) throw new Error('工作区滚动容器尚未挂载');
-  return scrollport;
 }
 
 export function sectionBack(router: Router, route: RouteLocationNormalizedLoaded) {
@@ -85,27 +97,46 @@ export function sectionBack(router: Router, route: RouteLocationNormalizedLoaded
     router.resolve(back).name === 'news-detail'
   )
     return { label: '报道详情', go: () => router.back() };
-  if (
-    route.name === 'news-search' &&
-    typeof back === 'string' &&
-    router.resolve(back).name === 'calendar-event'
-  )
+  if (route.name === 'news-search' && typeof back === 'string') {
+    const previousRoute = router.resolve(back);
+    if (previousRoute.name === 'calendar-event')
+      return { label: '事件详情', go: () => router.back() };
+    if (previousRoute.meta.settings)
+      return { label: previousRoute.meta.title ?? '设置', go: () => router.back() };
+  }
+  if (route.name === 'reminders' && linkedOrigin(router, 'calendar-event'))
     return { label: '事件详情', go: () => router.back() };
+  if (route.name === 'calendar-sources' && linkedOrigin(router, 'calendar'))
+    return { label: '财经日历', go: () => router.back() };
+  if (route.name === 'notification-devices' && linkedOrigin(router, 'news-push'))
+    return { label: '报道关注与推送', go: () => router.back() };
+  if (route.name === 'source-failures' && linkedOrigin(router, 'news-channels'))
+    return { label: '采集通道状态', go: () => router.back() };
+  if (
+    (route.name === 'notification-devices' || route.name === 'news-channels') &&
+    linkedOrigin(router, 'verification')
+  )
+    return { label: '开发者功能', go: () => router.back() };
+  if (
+    (route.name === 'reminder-history' || route.name === 'notification-devices') &&
+    linkedOrigin(router, 'reminders')
+  )
+    return { label: '日历提醒设置', go: () => router.back() };
   const origins =
     route.name === 'news-detail'
       ? (['news-notifications', 'calendar-event'] as const)
       : route.name === 'calendar-event'
-        ? (['reminder-history', 'news-detail'] as const)
+        ? (['reminder-history', 'reminders', 'news-detail'] as const)
         : [];
   for (const name of origins) {
     if (linkedOrigin(router, name)) {
-      const labels = {
-        'news-notifications': '报道通知记录',
-        'calendar-event': '事件详情',
-        'reminder-history': '提醒记录',
-        'news-detail': '报道详情',
-      };
-      return { label: labels[name], go: () => router.back() };
+      const label =
+        name === 'calendar-event'
+          ? '事件详情'
+          : name === 'news-detail'
+            ? '报道详情'
+            : (router.resolve({ name }).meta.title ?? '设置');
+      return { label, go: () => router.back() };
     }
   }
   const section = route.meta.settings

@@ -20,7 +20,8 @@ func initNews(db *sql.DB) error {
 	}
 	defer tx.Rollback()
 	for table, columns := range map[string]map[string]string{
-		"news": {"ingested_at": "INTEGER NOT NULL DEFAULT 0", "updated_at": "INTEGER NOT NULL DEFAULT 0"},
+		"news":          {"ingested_at": "INTEGER NOT NULL DEFAULT 0", "updated_at": "INTEGER NOT NULL DEFAULT 0"},
+		"subscriptions": {"inactive_reason": "TEXT NOT NULL DEFAULT ''"},
 	} {
 		rows, e := tx.Query("PRAGMA table_info(" + table + ")")
 		if e != nil {

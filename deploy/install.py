@@ -380,7 +380,7 @@ def verify_bundle(bundle):
 
 
 def migrate_web(bundle):
-    """Cut over the existing HTTPS include while the legacy service still serves its dist."""
+    """Update the managed HTTPS include, seeding the site only on its first migration."""
     import fcntl
     with MIGRATION_LOCK.open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -390,42 +390,63 @@ def migrate_web(bundle):
         site, patched = find_site()
         if site.read_text() != patched or not SNIPPET.is_file():
             raise RuntimeError('An installed Finevent HTTPS route is required for migration')
-        if (web/'ready').exists():
-            if SNIPPET.read_bytes() != snippet:
-                raise RuntimeError('Installed static route differs from the migration template')
-            web_release.verify(HOST, web/'current')
-            return
-        legacy = (ROOT/'current').resolve(strict=True)
-        verify_bundle(legacy)
-        hashes = json.loads((legacy/'sha256.json').read_text(encoding='utf-8-sig'))
-        files = {name: (legacy/name).read_bytes() for name in hashes if name.startswith('dist/')}
-        if 'dist/index.html' not in files:
-            raise RuntimeError('Cannot seed static hosting from this installed release')
-        old_snippet = (legacy/'deploy/finevent.nginx.conf').read_bytes()
+        ready = web/'ready'
+        existing = ready.is_file()
         installed = SNIPPET.read_bytes()
-        interrupted = installed == snippet and web_release.current(web) == 'legacy'
-        if installed != old_snippet and not interrupted:
-            raise RuntimeError('Installed routing differs from the previous release; review before migration')
         previous = web_release.current(web)
-        destination = web_release.stage(web, 'legacy', files)
+        routes = ('news/1', 'calendar/events/1', 'verification/push?delivery=1', 'settings/notification-devices')
+        if existing and previous is None:
+            raise RuntimeError('Missing active static release')
+        if existing and installed == snippet:
+            try:
+                web_release.verify(HOST, web/'current', index_routes=routes)
+            except RuntimeError:
+                # Recover an interruption between replacing the include and reloading it.
+                run('nginx', '-t', capture=True)
+                run('systemctl', 'reload', 'nginx')
+                web_release.verify(HOST, web/'current', index_routes=routes)
+            return
+        if existing and ready.read_text().strip() == hashlib.sha256(installed).hexdigest():
+            old_snippet = installed
+        else:
+            legacy = (ROOT/'current').resolve(strict=True)
+            verify_bundle(legacy)
+            hashes = json.loads((legacy/'sha256.json').read_text(encoding='utf-8-sig'))
+            old_snippet = (legacy/'deploy/finevent.nginx.conf').read_bytes()
+            interrupted = not existing and installed == snippet and previous == 'legacy'
+            if hashes.get('deploy/finevent.nginx.conf') != hashlib.sha256(old_snippet).hexdigest():
+                raise RuntimeError('Missing verified routing template in previous release')
+            if installed != old_snippet and not interrupted:
+                raise RuntimeError('Installed routing differs from the previous release; review before migration')
+        if existing:
+            destination = web/'releases'/previous
+        else:
+            files = {name: (legacy/name).read_bytes() for name in hashes if name.startswith('dist/')}
+            if 'dist/index.html' not in files:
+                raise RuntimeError('Cannot seed static hosting from this installed release')
+            destination = web_release.stage(web, 'legacy', files)
         directory = BACKUPS / ('web-migration-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'))
         directory.mkdir(mode=0o700)
         state = {'files': []}
-        web_release.switch(web, destination.name)
+        if not existing:
+            web_release.switch(web, destination.name)
         try:
             replace_file(SNIPPET, snippet, directory, state)
             run('nginx', '-t', capture=True)
             run('systemctl', 'reload', 'nginx')
-            web_release.verify(HOST, destination)
+            web_release.verify(HOST, destination, index_routes=routes)
             wait_for_https(directory)
-            (web/'ready').touch()
+            with tempfile.NamedTemporaryFile(dir=web, delete=False) as marker:
+                marker.write(hashlib.sha256(snippet).hexdigest().encode('ascii'))
+            Path(marker.name).replace(ready)
         except BaseException:
             replace_file(SNIPPET, old_snippet, directory, state)
             run('nginx', '-t', capture=True)
             run('systemctl', 'reload', 'nginx')
-            web_release.switch(web, previous)
+            if not existing:
+                web_release.switch(web, previous)
             raise
-        print(f'Static hosting enabled. Previous route and evidence: {directory}')
+        print(f'Static routes updated. Previous route and evidence: {directory}')
 
 
 def check_settings_socket():

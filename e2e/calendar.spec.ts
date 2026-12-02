@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
+import { test } from './previous-client.js';
 import { openSettings, openCalendar, returnFromDetail } from './reader-devices.js';
 
 async function login(page: Page) {

@@ -2,6 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import googleBlue from '../config/varlet-google-blue.json' with { type: 'json' };
 import { blankEvent, type CalendarEvent, type FundDraft } from '../src/calendar.js';
+import historyJob from './fixtures/ai-history.json' with { type: 'json' };
+import diagnosticSample from './fixtures/diagnostics.json' with { type: 'json' };
 
 function paletteColor(
   page: Page,
@@ -87,6 +89,232 @@ async function feed(page: Page, failMore = true) {
   );
   return () => refreshCount;
 }
+
+test('推送选项在同一窗口内合并，慢响应期间的新选择最后写入', async ({ page }) => {
+  await feed(page, false);
+  await page.clock.install();
+  let settings = {
+    enabled: false,
+    devices: [] as number[],
+    categories: [] as string[],
+    industries: [] as string[],
+  };
+  await page.route('**/api/v1/news-push', (r) =>
+    r.fulfill({
+      json: {
+        settings,
+        devices: [{ id: 1, label: '电脑', active: 1 }],
+        categories: [{ id: 'macro', name: '宏观' }],
+        industries: [{ id: 'bank', name: '银行' }],
+        history: [],
+        backlog: 0,
+      },
+    }),
+  );
+  let release!: () => void;
+  const firstWrite = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const requests: (typeof settings)[] = [];
+  await page.route('**/api/v1/news-push/settings', async (r) => {
+    const submitted = r.request().postDataJSON() as typeof settings;
+    requests.push(submitted);
+    if (requests.length === 1) await firstWrite;
+    settings = submitted;
+    await r.fulfill({ json: settings });
+  });
+  await page.goto('./news/push');
+  const category = page.getByRole('checkbox', { name: '宏观' });
+  const industry = page.getByRole('checkbox', { name: '银行' });
+  await page.getByRole('switch', { name: '开启报道推送' }).locator('[tabindex="0"]').press('Space');
+  await page.getByRole('checkbox', { name: '电脑' }).press('Enter');
+  await category.press('Space');
+  await industry.press('Enter');
+  await page.clock.fastForward(510);
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0]).toMatchObject({ categories: ['macro'], industries: ['bank'] });
+  await industry.press('Space');
+  await page.clock.fastForward(510);
+  expect(requests).toHaveLength(1);
+  release();
+  await expect.poll(() => requests.length).toBe(2);
+  await expect(page.getByText('已保存 1 个类别、0 个行业和 1 台设备。')).toBeVisible();
+  await page.reload();
+  await expect(category).toBeChecked();
+  await expect(industry).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: '电脑' })).toBeChecked();
+  expect(requests).toHaveLength(2);
+});
+
+test('TrendRadar 合并来源改动，慢写入期间可继续勾选，冲突时保留草稿', async ({ page }) => {
+  await feed(page, false);
+  await page.clock.install({ time: new Date('2026-12-01T08:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-12-01T08:01:00Z'));
+  const settings = {
+    sources: [
+      { id: 'a', name: '来源甲', enabled: false },
+      { id: 'b', name: '来源乙', enabled: false },
+    ],
+    keywords: '原词',
+    source_revision: '0',
+    keyword_revision: '0',
+    undo_sources: false,
+    undo_keywords: false,
+  };
+  const snapshots: string[][] = [];
+  let release!: () => void;
+  const firstWrite = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/news/trendradar-settings', async (r) => {
+    if (r.request().method() === 'PUT') {
+      const change = r.request().postDataJSON();
+      expect(change.section).toBe('sources');
+      snapshots.push(change.value);
+      if (snapshots.length === 1) await firstWrite;
+      if (change.revision !== settings.source_revision) {
+        return r.fulfill({ status: 409, json: { error: '来源版本已更改。' } });
+      }
+      settings.sources.forEach((row) => {
+        row.enabled = change.value.includes(row.id);
+      });
+      settings.source_revision = String(snapshots.length);
+      settings.undo_sources = true;
+    }
+    await r.fulfill({ json: settings });
+  });
+  await page.goto('./settings/trendradar');
+  const a = page.getByRole('checkbox', { name: '来源甲' });
+  const b = page.getByRole('checkbox', { name: '来源乙' });
+  const words = page.getByRole('textbox', { name: '关键词规则' });
+  await a.press('Space');
+  await b.press('Space');
+  await page.clock.fastForward(499);
+  expect(snapshots).toHaveLength(0);
+  await page.clock.fastForward(1);
+  await expect.poll(() => snapshots).toEqual([['a', 'b']]);
+  await b.press('Space');
+  await words.fill('编辑中的词');
+  await page.clock.fastForward(500);
+  expect(snapshots).toHaveLength(1);
+  release();
+  await expect.poll(() => snapshots).toEqual([['a', 'b'], ['a']]);
+  await expect(page.getByRole('button', { name: '恢复上一版来源' })).toBeEnabled();
+  await expect(b).not.toBeChecked();
+  await expect(words).toHaveValue('编辑中的词');
+  settings.source_revision = '外部版本';
+  await b.press('Enter');
+  await page.clock.fastForward(500);
+  await expect(page.getByRole('alert')).toContainText('来源版本已更改');
+  await a.press('Space');
+  await page.clock.fastForward(1000);
+  expect(snapshots).toHaveLength(3);
+  await page.getByRole('button', { name: '重新读取来源' }).press('Enter');
+  await expect(a).toBeChecked();
+  await expect(b).not.toBeChecked();
+  await expect(words).toHaveValue('编辑中的词');
+  await page.route(
+    '**/api/v1/news/trendradar-settings',
+    (r) => r.fulfill({ status: 503, json: { error: '暂时无法确认保存结果。' } }),
+    { times: 1 },
+  );
+  await b.press('Enter');
+  await page.clock.fastForward(500);
+  await expect(page.getByRole('alert')).toContainText('暂时无法确认保存结果');
+  await expect(page.getByRole('button', { name: '重试保存' })).toBeEnabled();
+  // Returning to the last known selection still needs a write after a missing acknowledgement.
+  await b.press('Enter');
+  await page.clock.fastForward(500);
+  await expect.poll(() => snapshots.length).toBe(4);
+  await expect(page.getByRole('button', { name: '恢复上一版来源' })).toBeEnabled();
+  await b.press('Enter');
+  await page.getByRole('link', { name: '返回设置' }).press('Enter');
+  await expect(page).toHaveURL(/\/settings$/);
+  expect(snapshots).toEqual([['a', 'b'], ['a'], ['a', 'b'], ['a'], ['a', 'b']]);
+});
+
+test('移出最后一台已选设备后推送暂停，返回时焦点回到管理入口', async ({ page }) => {
+  await feed(page, false);
+  let removed = false;
+  await page.route('**/api/v1/news-push', (r) =>
+    r.fulfill({
+      json: {
+        settings: {
+          enabled: !removed,
+          devices: removed ? [] : [7],
+          categories: ['macro'],
+          industries: [],
+        },
+        devices: removed ? [] : [{ id: 7, label: '旧电脑', active: 0, inactive_reason: 'manual' }],
+        categories: [{ id: 'macro', name: '宏观' }],
+        industries: [],
+        backlog: 0,
+        history: [],
+      },
+    }),
+  );
+  await page.route('**/api/v1/push/subscriptions/7', (r) => {
+    expect(r.request().postDataJSON()).toEqual({ action: 'remove' });
+    removed = true;
+    return r.fulfill({ json: { ok: true } });
+  });
+  await page.goto('./news/push');
+  await page.route('**/api/v1/status', (r) =>
+    r.fulfill({
+      json: {
+        devices: removed ? [] : [{ id: 7, label: '旧电脑', active: 0, inactive_reason: 'manual' }],
+        vapid_public_key: '',
+      },
+    }),
+  );
+  const manager = page.getByRole('link', { name: '通知设备管理' });
+  await manager.press('Enter');
+  await page.getByRole('button', { name: '移出列表：旧电脑' }).press('Enter');
+  await expect(page.getByText('尚未连接任何设备。')).toBeVisible();
+  await page.getByRole('link', { name: '返回报道关注与推送' }).press('Enter');
+  await expect(page.getByRole('switch')).not.toBeChecked();
+  await expect(manager).toBeFocused();
+  await expect(page.getByRole('region', { name: '接收设备' })).toHaveCount(0);
+  await expect(
+    page
+      .getByRole('region', { name: '其他', exact: true })
+      .getByRole('link', { name: '报道通知记录' }),
+  ).toBeVisible();
+});
+
+test('手机设置详情按标题实际遮挡比例显示顶栏页名，滚回与切页时复位', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 450 });
+  await feed(page, false);
+  await page.route('**/api/v1/news-push', (r) => r.fulfill({ json: { history: [] } }));
+  await page.goto('./settings/appearance');
+  const title = page.getByRole('heading', { name: '阅读与外观', level: 1 });
+  const bar = page.getByRole('banner').locator('.phone-settings-title');
+  await expect(bar).toHaveText('阅读与外观');
+  const heading = (await title.boundingBox())!;
+  const main = page.getByRole('main');
+  const top = (await main.boundingBox())!.y;
+  for (const part of [0, 0.25, 0.5, 1, 0.5, 0]) {
+    await main.evaluate(
+      (el, offset) => {
+        el.scrollTop = offset;
+      },
+      heading.y - top + heading.height * part,
+    );
+    await expect
+      .poll(async () => Number(await bar.evaluate((el) => getComputedStyle(el).opacity)))
+      .toBeCloseTo(part, 1);
+  }
+  const bounds = (await bar.boundingBox())!;
+  expect(bounds.x + bounds.width / 2).toBeCloseTo(195, 0);
+  await main.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(bar).toHaveCSS('opacity', '1');
+  await page.getByRole('button', { name: '返回设置' }).click();
+  await page.getByRole('link', { name: '报道通知记录' }).click();
+  await expect(bar).toHaveText('报道通知记录');
+  await expect(bar).toHaveCSS('opacity', '0');
+});
 
 for (const mobile of [false, true]) {
   test.describe(mobile ? '手机事件日历' : '桌面事件日历', () => {
@@ -952,6 +1180,1555 @@ for (const mobile of [false, true]) {
     test.use({
       viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 900 },
       hasTouch: mobile,
+    });
+    for (const reports of [true, false]) {
+      const label = reports ? '报道通知记录' : '事件提醒记录';
+      test(label + '可重试、刷新并从详情回到原记录', async ({ page }) => {
+        await feed(page, false);
+        const event = {
+          ...blankEvent(),
+          id: 'a'.repeat(32),
+          title: '公布数据',
+          start: '2026-11-30',
+          end: '2026-11-30',
+          precision: 'date',
+        };
+        await page.route('**/api/v1/calendar/' + event.id, (r) =>
+          r.fulfill({ json: { event, revisions: [] } }),
+        );
+        await page.route('**/api/v1/calendar/' + event.id + '/news-links?**', (r) =>
+          r.fulfill({ json: { items: [], next: 0 } }),
+        );
+        const api = '**/api/v1/' + (reports ? 'news-push' : 'reminders');
+        let hasHistory = false;
+        const records = Array.from({ length: 18 }, (_, i) => ({
+          id: i + 1,
+          label: '阅读设备',
+          title: '第 ' + (i + 1) + ' 条记录',
+          body: '推送正文',
+          status: 'accepted',
+          accepted_at: 1795000001,
+          received_at: 1795000002,
+          clicked_at: 1795000003,
+          error: '',
+          ...(reports
+            ? { news_id: i ? 3 : null, reason: '规则重要', version: 2, created: 1795000000 }
+            : { event_id: event.id, scheduled_at: 1795000000 }),
+        }));
+        await page.route(api, (r) => r.fulfill({ json: { history: hasHistory ? records : [] } }));
+        await page.route(
+          api,
+          (r) => r.fulfill({ status: 503, json: { error: '暂时无法读取记录' } }),
+          { times: 1 },
+        );
+        await page.goto('./settings');
+        const entry = page
+          .getByRole('region', { name: '通知与提醒' })
+          .getByRole('link', { name: label });
+        if (mobile) await entry.tap();
+        else await entry.press('Enter');
+        const heading = page.getByRole('heading', { name: label, level: 1 });
+        await expect(heading).toBeFocused();
+        await expect(
+          page.getByRole('main').getByText(label, { exact: true }).filter({ visible: true }),
+        ).toHaveCount(1);
+        const breadcrumb = page.getByRole('navigation', { name: '面包屑' });
+        if (mobile) await expect(breadcrumb).toBeHidden();
+        else await expect(breadcrumb.getByRole('heading', { name: label })).toBeVisible();
+        await expect(page.getByRole('alert')).toContainText('暂时无法读取记录');
+        await page.getByRole('button', { name: '重试' }).press('Enter');
+        await expect(
+          page.getByText(reports ? '尚无报道通知。' : '还没有事件提醒记录。'),
+        ).toBeVisible();
+        hasHistory = true;
+        const refresh = page.getByRole('button', { name: '刷新' + label });
+        await refresh.click();
+        const row = page.getByRole('listitem').filter({ hasText: '第 12 条记录' });
+        const link = row.getByRole('link', { name: '第 12 条记录' });
+        await expect(row).toContainText('已点击');
+        const cells = page.getByRole('listitem').locator('.var-cell');
+        await expect(cells).toHaveCount(records.length);
+        const dividers = await cells.evaluateAll((items) =>
+          items.map((item) => {
+            const line = getComputedStyle(item, '::after');
+            if (line.content === 'none') return 'none';
+            const bounds = item.getBoundingClientRect();
+            const content = item.querySelector('.var-cell__content')!.getBoundingClientRect();
+            return bounds.left + parseFloat(line.left) === content.left &&
+              bounds.right - parseFloat(line.right) === content.right
+              ? 'aligned'
+              : 'inset';
+          }),
+        );
+        expect(dividers).toEqual([...Array(records.length - 1).fill('aligned'), 'none']);
+        await expect(row).toContainText('设备回执');
+        if (reports) {
+          await expect(page.getByText('原报道已按保留期清理', { exact: false })).toBeVisible();
+          await expect(page.getByRole('link', { name: '第 1 条记录', exact: true })).toHaveCount(0);
+        }
+        await page.route(api, (r) => r.fulfill({ status: 503, json: { error: '刷新暂时失败' } }), {
+          times: 1,
+        });
+        await refresh.click();
+        await expect(page.getByRole('alert')).toContainText('刷新暂时失败');
+        await expect(link).toBeAttached();
+        await link.scrollIntoViewIfNeeded();
+        const top = (await link.boundingBox())!.y;
+        if (mobile) await link.tap();
+        else await link.press('Enter');
+        await expect(
+          page.getByRole('heading', { name: reports ? '报道 3' : event.title, exact: true }),
+        ).toBeVisible();
+        if (!reports)
+          await page.route(api, (r) => r.fulfill({ status: 503, json: { error: '读取超时' } }), {
+            times: 1,
+          });
+        if (mobile) await page.getByRole('button', { name: '返回' + label }).tap();
+        else await page.goBack();
+        if (!reports) await page.getByRole('button', { name: '重试' }).press('Enter');
+        await expect(link).toBeFocused();
+        await expect.poll(async () => (await link.boundingBox())?.y).toBeCloseTo(top, 0);
+        await page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }).click();
+        await expect(entry).toBeFocused();
+      });
+    }
+
+    test('开发者功能可安排测试、独立记录实际显示，切页核对采集与资源后返回原入口', async ({
+      page,
+    }) => {
+      await feed(page);
+      const sample = structuredClone(diagnosticSample);
+      await page.route('**/api/v1/news/source-health', (r) =>
+        r.fulfill({
+          json: {
+            collection_enabled: true,
+            trendradar_enabled: true,
+            server_time: sample.server_time,
+            read_success: sample.server_time,
+            warnings: [],
+            sources: [],
+          },
+        }),
+      );
+      let reads = 0;
+      let queues = 0;
+      await page.route('**/api/v1/status', (r) => {
+        reads++;
+        return r.fulfill({ json: sample });
+      });
+      await page.route(
+        '**/api/v1/status',
+        (r) => r.fulfill({ status: 503, json: { error: '暂时无法读取诊断' } }),
+        { times: 1 },
+      );
+      await page.route('**/api/v1/push/tests', (r) => {
+        queues++;
+        expect(r.request().method()).toBe('POST');
+        expect(r.request().postDataJSON()).toEqual({
+          device_id: 3,
+          scenario: 'reconnect',
+          delay_seconds: 60,
+        });
+        return r.fulfill({ status: 201, json: { id: 13, due: 1796205660 } });
+      });
+      await page.route('**/api/v1/push/results/12', (r) => {
+        expect(r.request().postDataJSON()).toEqual({ result: 'not_seen' });
+        sample.deliveries[0].manual_result = 'not_seen';
+        return r.fulfill({ json: { ok: true } });
+      });
+      await page.route(
+        '**/api/v1/push/results/12',
+        (r) => r.fulfill({ status: 503, json: { error: '暂时无法保存观察' } }),
+        { times: 1 },
+      );
+      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
+      const select = async (label: string, value: string) => {
+        await activate(page.getByRole('button', { name: new RegExp('^' + label + '，') }));
+        await activate(page.getByRole('button', { name: value, exact: true }));
+      };
+      await page.goto('./settings');
+      const entry = page.getByRole('link', { name: '开发者功能', exact: true });
+      await expect(entry.getByText('开发者功能', { exact: true })).toBeVisible();
+      await activate(entry);
+      await expect(page).toHaveURL(/\/verification\/push$/);
+      await expect(page.getByRole('heading', { name: '开发者功能', exact: true })).toBeVisible();
+      await expect(page.getByRole('alert')).toContainText('暂时无法读取诊断');
+      await activate(page.getByRole('button', { name: '重试' }));
+      const send = page.getByRole('button', { name: '发送测试提醒' });
+      await expect(send).toBeDisabled();
+      const form = page.getByRole('region', { name: '发送测试提醒' });
+      const fields = form.locator('.var-field-decorator__controller');
+      await expect(fields).toHaveCount(3);
+      const theme = mobile ? 'dark' : 'light';
+      await page.emulateMedia({ colorScheme: theme });
+      const fill = await paletteColor(page, theme, 'surface-container-highest');
+      for (const field of await fields.all())
+        await expect(field).toHaveCSS('background-color', fill);
+      await expect(form.locator('.var-card__floater')).not.toHaveCSS('background-color', fill);
+      await select('接收设备', '演示手机');
+      await select('测试场景', '断网后恢复');
+      await select('发送延迟', '60 秒');
+      const devices = page.getByRole('link', { name: '通知设备管理' });
+      await activate(devices);
+      await expect(page.getByRole('heading', { name: '已连接设备' })).toBeVisible();
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回开发者功能' }));
+      await expect(devices).toBeFocused();
+      await expect(page.getByRole('button', { name: '测试场景，断网后恢复' })).toBeVisible();
+      await activate(send);
+      await expect(page.getByRole('status').filter({ hasText: '测试提醒已排队' })).toBeVisible();
+      expect(queues).toBe(1);
+      const row = page.getByRole('listitem').filter({ hasText: '#12' });
+      await expect(row).toContainText('服务已接受');
+      await expect(row.getByText('设备接收', { exact: true }).locator('..')).toHaveText(
+        '设备接收—',
+      );
+      const observe = row.getByRole('button', { name: '记录第 12 条未看到通知' });
+      await activate(observe);
+      await expect(row.getByRole('alert')).toContainText('暂时无法保存观察');
+      const before = reads;
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect.poll(() => reads).toBeGreaterThan(before);
+      await expect(row.getByRole('alert')).toBeVisible();
+      await activate(observe);
+      await expect(row).toContainText('实际显示 · 未看到通知');
+      const source = page.getByRole('tab', { name: '采集时效' });
+      if (mobile) await source.tap();
+      else await page.getByRole('tab', { name: '通知送达' }).press('ArrowRight');
+      await expect(source).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('region', { name: '近七天入库时效' })).toContainText(
+        '48 秒 / 121 秒',
+      );
+      await expect(page.getByText('样例来源读取超时')).toBeVisible();
+      const channels = page.getByRole('link', { name: '采集通道状态' });
+      await activate(channels);
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回开发者功能' }));
+      await expect(channels).toBeFocused();
+      if (mobile) await page.getByRole('tab', { name: '资源共存' }).tap();
+      else await source.press('End');
+      await expect(page.getByRole('region', { name: '最近资源采样' })).toContainText('40.0 MiB');
+      await page.reload();
+      await expect(page.getByRole('tab', { name: '资源共存' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      await page.goBack();
+      await expect(source).toHaveAttribute('aria-selected', 'true');
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await expect(entry).toBeFocused();
+      sample.devices[0].active = 0;
+      sample.devices[1].active = 0;
+      sample.resources = [];
+      sample.collection_enabled = false;
+      await page.goto('./verification/');
+      await expect(send).toBeDisabled();
+      await expect(page.getByText(/暂无可用设备/)).toBeVisible();
+      await activate(source);
+      await expect(page.getByText('当前服务未开启来源采样。')).toBeVisible();
+      await activate(page.getByRole('tab', { name: '资源共存' }));
+      await expect(page.getByText('尚无资源采样。')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+    });
+
+    test('AI 解读记录逐层返回到原行，历史链接保留完整输入、引用和调用费用', async ({ page }) => {
+      await feed(page);
+      const overview = '**/api/v1/ai';
+      const detail = '**/api/v1/ai/analyses/' + historyJob.id;
+      const url = './settings/ai-history';
+      const title = historyJob.evidence[0].title;
+      let empty = true;
+      let running = true;
+      await page.route(overview, (r) =>
+        r.fulfill({
+          json: {
+            recent: empty
+              ? []
+              : [{ ...historyJob, status: running ? 'running' : 'succeeded', title }],
+          },
+        }),
+      );
+      await page.route(
+        overview,
+        (r) => r.fulfill({ status: 503, json: { error: '记录暂不可用' } }),
+        { times: 1 },
+      );
+      await page.route(detail, (r) =>
+        r.fulfill({
+          json: running
+            ? { ...historyJob, status: 'running', result: null, completed: 0 }
+            : historyJob,
+        }),
+      );
+      await page.route(detail, (r) => r.fulfill({ status: 503, json: { error: '详情读取失败' } }), {
+        times: 1,
+      });
+      const activate = (control: Locator) => (mobile ? control.tap() : control.press('Enter'));
+      await page.goto('./settings');
+      const entry = page.getByRole('link', { name: 'AI 解读记录' });
+      await activate(entry);
+      await expect(page.getByRole('alert')).toContainText('记录暂不可用');
+      await activate(page.getByRole('button', { name: '重试' }));
+      await expect(page.getByText(/尚无解读任务/)).toBeVisible();
+      empty = false;
+      await activate(page.getByRole('button', { name: '刷新解读记录' }));
+      const row = page.getByRole('link', { name: new RegExp(title) });
+      await activate(row);
+      const box = page.getByRole('dialog');
+      await expect(box.getByRole('alert')).toContainText('详情读取失败');
+      await activate(box.getByRole('button', { name: '重试' }));
+      await expect(box.getByRole('status')).toContainText('正在解读');
+      running = false;
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(box.getByRole('status')).toContainText('解读已完成');
+      await expect(box.getByText(/来源已修订/)).toBeVisible();
+      const cite = box.getByRole('listitem').getByRole('button', { name: '查看引用 e1' });
+      await activate(cite);
+      await expect(box.locator('mark')).toBeFocused();
+      await expect(box.locator('mark')).toHaveText('有效样本增至 120 份');
+      await expect(box.getByText(/此段保存在模型输入中/)).toBeVisible();
+      await expect(box.getByText(/输入已按长度截取/)).toBeVisible();
+      if (mobile) await page.goBack();
+      else await page.keyboard.press('Escape');
+      await expect(cite).toBeFocused();
+      const fees = box.getByRole('button', { name: '调用与费用记录' });
+      await activate(fees);
+      await expect(box.getByText(/用量估算 ¥0.0019/)).toBeVisible();
+      await activate(box.getByRole('button', { name: '返回解读' }));
+      await expect(fees).toBeFocused();
+      await activate(box.getByRole('button', { name: '关闭', exact: true }));
+      await expect(row).toBeFocused();
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await expect(entry).toBeFocused();
+      empty = true;
+      await page.goto(url + '/?record=' + historyJob.id + '&panel=ai-sources&item=1.1');
+      await expect(box.locator('mark')).toBeFocused();
+      await page.reload();
+      await expect(box.locator('mark')).toBeFocused();
+      await activate(box.getByRole('button', { name: '返回解读' }));
+      await expect(box.getByRole('heading', { name: title })).toBeVisible();
+      await activate(box.getByRole('button', { name: '关闭', exact: true }));
+      await expect(page.getByText(/尚无解读任务/)).toBeVisible();
+      await expect(page).toHaveURL(/\/settings\/ai-history\/$/);
+    });
+
+    test('AI 设置与预算合并开关改动，刷新保留草稿，失败可重试', async ({ page }) => {
+      await feed(page);
+      await page.clock.install({ time: '2026-12-02T08:00:00Z' });
+      const data = {
+        configured: true,
+        settings: { enabled: false, automatic: false },
+        model: '演示模型',
+        price_version: '演示价格',
+        prices_valid_until: '2027-01-01',
+        month: '2026-12',
+        budget_nano: 30e9,
+        estimated_nano: 2e9,
+        reserved_nano: 0.5e9,
+        remaining_nano: 27.5e9,
+        probe_nano: 0.1e9,
+        queued: 2,
+        not_before: Date.parse('2026-12-02T09:00:00Z') / 1000,
+        recent: [],
+      };
+      let failedRead = false;
+      let failedWrite = false;
+      let release!: () => void;
+      const firstWrite = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const requests: (typeof data.settings)[] = [];
+      await page.route('**/api/v1/ai', (r) =>
+        failedRead
+          ? r.fulfill({ status: 503, json: { error: '用量暂时不可用' } })
+          : r.fulfill({ json: data }),
+      );
+      await page.route('**/api/v1/ai/settings', async (r) => {
+        expect(r.request().method()).toBe('PUT');
+        const change = r.request().postDataJSON() as typeof data.settings;
+        requests.push(change);
+        if (requests.length === 1) await firstWrite;
+        if (failedWrite) return r.fulfill({ status: 503, json: { error: '保存响应未知' } });
+        data.settings = change;
+        data.not_before = 0;
+        return r.fulfill({ json: change });
+      });
+      await page.goto('./settings');
+      const entry = page.getByRole('link', { name: 'AI 设置与预算' });
+      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
+      await activate(entry);
+      const main = page.getByRole('switch', { name: '启用 AI 解读' });
+      const auto = page.getByRole('switch', { name: '自动解读新的重要报道' });
+      const toggle = (el: Locator) =>
+        mobile ? el.tap() : el.locator('[tabindex="0"]').press('Space');
+      const budget = page.getByRole('region', { name: '本月预算' });
+      await expect(budget).toContainText('本月可用 ¥27.5000');
+      await expect(budget).toContainText('模型调用暂缓至');
+      await activate(budget.getByRole('button', { name: '预算如何计算' }));
+      await expect(budget.getByText(/实际扣费以账户账单为准/)).toBeVisible();
+      await page.clock.pauseAt('2026-12-02T08:01:00Z');
+      await toggle(main);
+      await toggle(auto);
+      await page.clock.fastForward(499);
+      expect(requests).toEqual([]);
+      await page.clock.fastForward(1);
+      await expect.poll(() => requests).toEqual([{ enabled: true, automatic: true }]);
+      await toggle(auto);
+      await page.clock.fastForward(500);
+      expect(requests).toHaveLength(1);
+      release();
+      await expect.poll(() => data.settings).toEqual({ enabled: true, automatic: false });
+      await expect(budget).not.toContainText('模型调用暂缓至');
+      failedWrite = true;
+      await toggle(auto);
+      await page.clock.fastForward(501);
+      const saveError = page.getByRole('alert').filter({ hasText: '保存响应未知' });
+      await expect(saveError).toBeVisible();
+      failedRead = true;
+      await activate(budget.getByRole('button', { name: '刷新用量' }));
+      await expect(page.getByRole('alert').filter({ hasText: '用量暂时不可用' })).toBeVisible();
+      failedRead = false;
+      await page.clock.fastForward(30_000);
+      await expect(page.getByText(/用量暂时不可用/)).toHaveCount(0);
+      await expect(auto).toBeChecked();
+      await expect(saveError).toBeVisible();
+      failedWrite = false;
+      await activate(saveError.getByRole('button', { name: '重试' }));
+      await expect.poll(() => data.settings.automatic).toBe(true);
+      await page.clock.resume();
+      await page.reload();
+      await expect(auto).toBeChecked();
+      data.configured = false;
+      await activate(budget.getByRole('button', { name: '刷新用量' }));
+      await expect(page.getByText(/服务端密钥或价格配置未就绪/)).toBeVisible();
+      await toggle(main);
+      await expect(main).toBeDisabled();
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await expect(entry).toBeFocused();
+      expect(data.settings).toEqual({ enabled: false, automatic: true });
+      await page.goto('./ai/');
+      await expect(main).toBeDisabled();
+      await expect(budget).toBeVisible();
+    });
+
+    test('日历官方来源区分同步和快照，ICS 先预览再确认，冲突可重新预览', async ({ page }) => {
+      await feed(page);
+      let reads = 0;
+      let unavailable = false;
+      let conflict = true;
+      let imported = false;
+      let releaseConfirm!: () => void;
+      const confirmationPending = new Promise<void>((resolve) => {
+        releaseConfirm = resolve;
+      });
+      const posts: string[] = [];
+      const input = {
+        name: '演示.ics',
+        mimeType: 'text/calendar',
+        buffer: Buffer.from('本地 ICS 字节'),
+      };
+      const date = { start: '2026-12-08', end: '2026-12-08', precision: 'date' };
+      const snapshot = {
+        id: 'table',
+        format: 'release-table',
+        year: 2026,
+        active_entries: 2,
+        reviewed_at: 1795000000,
+        coverage_end: '2026-12-31',
+        url: 'https://www.bls.gov/schedule/',
+      };
+      await page.route('**/api/v1/calendar?**', (r) => {
+        reads++;
+        return unavailable
+          ? r.fulfill({ status: 503, json: { error: '暂时无法读取日历来源' } })
+          : r.fulfill({
+              json: {
+                events: [],
+                sync_enabled: false,
+                sources: [
+                  {
+                    id: 'bls',
+                    name: 'BLS',
+                    url: snapshot.url,
+                    error: '同步请求失败',
+                    last_success: 0,
+                    snapshots: [
+                      snapshot,
+                      { ...snapshot, id: 'unused', active_entries: 0 },
+                      ...(imported
+                        ? [
+                            {
+                              ...snapshot,
+                              id: 'uploaded',
+                              format: 'ics',
+                              active_entries: 1,
+                              imported_at: 1795000001,
+                            },
+                          ]
+                        : []),
+                    ],
+                  },
+                ],
+              },
+            });
+      });
+      await page.route('**/api/v1/calendar-imports/bls*', async (r) => {
+        const token = new URL(r.request().url()).searchParams.get('confirm') ?? '';
+        posts.push(token);
+        expect(r.request().method()).toBe('POST');
+        expect(r.request().postDataBuffer()).toEqual(input.buffer);
+        if (token && conflict) {
+          conflict = false;
+          return r.fulfill({ status: 409, json: { error: '版本冲突' } });
+        }
+        if (imported) return r.fulfill({ json: { already_imported: true } });
+        if (token) {
+          await confirmationPending;
+          imported = true;
+        }
+        return r.fulfill({
+          json: {
+            token: conflict ? 'first' : 'second',
+            unchanged: 1,
+            stale: 2,
+            changes: [
+              {
+                action: 'reschedule',
+                title: '发布日程',
+                status: 'rescheduled',
+                previous_status: 'scheduled',
+                before: { ...date, start: '2026-12-07', end: '2026-12-07' },
+                after: date,
+              },
+            ],
+          },
+        });
+      });
+      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
+      await page.goto('./settings');
+      const entry = page.getByRole('link', { name: '日历官方来源' });
+      await activate(entry);
+      const source = page.getByRole('button', { name: /^BLS.*同步失败/ });
+      await activate(source);
+      await expect(page.getByRole('link', { name: '下载核对时的事件摘录' })).toHaveCount(1);
+      for (const name of ['查看来源原文', '下载核对时的事件摘录', '查看官方发布页']) {
+        await expect(page.getByRole('link', { name })).toHaveCSS('text-decoration-line', 'none');
+      }
+      await expect(page.getByText('最近成功 尚无记录')).toBeVisible();
+      const upload = page.getByRole('button', { name: '选择 ICS 文件' });
+      async function selectFile(file = input) {
+        const [picker] = await Promise.all([page.waitForEvent('filechooser'), activate(upload)]);
+        await picker.setFiles(file);
+      }
+      await selectFile({ ...input, buffer: Buffer.alloc(2 * 1024 * 1024 + 1) });
+      await expect(page.getByRole('alert').filter({ hasText: '文件超过 2 MiB' })).toBeFocused();
+      expect(posts).toEqual([]);
+      await selectFile();
+      const popup = page.getByRole('dialog', { name: 'BLS 日历导入预览' });
+      const heading = popup.getByRole('heading', { name: '导入预览 · 演示.ics' });
+      await expect(heading).toBeFocused();
+      await expect(popup.getByText('原定 2026-12-07 · 仅日期')).toBeVisible();
+      await expect(popup.getByText('改为 2026-12-08 · 仅日期')).toBeVisible();
+      await page.keyboard.press('Tab');
+      await expect(popup.getByRole('button', { name: '确认导入 1 项' })).toBeFocused();
+      unavailable = true;
+      const readsBeforeRefresh = reads;
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect.poll(() => reads).toBeGreaterThan(readsBeforeRefresh);
+      await expect(popup.getByRole('button', { name: '确认导入 1 项' })).toBeFocused();
+      await activate(popup.getByRole('button', { name: '放弃本次导入' }));
+      await expect(upload).toBeFocused();
+      await expect(
+        page.getByRole('alert').filter({ hasText: '暂时无法读取日历来源' }),
+      ).toBeVisible();
+      unavailable = false;
+      await activate(page.getByRole('button', { name: '重试', exact: true }));
+      await expect(source).toHaveAttribute('aria-expanded', 'true');
+      await selectFile();
+      await expect(heading).toBeFocused();
+      if (mobile) await page.goBack();
+      else await page.keyboard.press('Escape');
+      await expect(upload).toBeFocused();
+      await expect(popup).toBeHidden();
+      await selectFile();
+      const confirm = popup.getByRole('button', { name: '确认导入 1 项' });
+      await activate(confirm);
+      await expect(popup.getByRole('alert').filter({ hasText: '请重新预览' })).toBeFocused();
+      await expect(confirm).toHaveCount(0);
+      await activate(popup.getByRole('button', { name: '重新预览' }));
+      const before = reads;
+      await activate(confirm);
+      await expect.poll(() => posts.at(-1)).toBe('second');
+      await page.keyboard.press('Escape');
+      await expect(popup.getByRole('button', { name: '放弃本次导入' })).toBeDisabled();
+      releaseConfirm();
+      await expect(page.getByText('已导入 1 项事件变更。')).toBeVisible();
+      await expect(popup).toBeHidden();
+      await expect(upload).toBeFocused();
+      await expect.poll(() => reads).toBeGreaterThan(before);
+      await expect(page.getByRole('link', { name: '下载已导入的 ICS' })).toHaveAttribute(
+        'href',
+        '/finevent/api/v1/calendar-snapshots/uploaded',
+      );
+      await expect(source).toHaveAttribute('aria-expanded', 'true');
+      await selectFile();
+      await expect(page.getByText('此文件已导入。')).toBeVisible();
+      await page.goForward();
+      await expect(popup.getByText('请重新选择 ICS 文件以预览变更。')).toBeFocused();
+      await expect(confirm).toHaveCount(0);
+      await activate(popup.getByRole('button', { name: '关闭预览' }));
+      await expect(upload).toBeFocused();
+      expect(posts).toEqual(['', '', '', 'first', '', 'second', '']);
+      await page.reload();
+      await expect(source).toBeVisible();
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await expect(entry).toBeFocused();
+      await page.goto('./calendar');
+      const link = page.getByRole('link', { name: '查看官方来源与核对时间' });
+      await expect(link).toHaveCSS('text-decoration-line', 'none');
+      await activate(link);
+      await expect(page).toHaveURL(/settings\/calendar-sources$/);
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回财经日历' }));
+      await expect(link).toBeFocused();
+    });
+
+    test('采集通道状态与独立故障记录：按来源进入、连续触底加载、重试与返回', async ({ page }) => {
+      await page.clock.install();
+      await feed(page, false);
+      const stamp = 1796100000;
+      let reads = 0;
+      let channelReads = 0;
+      let failHealth = true;
+      let failMore = true;
+      const queries: URLSearchParams[] = [];
+      await page.route('**/api/v1/news/meta', (r) => {
+        channelReads++;
+        return r.fulfill({
+          json: {
+            collection_enabled: false,
+            trendradar_enabled: true,
+            server_time: stamp,
+            channels: [
+              {
+                id: 'trendradar',
+                last_attempt: stamp,
+                last_success: stamp,
+                success: true,
+                gap: '轮次缺口',
+                gap_at: stamp - 3600,
+              },
+            ],
+          },
+        });
+      });
+      const sample = {
+        last_attempt: stamp,
+        last_failure: stamp - 1800,
+        recovered_at: stamp,
+        last_success: stamp,
+        stale: false,
+      };
+      await page.route('**/api/v1/news/source-health', (r) => {
+        reads++;
+        return failHealth
+          ? r.fulfill({ status: 503, json: { error: '状态读取暂时失败' } })
+          : r.fulfill({
+              json: {
+                collection_enabled: true,
+                trendradar_enabled: true,
+                config_known: true,
+                latest_cycle: stamp,
+                history_since: stamp - 7200,
+                read_success: stamp,
+                warnings: [],
+                sources: [
+                  { ...sample, id: 'cls-hot', state: 'healthy' },
+                  { ...sample, id: 'v2ex', state: 'failed', recovered_at: 0 },
+                  { ...sample, id: 'zhihu', state: 'healthy' },
+                  { ...sample, id: 'wallstreetcn-hot', state: 'healthy' },
+                  { ...sample, id: 'weibo', state: 'healthy' },
+                ],
+              },
+            });
+      });
+      await page.route('**/api/v1/news/source-failures?**', (r) => {
+        const query = new URL(r.request().url()).searchParams;
+        queries.push(query);
+        if (query.has('before') && failMore)
+          return r.fulfill({ status: 503, json: { error: '更早记录暂时不可用' } });
+        const row = {
+          id: 2,
+          source: 'cls-hot',
+          at: stamp - 1800,
+          status: 'failed',
+          corrected: false,
+          recovered_at: stamp,
+        };
+        const all = !query.get('source');
+        const cursor = query.get('before');
+        const rows = Array.from({ length: 30 }, (_, i) => ({
+          ...row,
+          id: 90 - i,
+          at: stamp - i * 60,
+        }));
+        return r.fulfill({
+          json: {
+            items: all
+              ? []
+              : query.has('before')
+                ? cursor === 'older'
+                  ? [rows[29], ...rows.map((item) => ({ ...item, id: item.id - 30 }))]
+                  : [{ ...row, id: 1, at: stamp - 7200, corrected: true }]
+                : rows,
+            next: all || cursor === 'oldest' ? '' : cursor ? 'oldest' : 'older',
+          },
+        });
+      });
+      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
+      await page.goto('./settings');
+      const entry = page.getByRole('link', { name: '采集通道状态', exact: true });
+      await activate(entry);
+      await expect(page.getByRole('heading', { name: '采集通道状态', level: 1 })).toBeFocused();
+      await expect(page.getByText('TrendRadar 数据库导入', { exact: true })).toBeVisible();
+      await expect(page.getByRole('region', { name: '采集通道' }).getByRole('note')).toContainText(
+        '自动采集已关闭',
+      );
+      await expect(page.getByText(/历史缺口.*轮次缺口/)).toBeVisible();
+      await expect(page.getByRole('alert')).toContainText('状态读取暂时失败');
+      failHealth = false;
+      await activate(page.getByRole('button', { name: '刷新状态' }));
+      await expect(page.getByText('5 个启用来源 · 1 项需核查')).toBeVisible();
+      const row = page.getByRole('button', { name: /财联社热门.*最近采集成功/ });
+      await expect(row).toHaveCSS('border-radius', '0px');
+      const lastHeader = page
+        .getByRole('region', { name: 'TrendRadar 来源健康' })
+        .getByRole('button', { expanded: false })
+        .last();
+      await lastHeader.scrollIntoViewIfNeeded();
+      expect(
+        await lastHeader.evaluate((header) => {
+          const { left, right, bottom } = header.getBoundingClientRect();
+          return [left + 1, right - 2].every((x) =>
+            header.contains(document.elementFromPoint(x, bottom - 1)),
+          );
+        }),
+      ).toBe(true);
+      if (mobile) {
+        await row.scrollIntoViewIfNeeded();
+        const rect = (await row.boundingBox())!;
+        const touch = await page.context().newCDPSession(page);
+        await touch.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x: rect.x + 2, y: rect.y + rect.height / 2 }],
+        });
+        await expect(row).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+        await touch.detach();
+        await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await expect(row).toHaveAttribute('aria-expanded', 'false');
+      } else {
+        await page.getByRole('button', { name: '刷新状态' }).focus();
+        await page.keyboard.press('Tab');
+        await expect(row).toBeFocused();
+      }
+      await activate(row);
+      await expect(page.getByRole('term').filter({ hasText: '失败后首次成功' })).toBeVisible();
+      const second = page.getByRole('button', { name: /^V2EX/ });
+      const toggleSecond = () => (mobile ? second.tap() : second.press('Space'));
+      await toggleSecond();
+      await expect(second).toHaveAttribute('aria-expanded', 'true');
+      await expect(row).toHaveAttribute('aria-expanded', 'true');
+      await toggleSecond();
+      await expect(page.getByRole('button', { name: '查看V2EX故障记录' })).toHaveCount(0);
+      const counts = [reads, channelReads];
+      await page.clock.fastForward(31000);
+      await expect.poll(() => reads).toBeGreaterThan(counts[0]);
+      await expect.poll(() => channelReads).toBeGreaterThan(counts[1]);
+      await expect(row).toHaveAttribute('aria-expanded', 'true');
+      expect(queries).toHaveLength(0);
+      const sourceHistory = page.getByRole('button', { name: '查看财联社热门故障记录' });
+      await sourceHistory.scrollIntoViewIfNeeded();
+      // An animated panel can move between focusing the control and activating it.
+      const origin = await sourceHistory.evaluateHandle((button) => {
+        const point = { top: NaN };
+        button.addEventListener(
+          'click',
+          () => {
+            point.top = button.getBoundingClientRect().top;
+          },
+          { capture: true, once: true },
+        );
+        return point;
+      });
+      await activate(sourceHistory);
+      const sourceTop = await origin.evaluate((point) => point.top);
+      await origin.dispose();
+      const history = page.getByRole('region', { name: '故障与恢复记录' });
+      await expect(page).toHaveURL(/\/settings\/source-failures\?source=cls-hot$/);
+      await expect(page.getByRole('heading', { level: 1, name: '故障与恢复记录' })).toBeFocused();
+      const filter = history.getByRole('button', { name: /^故障来源，/ });
+      await expect(filter).toHaveAccessibleName('故障来源，财联社热门');
+      const records = history.getByRole('listitem');
+      await expect(records).toHaveCount(30);
+      expect(queries.length).toBe(1);
+      await records.last().scrollIntoViewIfNeeded();
+      await expect(history.getByRole('alert')).toContainText('更早记录暂时不可用');
+      await expect(records).toHaveCount(30);
+      failMore = false;
+      await activate(history.getByRole('button', { name: '重试' }));
+      await expect(records).toHaveCount(60);
+      await records.last().scrollIntoViewIfNeeded();
+      await expect(records).toHaveCount(61);
+      await expect(history.getByText(/上游已修订/)).toBeVisible();
+      expect(queries.map((query) => query.get('before'))).toEqual([
+        null,
+        'older',
+        'older',
+        'oldest',
+      ]);
+      await expect(history.getByText('已读到列表末尾')).toBeVisible();
+      await filter.focus();
+      await page.clock.fastForward(31000);
+      expect(queries.length).toBe(4);
+      await expect(filter).toBeFocused();
+      await activate(filter);
+      await activate(page.getByRole('button', { name: '全部来源', exact: true }));
+      await expect(history.getByText('当前保留范围内未见该筛选的异常记录。')).toBeVisible();
+      expect(queries.at(-1)?.get('source')).toBe('');
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回采集通道状态' }));
+      await expect(sourceHistory).toBeFocused();
+      await expect
+        .poll(async () =>
+          Math.abs(
+            (await sourceHistory.evaluate((button) => button.getBoundingClientRect().top)) -
+              sourceTop,
+          ),
+        )
+        .toBeLessThanOrEqual(1);
+      await expect(row).toHaveAttribute('aria-expanded', 'true');
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await expect(entry).toBeFocused();
+      const historyEntry = page.getByRole('link', { name: '故障与恢复记录', exact: true });
+      await activate(historyEntry);
+      await expect(filter).toHaveAccessibleName('故障来源，全部来源');
+      await page.reload();
+      await expect(history.getByText('当前保留范围内未见该筛选的异常记录。')).toBeVisible();
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await expect(historyEntry).toBeFocused();
+    });
+
+    test('TrendRadar 来源自动保存、关键词手动保存，折叠说明与冲突恢复保留草稿', async ({
+      page,
+    }) => {
+      await feed(page, false);
+      const original = '[WORD_GROUPS]\n能源';
+      const settings = {
+        sources: [{ id: 'cls', name: '财联社', enabled: true }],
+        keywords: original,
+        source_revision: 'a'.repeat(64),
+        keyword_revision: 'b'.repeat(64),
+        undo_sources: false,
+        undo_keywords: false,
+      };
+      const endpoint = '**/api/v1/news/trendradar-settings';
+      await page.route(endpoint, (route) => {
+        if (route.request().method() === 'PUT') {
+          const change = route.request().postDataJSON();
+          if (change.section === 'sources') {
+            expect(change.revision).toBe(settings.source_revision);
+            settings.sources[0].enabled = change.undo === true || change.value.includes('cls');
+            settings.source_revision = 'c'.repeat(64);
+            settings.undo_sources = true;
+          } else if (change.revision !== settings.keyword_revision) {
+            return route.fulfill({
+              status: 409,
+              json: { error: '配置已更改，请重新读取后再保存。' },
+            });
+          } else {
+            settings.keywords = change.undo ? '另一处已保存的词' : change.value;
+            settings.keyword_revision = 'e'.repeat(64);
+            settings.undo_keywords = true;
+          }
+        }
+        return route.fulfill({ json: settings });
+      });
+      await page.route(
+        endpoint,
+        (r) => r.fulfill({ status: 503, json: { error: '配置暂时不可用。' } }),
+        { times: 1 },
+      );
+      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
+      await page.goto('./settings');
+      const entry = page
+        .getByRole('region', { name: '来源状态' })
+        .getByRole('link', { name: 'TrendRadar 设置' });
+      await activate(entry);
+      await expect(page.getByRole('heading', { level: 1, name: 'TrendRadar 设置' })).toBeFocused();
+      await expect(page.getByRole('alert')).toContainText('配置暂时不可用');
+      await activate(page.getByRole('button', { name: '重试' }));
+      const words = page.getByRole('textbox', { name: '关键词规则' });
+      await expect(words).toHaveValue(original);
+      await expect(words).toHaveCSS('font-size', '14px');
+      const source = page.getByRole('checkbox', { name: '财联社' });
+      const keywords = page.getByRole('region', { name: '日报关键词' });
+      const saveWords = keywords.getByRole('button', { name: '保存关键词' });
+      const help = keywords.getByRole('button', { name: '关键词规则说明' });
+      const snackbar = page.locator('.var-snackbar').getByRole('status');
+      const undoSource = page.getByRole('button', { name: '恢复上一版来源' });
+      await expect(page.getByRole('button', { name: '保存来源' })).toHaveCount(0);
+      await expect(undoSource).toHaveClass(/var-button--small/);
+      await expect(undoSource.locator('.var-icon-history')).toBeVisible();
+      await expect(saveWords.locator('.var-icon-check')).toBeVisible();
+      await words.fill('利率\n银行');
+      await activate(source);
+      await expect(snackbar).toContainText('采集来源已保存');
+      expect(settings.keywords).toBe(original);
+      await expect(help).toHaveAttribute('aria-expanded', 'false');
+      await activate(help);
+      await expect(help).toHaveAttribute('aria-expanded', 'true');
+      await expect(keywords.getByRole('heading', { name: '示例' })).toBeVisible();
+      await expect(keywords.locator('pre code')).toHaveJSProperty(
+        'textContent',
+        '[GLOBAL_FILTER]\n广告\n\n[WORD_GROUPS]\n央行\n降息\n\n+芯片\n出口\n产能',
+      );
+      if (mobile) await help.tap();
+      else {
+        await help.press('Space');
+        await expect(help).toBeFocused();
+      }
+      await expect(help).toHaveAttribute('aria-expanded', 'false');
+      await expect(words).toHaveValue('利率\n银行');
+      settings.keyword_revision = 'd'.repeat(64);
+      settings.keywords = '另一处已保存的词';
+      await activate(saveWords);
+      await expect(keywords.getByRole('alert')).toContainText('配置已更改');
+      await expect(words).toHaveValue('利率\n银行');
+      await activate(keywords.getByRole('button', { name: '重新读取关键词' }));
+      await expect(words).toHaveValue('另一处已保存的词');
+      await expect(source).not.toBeChecked();
+      await words.fill('利率');
+      await activate(saveWords);
+      await expect(snackbar).toContainText('日报关键词已保存');
+      await activate(undoSource);
+      await expect(snackbar).toContainText('采集来源已恢复上一版');
+      await expect(source).toBeChecked();
+      await activate(keywords.getByRole('button', { name: '恢复上一版关键词' }));
+      await expect(snackbar).toContainText('日报关键词已恢复上一版');
+      await expect(words).toHaveValue('另一处已保存的词');
+      await page.reload();
+      await expect(words).toHaveValue('另一处已保存的词');
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await expect(entry).toBeFocused();
+    });
+
+    test('日历提醒校验和自动保存，计划与历史均可返回原入口', async ({ page }) => {
+      await feed(page, false);
+      let settings = {
+        enabled: false,
+        devices: [] as number[],
+        kinds: [] as string[],
+        fund_codes: [] as string[],
+        early_hours: 24,
+        late_minutes: 30,
+        date_previous: true,
+        date_same: true,
+        fund_end: false,
+      };
+      const event = {
+        ...blankEvent(),
+        id: 'a'.repeat(32),
+        title: '周五利率决议',
+        start: '2026-12-04',
+        end: '2026-12-04',
+      };
+      await page.route('**/api/v1/calendar/' + event.id, (r) =>
+        r.fulfill({ json: { event, revisions: [] } }),
+      );
+      await page.route('**/api/v1/calendar/' + event.id + '/news-links?**', (r) =>
+        r.fulfill({ json: { items: [], next: 0 } }),
+      );
+      await page.route('**/api/v1/reminders', (r) =>
+        r.fulfill({
+          json: {
+            settings,
+            devices: [{ id: 1, label: '演示平板', active: 1 }],
+            history: [],
+            watches: [{ event_id: event.id, enabled: 1, title: event.title }],
+            upcoming: settings.enabled
+              ? [
+                  {
+                    id: 8,
+                    event_id: event.id,
+                    title: event.title,
+                    status: 'queued',
+                    scheduled_at: 1796306400,
+                    label: '演示平板',
+                  },
+                ]
+              : [],
+          },
+        }),
+      );
+      await page.route('**/api/v1/reminders/settings', (r) => {
+        expect(r.request().method()).toBe('PUT');
+        settings = r.request().postDataJSON() as typeof settings;
+        return r.fulfill({ json: settings });
+      });
+      await page.route(
+        '**/api/v1/reminders/settings',
+        (r) => r.fulfill({ status: 503, json: { error: '保存超时' } }),
+        { times: 1 },
+      );
+      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
+      await page.goto('./settings');
+      const entry = page.getByRole('link', { name: '日历提醒设置', exact: true });
+      await activate(entry);
+      const master = page.getByRole('switch', { name: '开启日历自动提醒' });
+      const toggle = () =>
+        mobile ? master.tap() : master.locator('[tabindex="0"]').press('Space');
+      const records = page.getByRole('link', { name: '事件提醒记录' });
+      await expect(records).toBeVisible();
+      await expect(page.getByRole('region', { name: '关注范围' })).toHaveCount(0);
+      await toggle();
+      await expect(page.getByRole('region', { name: '接收设备' }).getByRole('status')).toHaveText(
+        '至少勾选一台设备接收通知。',
+      );
+      await expect(page.getByRole('heading', { name: '待发送计划' })).toHaveCSS(
+        'font-size',
+        '14px',
+      );
+      await expect(page.getByRole('region', { name: '只有日期的事件' })).toContainText(
+        '北京时间 09:00',
+      );
+      for (const textbox of await page
+        .locator('.reminder-fields input, .reminder-fields .var-field-decorator__placeholder')
+        .all())
+        await expect(textbox).toHaveCSS('font-size', '14px');
+      const codes = page.getByRole('textbox', { name: '关注基金代码' });
+      const early = page.getByRole('textbox', { name: /较早提醒/ });
+      await codes.fill('123');
+      await page.route('**/api/v1/status', (r) =>
+        r.fulfill({ json: { devices: [], vapid_public_key: '' } }),
+      );
+      const manager = page
+        .getByRole('region', { name: '其他', exact: true })
+        .getByRole('link', { name: '通知设备管理' });
+      await activate(manager);
+      await expect(page.getByText('尚未连接任何设备。')).toBeVisible();
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回日历提醒设置' }));
+      await expect(manager).toBeFocused();
+      await expect(codes).toHaveValue('123');
+      await activate(page.getByRole('checkbox', { name: '演示平板' }));
+      await expect(page.getByText(/请填写六位基金代码/)).toBeVisible();
+      await early.fill('169');
+      await codes.fill('123456，123456 000001');
+      await expect(page.getByText(/须为 0 至 168/)).toBeVisible();
+      await activate(page.getByRole('checkbox', { name: '货币政策日历' }));
+      await early.fill('0');
+      await expect(page.getByRole('alert')).toContainText('保存超时');
+      await activate(page.getByRole('button', { name: '刷新计划' }));
+      await expect(codes).toHaveValue('123456，123456 000001');
+      await activate(page.getByRole('alert').getByRole('button', { name: '重试' }));
+      const plan = page
+        .getByRole('region', { name: '待发送计划' })
+        .getByRole('link', { name: event.title });
+      await expect(plan).toBeVisible();
+      expect(settings).toMatchObject({
+        enabled: true,
+        devices: [1],
+        kinds: ['monetary'],
+        early_hours: 0,
+        fund_codes: ['123456', '000001'],
+      });
+      await activate(plan);
+      await expect(page.getByRole('heading', { name: event.title, exact: true })).toBeVisible();
+      await activate(page.getByRole('link', { name: '日历提醒设置', exact: true }));
+      await expect(plan).toBeFocused();
+      await activate(page.getByRole('button', { name: /单独调整关注的事件/ }));
+      const watch = page
+        .getByRole('region', { name: '单独调整关注的事件' })
+        .getByRole('link', { name: event.title });
+      await activate(watch);
+      if (mobile) await page.getByRole('button', { name: '返回日历提醒设置' }).tap();
+      else await page.goBack();
+      await expect(watch).toBeFocused();
+      await activate(records);
+      await expect(page.getByText('还没有事件提醒记录。')).toBeVisible();
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回日历提醒设置' }));
+      await expect(records).toBeFocused();
+      await page.reload();
+      await expect(codes).toHaveValue('123456、000001');
+      await early.fill('');
+      await toggle();
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await expect(entry).toBeFocused();
+      expect(settings).toMatchObject({ enabled: false, early_hours: 0 });
+      await page.goto('./calendar/events/' + event.id);
+      const preferences = page.getByRole('link', { name: '日历提醒设置', exact: true });
+      await activate(preferences);
+      await expect(records).toBeVisible();
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回事件详情' }));
+      await expect(preferences).toBeFocused();
+    });
+
+    test('报道推送自动保存，校验与重试保留选择，查看通知记录后返回原入口', async ({ page }) => {
+      await feed(page, false);
+      let settings = {
+        enabled: false,
+        categories: [] as string[],
+        industries: [] as string[],
+        devices: [] as number[],
+      };
+      const devices = [
+        { id: 4, label: '家中电脑', active: 1 },
+        { id: 8, label: '旧手机', active: 0 },
+      ];
+      let backlog = 0;
+      await page.route('**/api/v1/news-push', (r) =>
+        r.fulfill({
+          json: {
+            settings,
+            devices,
+            backlog,
+            enabled_at: 0,
+            history: [],
+            categories: [{ id: 'macro', name: '宏观' }],
+            industries: [{ id: 'bank', name: '银行' }],
+          },
+        }),
+      );
+      await page.route(
+        '**/api/v1/news-push',
+        (r) => r.fulfill({ status: 503, json: { error: '配置读取失败' } }),
+        { times: 1 },
+      );
+      await page.route('**/api/v1/news-push/settings', (r) => {
+        if (r.request().method() !== 'PUT') throw new Error('保存应使用 PUT');
+        const next = r.request().postDataJSON() as typeof settings;
+        if (next.enabled && !next.devices.length)
+          return r.fulfill({ status: 400, json: { error: '请先选择设备' } });
+        settings = next;
+        return r.fulfill({ json: settings });
+      });
+      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
+      await page.goto('./settings');
+      const entry = page.getByRole('link', { name: '报道关注与推送', exact: true });
+      await activate(entry);
+      await expect(page.getByRole('alert')).toContainText('配置读取失败');
+      await activate(page.getByRole('button', { name: '重试' }));
+      const toggle = page.getByRole('switch', { name: '开启报道推送' });
+      await expect(page.getByRole('checkbox')).toHaveCount(0);
+      await expect(
+        page.getByRole('region', { name: /接收设备|关注行业|关注类别|推送状态/ }),
+      ).toHaveCount(0);
+      const records = page
+        .getByRole('region', { name: '其他', exact: true })
+        .getByRole('link', { name: '报道通知记录' });
+      await expect(records).toBeVisible();
+      await expect(records.locator('i, svg')).toHaveCount(0);
+      if (mobile) await toggle.tap();
+      else {
+        await toggle.locator('[tabindex="0"]').focus();
+        await page.keyboard.press('Space');
+      }
+      await expect(toggle).toBeChecked();
+      const category = page.getByRole('checkbox', { name: '宏观' });
+      const industry = page.getByRole('checkbox', { name: '银行' });
+      const device = page.getByRole('checkbox', { name: '家中电脑' });
+      await activate(category);
+      await activate(industry);
+      await expect(page.getByRole('checkbox', { name: /旧手机/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: '保存推送设置' })).toHaveCount(0);
+      await expect(page.getByRole('region', { name: '接收设备' }).getByRole('status')).toHaveText(
+        '至少勾选一台设备接收通知。',
+      );
+      await page.route(
+        '**/api/v1/news-push/settings',
+        (r) => r.fulfill({ status: 503, json: { error: '连接暂时失败' } }),
+        { times: 1 },
+      );
+      await activate(device);
+      await expect(page.getByRole('alert')).toContainText('连接暂时失败');
+      backlog = 3;
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(page.getByText('待检查 3 条新增或修订记录。')).toBeVisible();
+      await expect(category).toBeChecked();
+      await expect(device).toBeChecked();
+      await activate(page.getByRole('alert').getByRole('button', { name: '重试' }));
+      await expect(page.getByText('报道推送已开启', { exact: true })).toBeVisible();
+      await expect(page.locator('footer.push-footer')).toContainText('待发送的报道通知会撤销');
+      await activate(records);
+      await expect(page.getByText('尚无报道通知。')).toBeVisible();
+      await page.goBack();
+      await expect(records).toBeFocused();
+      await expect(toggle).toBeChecked();
+      await expect(category).toBeChecked();
+      await expect(page.getByText('报道推送已开启', { exact: true })).toBeVisible();
+      expect(settings).toEqual({
+        enabled: true,
+        devices: [4],
+        categories: ['macro'],
+        industries: ['bank'],
+      });
+      await page.reload();
+      await expect(industry).toBeChecked();
+      await activate(page.getByRole('button', { name: '推送规则', exact: true }));
+      await expect(page.getByText(/只处理近 30 分钟/)).toBeVisible();
+      if (mobile) await toggle.tap();
+      else await toggle.locator('[tabindex="0"]').press('Space');
+      await expect(page.locator('footer.push-footer')).toHaveCount(0);
+      await expect(records).toBeVisible();
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await expect(entry).toBeFocused();
+      expect(settings.enabled).toBe(false);
+    });
+
+    test('从报道推送进入设备管理，连接、停用、恢复和移出设备，返回保留关注草稿', async ({
+      page,
+    }) => {
+      await feed(page, false);
+      let active = 0;
+      let registered = false;
+      let settings = {
+        enabled: false,
+        devices: [] as number[],
+        categories: [] as string[],
+        industries: [] as string[],
+      };
+      await page.route('**/api/v1/news-push/settings', (r) => {
+        settings = r.request().postDataJSON() as typeof settings;
+        return r.fulfill({ json: settings });
+      });
+      await page.addInitScript((reuseSubscription) => {
+        let attempts = 0;
+        const subscription = {
+          endpoint: 'https://example.invalid/demo',
+          toJSON: () => ({ keys: {} }),
+        };
+        Object.defineProperty(Notification, 'requestPermission', {
+          value: () => Promise.resolve(++attempts === 1 ? 'denied' : 'granted'),
+        });
+        Object.defineProperty(navigator.serviceWorker, 'ready', {
+          value: Promise.resolve({
+            pushManager: {
+              getSubscription: () => Promise.resolve(reuseSubscription ? subscription : null),
+              subscribe: ({
+                userVisibleOnly,
+                applicationServerKey,
+              }: PushSubscriptionOptionsInit) => {
+                if (
+                  reuseSubscription ||
+                  !userVisibleOnly ||
+                  !(applicationServerKey instanceof Uint8Array) ||
+                  applicationServerKey.join(',') !== '0,1,254,255'
+                )
+                  throw new Error('订阅参数或复用路径不匹配');
+                return Promise.resolve(subscription);
+              },
+            },
+          }),
+        });
+      }, mobile);
+      const devices = () => [
+        { id: 1, label: '过期设备', active: 0, inactive_reason: 'expired' },
+        ...(registered
+          ? [{ id: 7, label: '验收手机', active, inactive_reason: active ? '' : 'manual' }]
+          : []),
+      ];
+      await page.route('**/api/v1/status', (r) =>
+        r.fulfill({ json: { vapid_public_key: 'AAH-_w', devices: devices() } }),
+      );
+      await page.route(
+        '**/api/v1/status',
+        (r) => r.fulfill({ status: 503, json: { error: '暂时无法读取设备列表' } }),
+        { times: 1 },
+      );
+      await page.route('**/api/v1/news-push', (r) =>
+        r.fulfill({
+          json: {
+            settings,
+            devices: devices(),
+            categories: [{ id: 'macro', name: '宏观' }],
+            industries: [],
+            history: [],
+            backlog: 0,
+          },
+        }),
+      );
+      await page.route('**/api/v1/push/subscriptions', (r) => {
+        expect(r.request().postDataJSON().label).toBe('验收手机');
+        active = 1;
+        registered = true;
+        return r.fulfill({ json: { id: 7 } });
+      });
+      await page.route('**/api/v1/push/subscriptions/7', (r) => {
+        if (r.request().method() === 'DELETE') active = 0;
+        else if (r.request().postDataJSON().action === 'enable') active = 1;
+        else {
+          expect(r.request().postDataJSON().action).toBe('remove');
+          registered = false;
+        }
+        return r.fulfill({ json: { ok: true } });
+      });
+      await page.goto('./news/push');
+      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
+      const category = page.getByRole('checkbox', { name: '宏观' });
+      await page.getByRole('switch').locator('[tabindex="0"]').press('Space');
+      await activate(category);
+      const manager = page.getByRole('link', { name: '通知设备管理' });
+      await expect(page.getByRole('textbox', { name: '设备名称' })).toHaveCount(0);
+      await activate(manager);
+      await expect(page.getByRole('alert')).toContainText('暂时无法读取设备列表');
+      await activate(page.getByRole('button', { name: '重试' }));
+      await expect(page.getByText('订阅已失效，请在原设备重新连接')).toBeVisible();
+      await expect(page.getByRole('button', { name: '重新启用过期设备' })).toHaveCount(0);
+      const connect = page.getByRole('button', { name: '连接这台设备', exact: true });
+      const deviceName = page.getByRole('textbox', { name: '设备名称' });
+      await expect(deviceName).toHaveCSS('font-size', '14px');
+      await expect(page.locator('.device-connect .var-field-decorator__placeholder')).toHaveCSS(
+        'font-size',
+        '14px',
+      );
+      await deviceName.fill(' 过期设备 ');
+      await activate(connect);
+      await expect(page.getByRole('alert')).toContainText('设备名称已被使用');
+      await expect(deviceName).toHaveValue(' 过期设备 ');
+      expect(registered).toBe(false);
+      await deviceName.fill('验收手机');
+      const field = (await page.locator('.device-connect .var-field-decorator').boundingBox())!;
+      const button = (await connect.boundingBox())!;
+      expect(Math.abs(field.y + field.height / 2 - button.y - button.height / 2)).toBeLessThan(2);
+      await activate(connect);
+      await expect(page.getByRole('alert')).toContainText('通知权限尚未开启');
+      expect(registered).toBe(false);
+      await activate(connect);
+      const stop = page.getByRole('button', { name: '停用验收手机' });
+      const resume = page.getByRole('button', { name: '重新启用验收手机' });
+      await expect(stop).toBeVisible();
+      const back = page.getByRole(mobile ? 'button' : 'link', { name: '返回报道关注与推送' });
+      await activate(back);
+      const device = page.getByRole('checkbox', { name: '验收手机' });
+      await expect(manager).toBeFocused();
+      await expect(category).toBeChecked();
+      await expect(device).not.toBeChecked();
+      await activate(manager);
+      await activate(stop);
+      await expect(
+        page.getByRole('status').filter({ hasText: '验收手机已停止接收通知' }),
+      ).toBeVisible();
+      await expect(resume).toBeVisible();
+      await activate(resume);
+      await expect(stop).toBeEnabled();
+      await activate(stop);
+      await activate(page.getByRole('button', { name: '移出列表：验收手机' }));
+      await expect(resume).toHaveCount(0);
+      await activate(back);
+      await expect(manager).toBeFocused();
+      await expect(device).toHaveCount(0);
+      await expect(category).toBeChecked();
+    });
+
+    test('设置目录返回原入口，阅读与外观在刷新和实际正文中生效', async ({ page }) => {
+      await feed(page, false);
+      const nav = page.getByRole('navigation', { name: '主导航' });
+      const activate = (target: Locator) => (mobile ? target.tap() : target.press('Enter'));
+      const account = page.getByRole('button', { name: '账户菜单' });
+      async function menuItem(label: string) {
+        await account.press('Enter');
+        const item = page.getByRole('menuitem', { name: label });
+        await expect(item).toBeVisible();
+        await page.keyboard.press(label === '设置' ? 'ArrowDown' : 'ArrowUp');
+        await expect(item).toBeFocused();
+        await page.keyboard.press('Enter');
+      }
+      await page.goto('./news');
+      const row = page.getByRole('link', { name: /报道 41\b/ });
+      await page.getByRole('link', { name: /报道 30\b/ }).scrollIntoViewIfNeeded();
+      await row.scrollIntoViewIfNeeded();
+      const top = await row.evaluate((el) => el.getBoundingClientRect().top);
+      if (mobile) await activate(nav.getByRole('button', { name: '设置' }));
+      else {
+        await account.press('Enter');
+        await expect(page.getByRole('menu', { name: '账户' })).toBeVisible();
+        await expect(
+          page.getByRole('menuitem', { name: '设置' }).locator('i[aria-hidden="true"]'),
+        ).toBeVisible();
+        const logoutItem = page.getByRole('menuitem', { name: '退出登录' });
+        await expect(logoutItem.locator('i[aria-hidden="true"]')).toBeVisible();
+        await expect(logoutItem).toHaveCSS('color', await paletteColor(page, 'light', 'danger'));
+        await page.keyboard.press('/');
+        await expect(page).toHaveURL(/\/news$/);
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Escape');
+        await expect(account).toBeFocused();
+        await menuItem('设置');
+      }
+      const devices = page.getByRole('link', { name: '通知设备管理' });
+      await page.route('**/api/v1/status', (r) =>
+        r.fulfill({ json: { devices: [], vapid_public_key: '' } }),
+      );
+      await activate(devices);
+      await expect(page.getByRole('heading', { level: 1, name: '通知设备管理' })).toBeFocused();
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await expect(devices).toBeFocused();
+      const entry = page.getByRole('link', { name: '阅读与外观' });
+      await expect(entry).toBeInViewport();
+      const indexHeading = page.getByRole('heading', { level: 1, name: '设置', exact: true });
+      if (mobile) {
+        await expect(indexHeading).toBeHidden();
+        await expect(nav.getByRole('button', { name: '设置' })).toHaveAttribute(
+          'aria-current',
+          'page',
+        );
+      } else await expect(indexHeading).toBeVisible();
+      const readingCard = page
+        .getByRole('region', { name: '阅读', exact: true })
+        .locator('.var-card__floater');
+      await expect(readingCard).toHaveCSS(
+        'background-color',
+        await paletteColor(page, 'light', 'surface-container-highest'),
+      );
+      const entryTop = await entry.evaluate((el) => el.getBoundingClientRect().top);
+      if (mobile) {
+        const logout = page.getByRole('button', { name: '退出登录' });
+        const title = entry.getByText('阅读与外观', { exact: true });
+        const logoutTitle = logout.getByText('退出登录', { exact: true });
+        const [readingText, exitText] = await Promise.all([
+          title.boundingBox(),
+          logoutTitle.boundingBox(),
+        ]);
+        expect(exitText!.x).toBeCloseTo(readingText!.x);
+        await expect(logoutTitle).toHaveCSS(
+          'font-size',
+          await title.evaluate((el) => getComputedStyle(el).fontSize),
+        );
+        await expect(title).toHaveCSS('font-weight', '700');
+        await expect(logoutTitle).toHaveCSS('font-weight', '700');
+        const card = (await readingCard.boundingBox())!;
+        await page.touchscreen.tap(card.x + card.width - 4, card.y + card.height / 2);
+      } else await activate(entry);
+      await expect(page).toHaveURL(/\/settings\/appearance$/);
+      await expect(page.getByRole('heading', { level: 1, name: '阅读与外观' })).toBeFocused();
+      await expect(
+        page.getByRole('main').getByText('阅读与外观', { exact: true }).filter({ visible: true }),
+      ).toHaveCount(1);
+      if (mobile) await expect(nav).toBeHidden();
+      const sample = page.getByRole('figure', { name: '正文预览' }).getByRole('paragraph');
+      await expect(sample).toHaveCSS('font-size', '15px');
+      await expect(page.getByRole('radio', { name: '跟随系统' })).toBeChecked();
+      await page.emulateMedia({ colorScheme: 'dark' });
+      const html = page.locator('html');
+      await expect(html).toHaveCSS('color-scheme', 'dark');
+      await activate(page.getByRole('radio', { name: '日间' }));
+      await expect(html).toHaveCSS('color-scheme', 'light');
+      const slider = page.getByRole('slider', { name: '字号' });
+      await expect(slider).toHaveAttribute('aria-valuetext', '标准');
+      if (mobile) {
+        const track = (await slider.locator('..').boundingBox())!;
+        expect(track.height).toBeGreaterThanOrEqual(44);
+        await page.touchscreen.tap(track.x + (track.width * 2) / 3, track.y + track.height / 2);
+        const fontButton = page.getByRole('radio', { name: '宋体' });
+        const bounds = (await fontButton.boundingBox())!;
+        expect(bounds.width).toBeGreaterThanOrEqual(44);
+        expect(bounds.height).toBeLessThan(36);
+        await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y - 6);
+      } else {
+        await page.keyboard.press('Tab');
+        await expect(page.getByRole('radio', { name: '夜间' })).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(slider).toBeFocused();
+        await slider.press('Home');
+        await expect(sample).toHaveCSS('font-size', '14px');
+        const thumb = (await slider.boundingBox())!;
+        const track = (await slider.locator('..').boundingBox())!;
+        await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(track.x + track.width, track.y + track.height / 2, { steps: 6 });
+        await expect(sample).toHaveCSS('font-size', '22px');
+        await page.mouse.up();
+        await slider.press('ArrowLeft');
+        await activate(page.getByRole('radio', { name: '宋体' }));
+      }
+      await expect(slider).toHaveAttribute('aria-valuenow', '2');
+      await expect(slider).toHaveAttribute('aria-valuetext', '大');
+      await expect(sample).toHaveCSS('font-family', /serif$/);
+      const size = await sample.evaluate((el) => getComputedStyle(el).fontSize);
+      expect(Number.parseFloat(size)).toBeGreaterThan(15);
+      await page.reload();
+      await expect(slider).toHaveAttribute('aria-valuetext', '大');
+      await expect(page.getByRole('radio', { name: '宋体' })).toBeChecked();
+      await expect(html).toHaveCSS('color-scheme', 'light');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+        page.viewportSize()!.width,
+      );
+      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await expect(entry).toBeFocused();
+      expect(await entry.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(entryTop, 0);
+      await activate(entry);
+      await activate(page.getByRole('radio', { name: '跟随系统' }));
+      await expect(html).toHaveCSS('color-scheme', 'dark');
+      await page.goBack();
+      await expect(entry).toBeFocused();
+      const darkCard = await paletteColor(page, 'dark', 'surface-container-highest');
+      await expect(readingCard).toHaveCSS('background-color', darkCard);
+      if (mobile) {
+        const accountCard = page.getByRole('region', { name: '账户' });
+        await expect(accountCard.locator('.var-card__floater')).toHaveCSS(
+          'background-color',
+          darkCard,
+        );
+        await expect(accountCard.getByRole('button', { name: '退出登录' })).toHaveCSS(
+          'color',
+          await paletteColor(page, 'dark', 'danger'),
+        );
+      }
+      await activate(nav.getByRole(mobile ? 'button' : 'link', { name: '报道', exact: true }));
+      await expect
+        .poll(() => row.evaluate((el) => el.getBoundingClientRect().top))
+        .toBeCloseTo(top, 0);
+      await activate(row);
+      const body = page.getByText(report(41).content);
+      await expect(body).toHaveCSS('font-size', size);
+      await expect(body).toHaveCSS('font-family', /SimSun/i);
+      await expect(page.getByRole('heading', { name: '报道 41' })).toHaveCSS(
+        'font-family',
+        /sans-serif$/,
+      );
+      await page.route('**/api/v1/logout', (r) => r.fulfill({ json: { ok: true } }));
+      await page.route(
+        '**/api/v1/logout',
+        (r) => r.fulfill({ status: 503, json: { error: '暂时不可用' } }),
+        { times: 1 },
+      );
+      if (mobile) {
+        await page.goBack();
+        await activate(nav.getByRole('button', { name: '设置' }));
+        await activate(page.getByRole('button', { name: '退出登录' }));
+      } else {
+        await account.press('Enter');
+        await expect(page.getByRole('menu', { name: '账户' })).toBeVisible();
+        await page.keyboard.press('j');
+        await expect(page).toHaveURL(/\/news\/41$/);
+        await page.keyboard.press('Escape');
+        await menuItem('退出登录');
+      }
+      await expect(page.getByText('退出失败：暂时不可用')).toBeVisible();
+      if (mobile) await activate(page.getByRole('button', { name: '退出登录' }));
+      else await menuItem('退出登录');
+      await expect(page.getByRole('textbox', { name: '访问密码' })).toBeVisible();
+      await expect(html).toHaveCSS('color-scheme', 'dark');
+    });
+    test('阅读与外观直达在登录后继续，返回设置替换直达记录', async ({ page }) => {
+      await page.route('**/api/v1/session', (r) => r.fulfill({ json: { authenticated: false } }));
+      await page.route('**/api/v1/login', (r) => r.fulfill({ json: { ok: true } }));
+      await page.goto('./settings/appearance');
+      await page.getByRole('textbox', { name: '访问密码' }).fill('test-reader');
+      await page.getByRole('button', { name: '登录' }).click();
+      await expect(page.getByRole('radio', { name: '跟随系统' })).toBeChecked();
+      const length = await page.evaluate(() => history.length);
+      await page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }).click();
+      await expect(page).toHaveURL(/\/settings$/);
+      expect(await page.evaluate(() => history.length)).toBe(length);
     });
     test('主导航切回报道恢复重要栏第二页，并保留全部栏的阅读位置', async ({ page }) => {
       await feed(page, false);
@@ -2167,10 +3944,28 @@ for (const mobile of [false, true]) {
       const row = page.getByRole('link', { name: /信贷资料核对/ });
       await row.scrollIntoViewIfNeeded();
       const top = (await row.boundingBox())!.y;
+      if (mobile) await nav.getByRole('button', { name: '设置' }).tap();
+      else {
+        await page.getByRole('button', { name: '账户菜单' }).click();
+        await page.getByRole('menuitem', { name: '设置' }).click();
+      }
+      await page.getByRole('link', { name: '阅读与外观' }).click();
+      await page.getByRole('slider', { name: '字号' }).press('End');
+      const readingSize = await page
+        .getByRole('figure', { name: '正文预览' })
+        .getByRole('paragraph')
+        .evaluate((el) => getComputedStyle(el).fontSize);
+      await page.reload();
+      await page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }).click();
+      await calendar.click();
+      await expect(trigger).toHaveText('2026-10');
+      await expect(other).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(async () => (await row.boundingBox())?.y).toBeCloseTo(top, 0);
       if (mobile) await row.tap();
       else await row.press('Enter');
       const detail = page.getByRole('main', { name: '事件详情' });
       await expect(detail.getByRole('heading', { name: event.title })).toBeVisible();
+      await expect(detail.locator('.report-copy')).toHaveCSS('font-size', readingSize);
       expect(await page.evaluate(() => history.state.back)).toBe('/calendar');
       await expect(detail.locator('.report-category + h1')).toHaveText(event.title);
       await expect(detail.locator('.report-category')).toHaveText(mobile ? '已改期' : '已确认');
@@ -3038,12 +4833,24 @@ test('正式策略下使用同源字体，颜色跟随系统并尊重已保存�
   const activeTab = page.getByRole('tab', { selected: true });
   const dayPrimary = await paletteColor(page, 'light', 'primary');
   const nightPrimary = await paletteColor(page, 'dark', 'primary');
+  const headerSearch = page
+    .getByRole('banner')
+    .locator('.report-search-field .var-field-decorator__controller');
+  await expect(headerSearch).toHaveCSS(
+    'background-color',
+    await paletteColor(page, 'light', 'surface-container-lowest'),
+  );
+  await expect(headerSearch).toHaveCSS('border-top-width', '0px');
   await expect(activeTab).toHaveCSS('color', dayPrimary);
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('body')).not.toHaveCSS('background-color', light);
   const navSurface = await paletteColor(page, 'dark', 'surface-container-high');
   await expect(page.locator('.desktop-header')).toHaveCSS('background-color', navSurface);
   await expect(page.locator('.desktop-topbar')).toHaveCSS('background-color', navSurface);
+  await expect(headerSearch).toHaveCSS(
+    'background-color',
+    await paletteColor(page, 'dark', 'surface-container-highest'),
+  );
   await expect(activeTab).toHaveCSS('color', nightPrimary);
   for (const family of ['varlet-icons', 'finevent-icons']) {
     expect(
@@ -3061,6 +4868,10 @@ test('正式策略下使用同源字体，颜色跟随系统并尊重已保存�
   await expect(page.locator('body')).toHaveCSS('background-color', light);
   await expect(activeTab).toHaveCSS('color', dayPrimary);
   await page.getByRole('button', { name: '搜索报道标题或正文' }).click();
+  await expect(headerSearch).toHaveCSS(
+    'background-color',
+    await paletteColor(page, 'light', 'surface-container-lowest'),
+  );
   const filter = page.getByRole('button', { name: '高级筛选' });
   const overlay = filter.locator('.var-hover-overlay');
   await filter.hover();
@@ -3127,6 +4938,10 @@ test('预览的页面回退保留缺失资源和 API 的错误响应', async ({ 
     'news/search/missing',
     'news/results-extra',
     'calendar/events/missing/nested',
+    'settings/appearance/nested',
+    'settings/news-notifications/nested',
+    'settings/reminder-history-extra',
+    'settings/missing',
   ]) {
     const response = await request.get(path, { headers: { Accept: 'text/html' } });
     expect(response.status()).toBe(404);
@@ -3393,13 +5208,13 @@ test('桌面列表在滚动区右下角刷新，主导航跨列表、搜索和�
   const category = nav.getByRole('link', { name: '报道' });
   for (const width of [850, 1440]) {
     await page.setViewportSize({ width, height: 900 });
+    await expect(row).toHaveCSS('width', Math.min(880, width - 48) + 'px');
     const [mark, link, field, content] = await Promise.all([
       brand.boundingBox(),
       category.boundingBox(),
       search.boundingBox(),
       row.boundingBox(),
     ]);
-    expect(content!.width).toBe(Math.min(880, width - 48));
     expect(mark!.x).toBeCloseTo(content!.x, 0);
     expect(link!.x).toBeGreaterThan(mark!.x + mark!.width);
     expect(field!.x).toBeGreaterThan(link!.x + link!.width);
@@ -3431,6 +5246,23 @@ test('桌面列表在滚动区右下角刷新，主导航跨列表、搜索和�
   await expect(nav.getByRole('link', { name: '报道' })).toHaveAttribute('aria-current', 'location');
   await expect(page.getByRole('button', { name: '返回报道列表' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '下一篇' })).toHaveText('');
+});
+
+test('从设置打开桌面搜索后立即退出可以继续使用目录', async ({ page }) => {
+  await feed(page, false);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('./settings');
+  const entry = page.getByRole('link', { name: '阅读与外观' });
+  await expect(entry).toBeVisible();
+  await page.keyboard.press('/');
+  const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
+  await expect(field).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(entry).toBeVisible();
+  await entry.press('Enter');
+  await expect(page.getByRole('figure', { name: '正文预览' })).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test('正文迟到时保留读者已移至桌面主导航的焦点', async ({ page }) => {

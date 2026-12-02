@@ -1,7 +1,8 @@
 import { createECDH, randomUUID } from 'node:crypto';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
+import { test } from './previous-client.js';
 import { openSettings, returnFromDetail } from './reader-devices.js';
 
 const endpoint = '/finevent/api/v1/news-push';
@@ -12,12 +13,13 @@ async function setup(page: Page) {
   await expect(page.getByRole('heading', { name: '报道记录', exact: true })).toBeVisible();
   const ec = createECDH('prime256v1');
   ec.generateKeys();
+  const deviceKey = randomUUID();
   const response = await page.request.post('/finevent/api/v1/push/subscriptions', {
     headers: { Origin: new URL(page.url()).origin },
     data: {
-      label: '新闻验收设备',
+      label: `新闻验收设备 ${deviceKey.slice(0, 8)}`,
       subscription: {
-        endpoint: `https://fcm.googleapis.com/fcm/send/local-news-${randomUUID()}`,
+        endpoint: `https://fcm.googleapis.com/fcm/send/local-news-${deviceKey}`,
         keys: {
           p256dh: ec.getPublicKey().toString('base64url'),
           auth: Buffer.alloc(16).toString('base64url'),

@@ -46,7 +46,7 @@ pnpm preview --host 127.0.0.1 --port 4173 --strictPort
 
 公共环境默认值位于 [apps/web/.env](apps/web/.env)，本地开发、构建与 CI 共用。`VITE_APP_TITLE` 控制浏览器标签页标题；个人覆盖可参考 [示例](apps/web/.env.example) 创建同目录的 `.env.local`，无需复制即可运行。`VITE_*` 会进入客户端产物，只能填写公开配置。Vite 开发服务集成 Vue DevTools；编辑器推荐见 [.vscode/extensions.json](.vscode/extensions.json)。
 
-前端使用 Vue Router 管理工作区与深链接。当前正式入口使用 hash 路由。Varlet 试点在 `/finevent/news` 下提供报道列表、搜索、结果和详情，在 `/finevent/calendar` 下提供月历、事件列表、事件详情，以及手工补录与编辑。正式替换时的兼容范围见[设计规范](DESIGN.md#行为)。TODO: Pinia 暂缓引入，当前共享状态仍由父组件与 props/emits 管理；若跨工作区共享和更新明显增多，再评估 store 边界与迁移，避免提前引入正文缓存和额外清理职责。
+前端使用 Vue Router 管理工作区与深链接。默认构建使用 Varlet 和 HTML5 History 路由，在 `/finevent/news` 下提供报道列表、搜索、结果和详情，在 `/finevent/calendar` 下提供月历、事件列表、事件详情，以及手工补录与编辑。新发通知直达对应详情或测试送达记录。切换时的兼容范围见[设计规范](DESIGN.md#行为)。TODO: Pinia 暂缓引入，当前共享状态仍由父组件与 props/emits 管理；若跨工作区共享和更新明显增多，再评估 store 边界与迁移，避免提前引入正文缓存和额外清理职责。
 
 `-collect` 开启正常每两分钟快讯采样及每六小时日历同步；快讯失败重试和窗口证据见 [新闻接口](docs/news-api.md#采集重试与延迟证据)。`-trendradar <output目录>` 配合 `-collect` 开启每分钟只读导入。普通启动默认不请求外部来源。日历同步单独调度，来源失败保留已有日程，状态在设置的「日历官方来源」中展示；重启延续上次同步时间。首次服务器同步中 FOMC、BEA 成功，统计局读取响应失败、BLS 返回 403；当前采用已获用户确认的纽约联储补充来源＋统计局官方快照，主源故障继续展示。该方案的来源及长时验收已完成，保留 BLS 不可用与覆盖范围限制，证据见 [实施状态](docs/implementation-status.md)。
 
@@ -80,9 +80,9 @@ git diff --check
 
 部署用例使用 Python 3.11 或更高版本和 PyYAML。CI 在临时虚拟环境中安装依赖。
 
-`pnpm test:e2e` 包含类型检查、前端构建和真实 Go 服务的 Chromium 检查，覆盖桌面、窄屏、键盘登录、退出、离线资源、通知记录、日历切换、公告确认及改期取消。模拟的通知记录不属于 Web Push 送达验收；真机步骤见 [验收记录](docs/implementation-status.md)。截图位于 `test-results/`，失败保留 trace。
+`pnpm test:e2e` 构建 Varlet 并连接真实 Go 服务，覆盖登录、通知设备、日历导入、应用更新和离线重开。已安装旧 PWA 的兼容回归使用[切换验收时的静态客户端](e2e/fixtures/pre-varlet-web.tar.gz)，每次从临时目录启动。升级用例从该客户端切换到当前包，核对同源会话和跨标签页输入。设置 `FINEVENT_TEST_WEB_DIST` 可改用已校验发布包解出的 `dist/`。真机送达见[验收记录](docs/implementation-status.md#正式入口切换)。截图位于 `test-results/`，失败保留 trace。
 
-`pnpm test:e2e:pilot` 单独构建 Varlet 报道试点，用 Chromium 验证第二页返回续读、History 详情直达和刷新等操作。试点预览和小米真机验收见[实施状态](docs/implementation-status.md#varlet-报道试点)。
+`pnpm test:e2e:pilot` 用 Chromium 验证 Varlet 的桌面及触摸交互。默认预览含验收样例，设置 `FINEVENT_TEST_WEB_DIST` 为已校验发布包的绝对 `dist/` 路径后，预览从该目录读取静态文件。真机验收记录见[实施状态](docs/implementation-status.md#varlet-报道试点)。
 
 `pnpm test:unit` 和 `pnpm test:watch` 同时覆盖前端与根目录知识工具测试。三浏览器回归使用：
 
@@ -174,6 +174,8 @@ Nginx 从 `web/current` 提供 `/finevent/`，将 `/finevent/api/` 和 `/fineven
 ```
 
 迁移以旧合包的文件清单校验并复制线上页面，建立 `web/current`，保存原 Nginx 路由，检查配置后重载 Nginx，并通过 HTTPS 核对入口、Worker 和预缓存清单。迁移失败会恢复原路由。切换后核对旧 PWA、会话和通知深链接，再按原有 `publish-calendar.ps1` 或 `publish-news.ps1` 流程发布后端。新装环境先安装后端并初始化控制器，再发布第一个前端包。
+
+**已有独立托管站点切换到 Varlet**。先用本次渲染的后端环境包执行 `./scripts/deploy-probe.ps1 -MigrateWeb -Archive <新后端环境包>`。这一步只更新受管理的 Nginx 路由，用当前页面逐一核对报道、日历、设置和通知深链接，并保留正在使用的前后端版本。检查失败会恢复旧配置，发现人工改动会停止并保留现场。在同一发布窗口先更新兼容旧页面的 API，紧接着发布 Varlet 前端。前端就绪后试发通知，核对点击后的目标页面。
 
 ```powershell
 ./scripts/publish-web.ps1 -Archive <前端包> -AfterReview initial
@@ -397,7 +399,7 @@ Nginx 重载后，每个 HTTPS 入口最多检查六次，失败间隔一秒；�
 
 ## UI 辅助开发
 
-正式入口使用 Vuetify 4.3.4 的 MD3 预设，现有 Quasar 控件与新版共用明暗偏好。后续页面迁移已暂停，[Varlet 报道试点](docs/implementation-status.md#varlet-报道试点)提供独立构建、验收和预览方式。实际依赖见 [apps/web/package.json](apps/web/package.json)。[Vuetify 迁移记录](docs/implementation-status.md#vuetify-迁移记录)及[控件小样对照](docs/design/vuetify-sample/README.md)保留此前的选型依据和验收记录。
+正式入口使用 Varlet 的 MD3 主题，沿用已有明暗偏好。Quasar 与配套图标仅作为开发依赖供[历史阅读原型](apps/web/news-reader.html)使用。验收数据及预览方式见[迁移记录](docs/implementation-status.md#varlet-报道试点)。实际依赖见 [apps/web/package.json](apps/web/package.json)。[Vuetify 迁移记录](docs/implementation-status.md#vuetify-迁移记录)及[控件小样对照](docs/design/vuetify-sample/README.md)保留此前的选型依据和验收记录。
 
 旧版双端原型和 Varlet 试点各自适用的设计规则见 [DESIGN.md](DESIGN.md#迁移时如何使用这些规则)。如需查看原型，从仓库根目录运行 `node docs/design/prototype/serve.mjs` 即可启动[可点击原型](docs/design/prototype/)。电脑打开终端显示的本机地址，手机连同一 Wi-Fi 后打开局域网地址。示例密码为 `finevent2026`，按 Ctrl+C 停止。原型无需安装依赖，使用本地示例数据，各端独立保存阅读状态。
 
@@ -409,7 +411,7 @@ Nginx 重载后，每个 HTTPS 入口最多检查六次，失败间隔一秒；�
 
 ## CI
 
-[GitHub Actions](.github/workflows/ci.yml) 在 PR 创建、更新、重开及编辑，`main` 推送和手动触发时执行冻结安装、格式、Lint、前端与知识工具单测、Go 测试及 vet、部署工具回归和 Chromium 冒烟。正式前端与 Varlet 试点分别构建、运行浏览器测试，两项均须通过。发布任务打包正式前端静态文件、编译 Linux amd64 程序并验证后端环境渲染。PR 还会检查事件 base/head 之间全部非 merge 提交的信息，不检查 PR 标题。
+[GitHub Actions](.github/workflows/ci.yml) 在 PR 创建、更新、重开及编辑，`main` 推送和手动触发时执行冻结安装、格式、Lint、前端与知识工具单测、Go 测试及 vet、部署工具回归和 Chromium 冒烟。正式构建的升级与集成测试、Varlet 的桌面和触摸测试分别运行，两项均须通过。发布任务打包正式前端静态文件、编译 Linux amd64 程序并验证后端环境渲染。PR 还会检查事件 base/head 之间全部非 merge 提交的信息，不检查 PR 标题。
 
 所有必要步骤（包括通用包构建、渲染回归及上传）成功后才通过 PR 的 `Quality` 汇总检查；主分支及手动运行显示 `CI result`。通用包以 `finevent-web-<检出SHA>` 和 `finevent-server-<检出SHA>` 命名，作为 Actions artifact 保留 14 天；失败浏览器报告保留 7 天。只上传 `release/generic/` 的压缩包与摘要，本地渲染包和 `.validation/` 不上传。Actions 固定提交 SHA，Dependabot 每周检查其更新；过期运行自动取消。Lint warning 沿用基线默认行为，不额外阻断。
 

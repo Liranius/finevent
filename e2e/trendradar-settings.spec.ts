@@ -1,5 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 
+import { test } from './previous-client.js';
 import { openSettings } from './reader-devices.js';
 
 test('TrendRadar 设置可独立保存、处理冲突并撤销，保留另一项草稿', async ({ page }, testInfo) => {

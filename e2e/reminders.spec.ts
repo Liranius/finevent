@@ -1,7 +1,8 @@
 import { createECDH, randomUUID } from 'node:crypto';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
+import { test } from './previous-client.js';
 import { openSettings, returnFromDetail } from './reader-devices.js';
 
 async function login(page: Page) {
@@ -13,12 +14,13 @@ async function login(page: Page) {
 async function seed(page: Page) {
   const ec = createECDH('prime256v1');
   ec.generateKeys();
+  const deviceKey = randomUUID();
   const device = await page.request.post('api/v1/push/subscriptions', {
     headers: { Origin: new URL(page.url()).origin },
     data: {
-      label: '本地提醒验收设备',
+      label: `本地提醒验收设备 ${deviceKey.slice(0, 8)}`,
       subscription: {
-        endpoint: `https://fcm.googleapis.com/fcm/send/local-${randomUUID()}`,
+        endpoint: `https://fcm.googleapis.com/fcm/send/local-${deviceKey}`,
         keys: {
           p256dh: ec.getPublicKey().toString('base64url'),
           auth: Buffer.alloc(16).toString('base64url'),

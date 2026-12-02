@@ -648,7 +648,7 @@ onUnmounted(() => {
       />
     </Teleport>
     <VarSticky
-      v-if="!desktop || !results"
+      v-if="listing && (!desktop || !results)"
       class="feed-toolbar"
       css-mode
       :z-index="1"

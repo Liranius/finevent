@@ -2,8 +2,6 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 
-import ReaderNav from '../components/ReaderNav.vue';
-import ReaderSearch from '../components/ReaderSearch.vue';
 import { returnToList } from '../workspace-navigation';
 import {
   defaults,
@@ -13,6 +11,8 @@ import {
   restoreFilters,
   storyTimestamp,
 } from './filters';
+import ReaderNav from './ReaderNav.vue';
+import ReaderSearch from './ReaderSearch.vue';
 import { stories, type Story } from './stories';
 
 const route = useRoute();

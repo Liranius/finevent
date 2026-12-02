@@ -2,6 +2,7 @@ export interface Device {
   id: number;
   label: string;
   active: number;
+  inactive_reason?: '' | 'manual' | 'expired' | 'removed';
 }
 export interface Delivery {
   id: number;

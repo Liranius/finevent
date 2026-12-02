@@ -6,6 +6,7 @@ import {
   DatePicker as VarDatePicker,
   Divider as VarDivider,
   Icon as VarIcon,
+  Link as VarLink,
   MenuSelect as VarMenuSelect,
   MenuOption as VarMenuOption,
   Tab as VarTab,
@@ -41,7 +42,9 @@ import FundAnnouncementPanels from './FundAnnouncementPanels.vue';
 import ReportPanel from './ReportPanel.vue';
 import { useCalendarRefresh } from './use-calendar-refresh';
 
-type CalendarView = Pick<CalendarNavigation, 'month' | 'day' | 'layout' | 'filter'>;
+type CalendarView = Pick<CalendarNavigation, 'month' | 'day' | 'layout' | 'filter'> & {
+  scrollTop?: number;
+};
 const emit = defineEmits<{ expired: []; calendarView: [CalendarView] }>();
 const route = useRoute();
 const router = useRouter();
@@ -192,6 +195,7 @@ function remember(selectedDay = day.value) {
     day: selectedDay,
     layout: layout.value,
     filter: allSelected.value ? 'all' : selectedKinds.value.join(','),
+    scrollTop,
   };
   emit('calendarView', view);
   router.options.history.replace(route.fullPath, {
@@ -200,6 +204,26 @@ function remember(selectedDay = day.value) {
       lastEvent: lastEvent.value ?? null,
       rowTop: rowTop ?? null,
       scrollTop: scrollTop ?? null,
+    },
+  });
+}
+function rememberOnExit() {
+  lastEvent.value = undefined;
+  rowTop = undefined;
+  scrollTop = port.value?.scrollTop;
+  remember();
+}
+defineExpose({ rememberOnExit });
+const sourcesRoute = { name: 'calendar-sources' };
+let returningFromSources =
+  router.options.history.state.forward === router.resolve(sourcesRoute).fullPath;
+function openSources() {
+  rememberOnExit();
+  void router.push({
+    ...sourcesRoute,
+    state: {
+      linkedFrom: route.fullPath,
+      calendarReader: router.options.history.state.calendarReader,
     },
   });
 }
@@ -483,8 +507,13 @@ async function load(background = false) {
     } else if (row && typeof rowTop === 'number') {
       port.value.scrollBy(0, row.getBoundingClientRect().top - rowTop);
       if (document.activeElement === document.body) row.focus({ preventScroll: true });
-    } else if (lastEvent.value && typeof scrollTop === 'number') port.value.scrollTop = scrollTop;
+    } else if (typeof scrollTop === 'number') port.value.scrollTop = scrollTop;
     else scrollToDay();
+    if (returningFromSources) {
+      returningFromSources = false;
+      if (document.activeElement === document.body)
+        document.getElementById('calendar-sources-link')?.focus({ preventScroll: true });
+    }
   } catch (cause) {
     if (current !== request) return;
     if (cause instanceof ApiError && cause.status === 401) emit('expired');
@@ -608,6 +637,14 @@ onUnmounted(() => {
         @close="setDismissal(snapshotState)"
       >
         全部来源中有 {{ snapshotCount }} 项事件沿用已核对的官方快照，后续改期尚未自动核对。
+        <VarLink
+          id="calendar-sources-link"
+          type="primary"
+          underline="none"
+          :href="router.resolve(sourcesRoute).href"
+          @click.left.exact.prevent="openSources"
+          >查看官方来源与核对时间</VarLink
+        >
         <template #close-icon
           ><VarButton text round size="small" aria-label="关闭快照提示"
             ><VarIcon name="window-close" aria-hidden="true" /></VarButton

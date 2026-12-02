@@ -69,7 +69,7 @@ func (a *App) newsPushStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	result["backlog"] = backlog
 	for key, query := range map[string]string{
-		"devices": `SELECT id,label,active FROM subscriptions ORDER BY id`,
+		"devices": `SELECT id,label,active,inactive_reason FROM subscriptions WHERE inactive_reason!='removed' ORDER BY id`,
 		"history": `SELECT d.id,j.news_id,j.version,j.title,j.body,j.reason,j.created,d.due,d.expires,d.status,s.label,d.accepted_at,d.received_at,d.clicked_at,d.error FROM news_push_jobs j JOIN deliveries d ON d.id=j.delivery_id JOIN subscriptions s ON s.id=d.subscription_id ORDER BY j.created DESC,d.id DESC LIMIT 50`,
 	} {
 		rows, e := queryMaps(a.Store.DB, query)

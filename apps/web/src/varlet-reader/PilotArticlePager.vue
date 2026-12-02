@@ -76,7 +76,9 @@ function shortcut(event: KeyboardEvent) {
     event.altKey ||
     event.shiftKey ||
     (event.target instanceof Element &&
-      event.target.closest('input,textarea,select,[contenteditable=true]'))
+      event.target.closest(
+        'input,textarea,select,[contenteditable=true],[role="menu"],[aria-haspopup="menu"][aria-expanded="true"]',
+      ))
   )
     return;
   const key = event.key.toLowerCase();

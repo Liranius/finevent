@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"finevent/internal/calendar"
 
@@ -95,7 +96,8 @@ func (a *App) Handler() http.Handler {
 	m.HandleFunc("GET "+prefix+"status", a.status)
 	m.HandleFunc("GET "+prefix+"news/collection", a.collectionHistory)
 	m.HandleFunc("POST "+prefix+"push/subscriptions", a.subscribe)
-	m.HandleFunc("DELETE "+prefix+"push/subscriptions/{id}", a.unsubscribe)
+	m.HandleFunc("DELETE "+prefix+"push/subscriptions/{id}", a.changeSubscription)
+	m.HandleFunc("PUT "+prefix+"push/subscriptions/{id}", a.changeSubscription)
 	m.HandleFunc("POST "+prefix+"push/tests", a.queueTest)
 	m.HandleFunc("POST "+prefix+"push/results/{id}", a.manualResult)
 	m.HandleFunc("POST "+prefix+"push/receipt", a.receipt)
@@ -199,25 +201,134 @@ func (a *App) subscribe(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "订阅格式不正确")
 		return
 	}
+	input.Label = strings.TrimSpace(input.Label)
 	key, e := base64.RawURLEncoding.DecodeString(input.Subscription.Keys.P256dh)
 	auth, e2 := base64.RawURLEncoding.DecodeString(input.Subscription.Keys.Auth)
 	_, e3 := ecdh.P256().NewPublicKey(key)
-	if !validEndpoint(input.Subscription.Endpoint) || e != nil || e2 != nil || e3 != nil || len(auth) != 16 || len(input.Label) > 120 || strings.TrimSpace(input.Label) == "" {
+	if !validEndpoint(input.Subscription.Endpoint) || e != nil || e2 != nil || e3 != nil || len(auth) != 16 || utf8.RuneCountInString(input.Label) > 120 || input.Label == "" {
 		fail(w, 400, "无效或不支持的浏览器订阅")
+		return
+	}
+	tx, e := a.Store.DB.BeginTx(r.Context(), nil)
+	if e != nil {
+		a.internal(w, e)
+		return
+	}
+	defer tx.Rollback()
+	taken, e := subscriptionLabelTaken(tx, input.Label, input.Subscription.Endpoint)
+	if e != nil {
+		a.internal(w, e)
+		return
+	}
+	if taken {
+		fail(w, http.StatusConflict, "设备名称已被使用，请换一个名称。")
 		return
 	}
 	data, _ := json.Marshal(input.Subscription)
 	var id int64
-	e = a.Store.DB.QueryRow(`INSERT INTO subscriptions(endpoint,payload,label,created) VALUES(?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET payload=excluded.payload,label=excluded.label,active=1 RETURNING id`, input.Subscription.Endpoint, string(data), input.Label, time.Now().Unix()).Scan(&id)
+	e = tx.QueryRow(`INSERT INTO subscriptions(endpoint,payload,label,created) VALUES(?,?,?,?)
+		ON CONFLICT(endpoint) DO UPDATE SET payload=excluded.payload,label=excluded.label,active=1,inactive_reason=''
+		WHERE inactive_reason!='expired' OR subscriptions.payload!=excluded.payload RETURNING id`, input.Subscription.Endpoint, string(data), input.Label, time.Now().Unix()).Scan(&id)
+	if e == sql.ErrNoRows {
+		fail(w, 409, "浏览器仍持有已失效的订阅。请在原设备的浏览器设置中重置本站通知权限，然后重新连接。")
+		return
+	}
+	if e == nil {
+		e = tx.Commit()
+	}
 	if e != nil {
 		a.internal(w, e)
 		return
 	}
 	writeJSON(w, 200, map[string]int64{"id": id})
 }
-func (a *App) unsubscribe(w http.ResponseWriter, r *http.Request) {
-	if _, e := a.Store.DB.Exec(`UPDATE subscriptions SET active=0 WHERE id=?`, r.PathValue("id")); e != nil {
-		a.internal(w, e)
+
+func subscriptionLabelTaken(tx *sql.Tx, label, endpoint string) (bool, error) {
+	rows, err := tx.Query(`SELECT label FROM subscriptions WHERE endpoint!=? AND inactive_reason!='removed'`, endpoint)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var other string
+		if err := rows.Scan(&other); err != nil {
+			return false, err
+		}
+		if strings.EqualFold(strings.TrimSpace(other), label) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+func (a *App) changeSubscription(w http.ResponseWriter, r *http.Request) {
+	action := "stop"
+	if r.Method == http.MethodPut {
+		var input struct {
+			Action string `json:"action"`
+		}
+		if decode(w, r, &input) != nil || (input.Action != "enable" && input.Action != "remove") {
+			fail(w, 400, "无效的设备操作")
+			return
+		}
+		action = input.Action
+	}
+	tx, err := a.Store.DB.Begin()
+	if err != nil {
+		a.internal(w, err)
+		return
+	}
+	defer tx.Rollback()
+	var id int64
+	var active bool
+	var reason string
+	err = tx.QueryRow(`SELECT id,active,inactive_reason FROM subscriptions WHERE id=?`, r.PathValue("id")).Scan(&id, &active, &reason)
+	if err == sql.ErrNoRows || (err == nil && reason == "removed" && action != "remove") {
+		fail(w, 404, "设备已移出列表")
+		return
+	}
+	if err != nil {
+		a.internal(w, err)
+		return
+	}
+	switch action {
+	case "stop":
+		if active {
+			_, err = tx.Exec(`UPDATE subscriptions SET active=0,inactive_reason='manual' WHERE id=?`, id)
+		}
+	case "enable":
+		if !active && reason != "manual" {
+			fail(w, 409, "请在原设备上重新连接通知")
+			return
+		}
+		_, err = tx.Exec(`UPDATE subscriptions SET active=1,inactive_reason='' WHERE id=?`, id)
+	case "remove":
+		if active {
+			fail(w, 409, "请先停用设备")
+			return
+		}
+		if reason != "removed" {
+			// Keep the label for delivery history. A later connection gets its own identity.
+			_, err = tx.Exec(`UPDATE subscriptions SET inactive_reason='removed',endpoint='removed:'||id,payload='{}' WHERE id=?`, id)
+			for _, table := range []string{"news_push_settings", "calendar_reminder_settings"} {
+				if err != nil {
+					break
+				}
+				_, err = tx.Exec(`UPDATE `+table+` SET payload=json_remove(
+					CASE WHEN json_array_length(payload,'$.devices')=1 THEN json_set(payload,'$.enabled',json('false')) ELSE payload END,
+					(SELECT fullkey FROM json_each(payload,'$.devices') WHERE value=?))
+					WHERE EXISTS(SELECT 1 FROM json_each(payload,'$.devices') WHERE value=?)`, id, id)
+			}
+		}
+	}
+	if err == nil && action != "enable" {
+		_, err = tx.Exec(`UPDATE deliveries SET status='cancelled',error='设备已停用',receipt_token='' WHERE subscription_id=? AND status='queued'`, id)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		a.internal(w, err)
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
@@ -337,7 +448,7 @@ func queryMaps(db *sql.DB, query string, args ...any) ([]map[string]any, error) 
 func (a *App) status(w http.ResponseWriter, r *http.Request) {
 	result := map[string]any{"stage": "verification", "vapid_public_key": a.Config.VAPIDPublic, "collection_enabled": a.CollectionEnabled, "trendradar_enabled": a.TrendEnabled, "server_time": time.Now().Unix()}
 	queries := map[string]string{
-		"devices":    `SELECT id,label,active,created FROM subscriptions ORDER BY id DESC`,
+		"devices":    `SELECT id,label,active,inactive_reason,created FROM subscriptions WHERE inactive_reason!='removed' ORDER BY id DESC`,
 		"deliveries": `SELECT d.id,s.label,d.scenario,d.status,d.due,d.expires,d.attempts,d.accepted_at,d.received_at,d.clicked_at,d.error,d.manual_result FROM deliveries d JOIN subscriptions s ON s.id=d.subscription_id WHERE d.scenario NOT IN ('calendar','news') ORDER BY d.id DESC LIMIT 30`,
 		"polls":      `SELECT * FROM polls ORDER BY id DESC LIMIT 30`,
 		"coverage":   `SELECT source,MIN(started) AS first_poll,MAX(completed) AS last_poll,COUNT(*) AS polls,SUM(success) AS successes,SUM(CASE WHEN gap<>'' THEN 1 ELSE 0 END) AS gaps FROM polls GROUP BY source`,

@@ -20,6 +20,14 @@ import test_release_bundle as bundles
 import web_release
 
 
+def write_installed_bundle(path, files):
+    for name, data in files.items():
+        target = path/name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    (path/'sha256.json').write_text(json.dumps({name: hashlib.sha256(data).hexdigest() for name, data in files.items()}))
+
+
 class WebReleaseTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'posix', 'Production uses POSIX atomic symlinks and locks')
     def test_web_operations_preserve_server_release_and_observation(self):
@@ -81,20 +89,14 @@ class WebReleaseTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'posix', 'Production migration holds a POSIX lock')
     def test_cutover_failure_restores_previous_site_then_retry_uses_installed_bytes(self):
-        def bundle(path, files):
-            for name, data in files.items():
-                target = path/name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
-            (path/'sha256.json').write_text(json.dumps({name: hashlib.sha256(data).hexdigest() for name, data in files.items()}))
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             old = root/'releases'/'one'
             new = root/'staged'
             server = {'finevent': b'server', 'deploy/finevent.service': b'unit', 'deploy/install.py': b'installer'}
-            bundle(old, {**server, 'dist/index.html': b'old shell', 'deploy/finevent.nginx.conf': b'old route'})
-            bundle(new, {**server, 'deploy/finevent.nginx.conf': b'new route',
-                         'release.json': b'{"kind":"deployment","component":"server"}'})
+            write_installed_bundle(old, {**server, 'dist/index.html': b'old shell', 'deploy/finevent.nginx.conf': b'old route'})
+            write_installed_bundle(new, {**server, 'deploy/finevent.nginx.conf': b'new route',
+                                         'release.json': b'{"kind":"deployment","component":"server"}'})
             (root/'current').symlink_to(old)
             site, snippet = root/'site', root/'snippet'
             site.write_text('include')
@@ -114,6 +116,48 @@ class WebReleaseTests(unittest.TestCase):
             self.assertEqual((root/'current').resolve(), old)
             self.assertTrue((root/'web/ready').is_file())
             self.assertTrue(all(call.args in (('nginx', '-t'), ('systemctl', 'reload', 'nginx')) for call in commands.call_args_list))
+
+    @unittest.skipUnless(os.name == 'posix', 'Production migration holds a POSIX lock')
+    def test_split_installation_upgrades_managed_routes_without_switching_either_release(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            site, snippet = root/'site', root/'snippet'
+            site.write_text('include')
+            web = root/'web'
+            web_release.stage(web, 'live', {'dist/index.html': b'active shell'})
+            web_release.switch(web, 'live')
+            (web/'ready').write_bytes(b'')  # Marker created by installers before route upgrades.
+            server = {'finevent': b'server', 'deploy/finevent.service': b'unit', 'deploy/install.py': b'installer',
+                      'release.json': b'{"kind":"deployment","component":"server"}'}
+            installed_server = root/'releases'/'api'
+            write_installed_bundle(installed_server, {**server, 'deploy/finevent.nginx.conf': b'new route'})
+            (root/'current').symlink_to(installed_server)
+            new = root/'staged'
+            write_installed_bundle(new, {**server, 'deploy/finevent.nginx.conf': b'History routes'})
+            with patch.multiple(install, ROOT=root, SNIPPET=snippet, BACKUPS=root, MIGRATION_LOCK=root/'lock'), \
+                 patch.object(install, 'find_site', return_value=(site, 'include')), \
+                 patch.object(install.os, 'chown'), patch.object(install, 'run') as commands, \
+                 patch.object(web_release, 'verify', side_effect=[RuntimeError('missing History route'), None, None]) as verify, \
+                 patch.object(install, 'wait_for_https'):
+                snippet.write_bytes(b'local edit')
+                with self.assertRaisesRegex(RuntimeError, 'review before migration'):
+                    install.migrate_web(new)
+                self.assertEqual(snippet.read_bytes(), b'local edit')
+                commands.assert_not_called()
+                snippet.write_bytes(b'new route')
+                with self.assertRaisesRegex(RuntimeError, 'missing History route'):
+                    install.migrate_web(new)
+                self.assertEqual(snippet.read_bytes(), b'new route')
+                self.assertEqual((web/'ready').read_bytes(), b'')
+                install.migrate_web(new)
+                commands.reset_mock()
+                install.migrate_web(new)
+                commands.assert_not_called()
+                self.assertIn('verification/push?delivery=1', verify.call_args.kwargs['index_routes'])
+            self.assertEqual(snippet.read_bytes(), b'History routes')
+            self.assertEqual((web/'ready').read_text(), hashlib.sha256(b'History routes').hexdigest())
+            self.assertEqual(web_release.current(web), 'live')
+            self.assertEqual((root/'current').resolve(), installed_server)
 
 
 NGINX = os.environ.get('FINEVENT_TEST_NGINX') or shutil.which('nginx')
@@ -176,6 +220,10 @@ class NginxRouteTests(unittest.TestCase):
             status, headers, body = get('index.html')
             self.assertEqual((status, body, headers['Cache-Control']), (200, b'one', 'no-cache'))
             self.assertIn('Content-Security-Policy', headers)
+            for path in ('verification', 'verification/push', 'verification/sources/', 'verification/resources', 'ai', 'ai/', 'settings/ai-history', 'settings/ai-history/', 'news/push', 'calendar/reminders', 'calendar/reminders/', 'settings', 'settings/appearance', 'settings/appearance/', 'settings/notification-devices', 'settings/trendradar', 'settings/news-channels', 'settings/news-channels/', 'settings/source-failures', 'settings/source-failures/', 'settings/calendar-sources', 'settings/calendar-sources/', 'settings/news-notifications', 'settings/reminder-history/'):
+                status, headers, body = get(path)
+                self.assertEqual((status, body, headers['Cache-Control']), (200, b'one', 'no-cache'))
+            self.assertEqual(get('settings/appearance/nested')[0], 404)
             self.assertEqual(get('sw.js')[1]['Service-Worker-Allowed'], '/finevent/')
             self.assertEqual(get('sw.js')[1]['Content-Type'], 'application/javascript')
             self.assertIn('immutable', get('assets/one.js')[1]['Cache-Control'])

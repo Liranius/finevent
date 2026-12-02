@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 import { blankEvent, type CalendarEvent, type FundDraft } from '../apps/web/src/calendar.js';
 import type { NewsEntry } from '../apps/web/src/news.js';
+import { test } from './previous-client.js';
 import { openSettings, returnFromDetail } from './reader-devices.js';
 
 async function login(page: Page, link = './') {

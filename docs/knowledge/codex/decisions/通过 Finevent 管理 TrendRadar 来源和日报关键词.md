@@ -9,7 +9,8 @@ sources:
   - deploy/trend_settings.py
   - deploy/calendar_release.py
   - apps/server/internal/probe/trend_settings.go
-  - apps/web/src/components/TrendRadarSettings.vue
+  - apps/web/src/varlet-reader/TrendRadarPreferences.vue
+  - apps/web/src/use-trendradar-settings.ts
   - docs/source-health-api.md
 tags:
   - trendradar
@@ -20,7 +21,7 @@ tags:
 
 用户确认在 Finevent 内编辑现有热榜来源开关和日报关键词，继续沿用半小时采集。独立配置编辑器需要人工导出和替换文件；绑定目录内的两个配置文件可以在下一次定时启动时由 TrendRadar 直接读取。日报筛选只影响报告，Finevent 仍从新闻数据库导入已采集的报道。
 
-Web 服务通过本机受限写入程序提交变更，各项独立校验版本并可恢复上一版。关键词编辑器提供规则说明与示例。来源健康集中在「采集通道状态」，结合已启用清单和实际采集证据，保留停用前的历史。新发布验收需按该轮启动时应启用的具体 ID 核对来源，避免来源数量相同掩盖错采，也避免配置变化改写此前的判断。
+Web 服务通过本机受限写入程序提交变更，各项独立校验版本并可恢复上一版。关键词编辑器提供规则说明与示例，来源开关实时保存，关键词编辑后手动保存。来源健康集中在「采集通道状态」，结合已启用清单和实际采集证据，保留停用前的历史。新发布验收需按该轮启动时应启用的具体 ID 核对来源，避免来源数量相同掩盖错采，也避免配置变化改写此前的判断。
 
 ## Observations
 

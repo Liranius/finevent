@@ -10,6 +10,17 @@ import (
 	webpush "github.com/SherClockHolmes/webpush-go"
 )
 
+func notificationURL(d *claimedDelivery) string {
+	switch d.Scenario {
+	case "calendar":
+		return "/finevent/calendar/events/" + d.EventID
+	case "news":
+		return fmt.Sprintf("/finevent/news/%d", d.NewsID)
+	default:
+		return fmt.Sprintf("/finevent/verification/push?delivery=%d", d.ID)
+	}
+}
+
 func (a *App) SendDue(ctx context.Context) error {
 	now := time.Now().Unix()
 	d, e := a.claimDelivery(now)
@@ -23,18 +34,17 @@ func (a *App) SendDue(ctx context.Context) error {
 		_, e = a.Store.DB.Exec(`UPDATE deliveries SET status='failed',error='设备订阅数据无效',receipt_token='' WHERE id=?`, id)
 		return e
 	}
-	title, body, target, topic := "finevent · 送达验证", "测试场景："+scenario+"。点击返回并记录实际显示情况。", "/finevent/?delivery="+fmt.Sprint(id), fmt.Sprintf("probe-%d", id)
+	title, body, topic := "finevent · 送达验证", "测试场景："+scenario+"。点击返回并记录实际显示情况。", fmt.Sprintf("probe-%d", id)
 	if d.Scenario == "calendar" && d.Key != "" {
 		title = "finevent · " + d.Title
 		body = d.Body
-		target = "/finevent/#event=" + d.EventID
 		topic = "cal-" + d.Key[:28]
 	}
 	if d.Scenario == "news" {
 		title = "finevent · " + string([]rune(d.Title)[:min(len([]rune(d.Title)), 120)])
-		body, target, topic = d.Body, fmt.Sprintf("/finevent/#news=%d", d.NewsID), "news-"+d.Key[:27]
+		body, topic = d.Body, "news-"+d.Key[:27]
 	}
-	message, _ := json.Marshal(map[string]any{"id": id, "expires": expires, "title": title, "body": body, "url": target, "receipt_token": receipt})
+	message, _ := json.Marshal(map[string]any{"id": id, "expires": expires, "title": title, "body": body, "url": notificationURL(d), "receipt_token": receipt})
 	response, e := webpush.SendNotificationWithContext(ctx, message, &sub, &webpush.Options{HTTPClient: a.Client, Subscriber: a.Config.Contact, VAPIDPublicKey: a.Config.VAPIDPublic, VAPIDPrivateKey: a.Config.VAPIDPrivate, TTL: int(expires - now), Urgency: webpush.UrgencyHigh, Topic: topic})
 	status := 0
 	if response != nil {
@@ -47,7 +57,7 @@ func (a *App) SendDue(ctx context.Context) error {
 		return e
 	}
 	if status == 404 || status == 410 {
-		if _, e2 := a.Store.DB.Exec(`UPDATE subscriptions SET active=0 WHERE id=?`, subscriptionID); e2 != nil {
+		if _, e2 := a.Store.DB.Exec(`UPDATE subscriptions SET active=0,inactive_reason='expired' WHERE id=? AND payload=? AND inactive_reason!='removed'`, subscriptionID, payload); e2 != nil {
 			return e2
 		}
 	}

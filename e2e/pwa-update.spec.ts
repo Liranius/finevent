@@ -18,7 +18,7 @@ test('已有 PWA 能发现资源更新，确认后离线加载新版', async ({
 }) => {
   const fixture = resolve(`.validation/pwa-update-${randomUUID()}`);
   const webRoot = resolve(fixture, 'dist');
-  await cp('apps/web/dist', webRoot, { recursive: true });
+  await cp(process.env.FINEVENT_TEST_WEB_DIST || 'apps/web/dist', webRoot, { recursive: true });
   // Start with the previously shipped worker, which has no build version stamp.
   await cp('apps/web/public/sw.js', resolve(webRoot, 'sw.js'));
   // Model separate releases: HTTP modification dates have one-second precision,
@@ -30,11 +30,11 @@ test('已有 PWA 能发现资源更新，确认后离线加载新版', async ({
   const server = await startOfflineServer(baseURL, webRoot);
   try {
     await page.goto(server.url);
-    await expect(page.getByLabel('访问密码')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: '访问密码' })).toBeVisible();
     // Initial activation may reload the app; retry the assertion across that navigation.
     await expect(async () => {
       expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
-      await expect(page.getByLabel('访问密码')).toBeVisible();
+      await expect(page.getByRole('textbox', { name: '访问密码' })).toBeVisible();
     }).toPass({ timeout: 10000 });
     const previousCaches = await page.evaluate(() => caches.keys());
 
@@ -62,9 +62,7 @@ test('已有 PWA 能发现资源更新，确认后离线加载新版', async ({
     await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
     const update = page.getByRole('button', { name: '更新应用', exact: true });
     await expect(update).toBeVisible();
-    expect(await update.evaluate((el) => el.tagName)).toBe('A');
-    await update.hover();
-    await expect(update).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(update).toBeEnabled();
     await update.press('Enter');
     await expect(page.locator('html')).toHaveAttribute('data-pwa-build', 'updated');
     const currentCaches = await page.evaluate(() => caches.keys());
@@ -75,7 +73,7 @@ test('已有 PWA 能发现资源更新，确认后离线加载新版', async ({
     // The existing offline test documents WebKit's offline-emulation limitation.
     await context.setOffline(browserName !== 'webkit');
     await page.reload();
-    await expect(page.getByLabel('访问密码')).toBeVisible();
+    await expect(page.getByRole('button', { name: '重试' })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-pwa-build', 'updated');
   } finally {
     await context.setOffline(false);

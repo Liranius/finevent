@@ -46,7 +46,9 @@ watch(
     )
       return;
     if (ready && restoreReportFocus(body.value)) return;
-    const target = body.value.querySelector<HTMLElement>('[data-panel-focus]');
+    const target =
+      body.value.querySelector<HTMLElement>('[data-panel-quote] mark') ??
+      body.value.querySelector<HTMLElement>('[data-panel-focus]');
     if (target) {
       // Scroll in the body's layout coordinates while Varlet animates the surrounding popup.
       let top = target.offsetTop;

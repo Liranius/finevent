@@ -82,7 +82,7 @@ func (p NewsPushSettings) validate(db reminderReader) error {
 	}
 	for _, id := range p.Devices {
 		var active int
-		if db.QueryRow(`SELECT active FROM subscriptions WHERE id=?`, id).Scan(&active) != nil || (p.Enabled && active != 1) {
+		if db.QueryRow(`SELECT active FROM subscriptions WHERE id=? AND inactive_reason!='removed'`, id).Scan(&active) != nil || (p.Enabled && active != 1) {
 			return errors.New("请重新选择有效接收设备")
 		}
 	}
