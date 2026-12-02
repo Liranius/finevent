@@ -25,8 +25,11 @@ on:
       recover_preflight:
         description: Optional latest failed pre-install operation to recover explicitly
         type: string
+      recover_rollback:
+        description: Optional latest failed observation with a verified backend rollback
+        type: string
       failed_report_sha256:
-        description: Exact failed report SHA256 (required with recover_preflight)
+        description: Exact failed report SHA256 (required with either recovery mode)
         type: string
       profile:
         description: Verification profile (news does not repeat the six-hour calendar cycle)
@@ -64,6 +67,7 @@ jobs:
           BASELINE_ID: ${{ inputs.baseline_id }}
           BASELINE_SHA256: ${{ inputs.baseline_sha256 }}
           RECOVER_PREFLIGHT: ${{ inputs.recover_preflight }}
+          RECOVER_ROLLBACK: ${{ inputs.recover_rollback }}
           FAILED_REPORT_SHA256: ${{ inputs.failed_report_sha256 }}
           FINEVENT_DEPLOY_CONFIG: ${{ secrets.FINEVENT_DEPLOY_CONFIG }}
           FINEVENT_SSH_KEY: ${{ secrets.FINEVENT_SSH_KEY }}
@@ -71,7 +75,7 @@ jobs:
         run: >-
           python3 scripts/actions-release.py deploy --component "$COMPONENT" --ci-run "$CI_RUN" --after-review "$AFTER_REVIEW" --profile "$PROFILE"
           --baseline-id "$BASELINE_ID" --baseline-sha256 "$BASELINE_SHA256"
-          --recover-preflight "$RECOVER_PREFLIGHT" --failed-report-sha256 "$FAILED_REPORT_SHA256"
+          --recover-preflight "$RECOVER_PREFLIGHT" --recover-rollback "$RECOVER_ROLLBACK" --failed-report-sha256 "$FAILED_REPORT_SHA256"
       - name: Remove private render workspace
         if: ${{ always() }}
         run: rm -rf -- .validation/release-rendered

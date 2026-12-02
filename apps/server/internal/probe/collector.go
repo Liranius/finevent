@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const WallstreetURL = "https://api-one.wallstcn.com/apiv1/content/lives?channel=global-channel&limit=30"
+const WallstreetURL = "https://api-one-wscn.awtmt.com/apiv1/content/lives?channel=global-channel&limit=30"
 
 var tags = regexp.MustCompile(`<[^>]*>`)
 

@@ -21,7 +21,7 @@ WEB_ID = re.compile(r'web-release-\d{8}T\d{6}Z-[a-f0-9]{8}')
 BASELINE_ID = re.compile(r'persistence-check-\d{8}T\d{6}Z-[a-f0-9]{8}')
 DIGEST = re.compile(r'[a-f0-9]{64}')
 MAX_ARCHIVE = 128 * 1024**2
-EVIDENCE_OPTIONS = ('baseline_id', 'baseline_sha256', 'recover_preflight', 'failed_report_sha256')
+EVIDENCE_OPTIONS = ('baseline_id', 'baseline_sha256', 'recover_preflight', 'failed_report_sha256', 'recover_rollback')
 
 
 class ControllerError(RuntimeError):
@@ -92,8 +92,10 @@ def parse_request(command):
         require(sum(bool(item) for item in previous) == 1 and all(not item or isinstance(item, str) and ID.fullmatch(item) for item in previous), 'Specify one predecessor')
         require(not request.get('replace_observation') or request['profile'] == 'calendar', 'Only calendar observations can be replaced')
         require(request['id'] not in previous, 'Operation cannot replace itself')
-        for key, digest, pattern in (('baseline_id', 'baseline_sha256', BASELINE_ID), ('recover_preflight', 'failed_report_sha256', ID)):
-            value, checksum = request.get(key), request.get(digest)
+        failure = request.get('recover_preflight') or request.get('recover_rollback')
+        require(not (request.get('recover_preflight') and request.get('recover_rollback')), 'Choose one recovery mode')
+        for value, checksum, pattern in ((request.get('baseline_id'), request.get('baseline_sha256'), BASELINE_ID),
+                                         (failure, request.get('failed_report_sha256'), ID)):
             require(bool(value) == bool(checksum), 'Evidence IDs and digests must be paired')
             if value:
                 require(isinstance(value, str) and pattern.fullmatch(value) and isinstance(checksum, str) and DIGEST.fullmatch(checksum)
@@ -191,7 +193,7 @@ class Controller:
         require((Path(self.config['appRoot'])/'current').is_dir(), 'Initialize the application separately before using Actions')
         require((Path(self.config['dataRoot'])/'config.json').is_file(), 'Application configuration is missing')
         require(self.backups.is_dir(), 'Backup directory is missing')
-        return {'protocol': 3, 'ready': True, 'latest': self.status('latest')}
+        return {'protocol': 4, 'ready': True, 'latest': self.status('latest')}
 
     @staticmethod
     def identity(request):
@@ -225,6 +227,7 @@ class Controller:
                   ' c.validate_live_predecessor(p)\n'
                   'r = json.loads(sys.argv[4])\n'
                   'if r.get("recover_preflight"): c.review_failed_preflight(r["recover_preflight"], r["failed_report_sha256"], r["after_review"])\n'
+                  'if r.get("recover_rollback"): c.review_failed_operation(r["recover_rollback"], r["failed_report_sha256"], r["after_review"], rolled_back=True)\n'
                   'if r.get("baseline_id"):\n'
                   ' import persistence_baseline as b\n'
                   ' p = b.load(r["baseline_id"], r["baseline_sha256"])\n'
@@ -317,9 +320,10 @@ class Controller:
                 return self.status(request['id'])
             require(not destination.exists() and not (self.backups/request['id']).exists(), 'Operation ID is already in use')
             if not baseline:
-                require(self.latest() == (request.get('recover_preflight') or request.get('after_review') or request.get('replace_observation')), 'Predecessor is not the latest server operation')
-                if request.get('recover_preflight'):
-                    failed = self.state/'operations'/request['recover_preflight']/'operation.json'
+                failure = request.get('recover_preflight') or request.get('recover_rollback')
+                require(self.latest() == (failure or request.get('after_review') or request.get('replace_observation')), 'Predecessor is not the latest server operation')
+                if failure:
+                    failed = self.state/'operations'/failure/'operation.json'
                     require(failed.is_file() and read(failed)['identity'].get('after_review') == request['after_review'], 'Failed operation is not a registered successor of the reviewed release')
             with tempfile.TemporaryDirectory(prefix='receive-', dir=self.state) as temporary:
                 temporary = Path(temporary)
