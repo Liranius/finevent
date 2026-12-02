@@ -122,6 +122,7 @@ class SettingsTests(unittest.TestCase):
         with closing(sqlite3.connect(self.folder/'finevent.db')) as conn, conn:
             conn.execute("CREATE TABLE polls(source,started,completed,success)")
             conn.execute("INSERT INTO polls VALUES('trendradar',?,?,1)", (start,end))
+            conn.execute("INSERT INTO polls VALUES('trendradar',?,?,0)", (end,end+1))
         (self.folder/'index.html').write_text('OK')
         next_db = news/'1970-01-02.db'
         with patch.object(calendar_release,'TREND',self.folder), patch.object(calendar_release,'DATA',self.folder), \
@@ -139,6 +140,7 @@ class SettingsTests(unittest.TestCase):
                 conn.execute("INSERT INTO crawl_source_status VALUES(1,'a','failed')")
             report = calendar_release.trend_outputs(start,end)
             self.assertEqual((report['status'],report['distinct_cycles'],report['source_failures']), ('passed',2,0))
+            self.assertEqual((report['polls'], report['poll_failures'], report['last_import']), (1, 0, end))
             self.assertEqual(calendar_release.trend_outputs(start,midnight+60)['status'], 'needs_review')
 
     def test_recovery_review_uses_frozen_and_followup_config(self):

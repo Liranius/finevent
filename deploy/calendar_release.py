@@ -718,7 +718,9 @@ def trend_outputs(start, end, minimum_cycles=2, *, post_start_cycles=False):
                     records.append({'at': at, 'items': row['total_items'], 'expected': expected, 'complete': complete})
                     sources.extend(actual)
     with closing(readonly(DATA/'finevent.db')) as conn:
-        polls = conn.execute("SELECT COUNT(*),SUM(CASE WHEN success=0 THEN 1 ELSE 0 END),MAX(CASE WHEN success=1 THEN completed END) FROM polls WHERE source='trendradar' AND started>=?", (start,)).fetchone()
+        polls = conn.execute("""SELECT COUNT(*), SUM(CASE WHEN success=0 THEN 1 ELSE 0 END),
+                                MAX(CASE WHEN success=1 THEN completed END) FROM polls
+                                WHERE source='trendradar' AND started>=? AND completed<=?""", (start, end)).fetchone()
     html = TREND/'index.html'
     cycles = {r['at']//1800 for r in records if r['items'] > 0 or r['expected'] == []}
     if post_start_cycles:
