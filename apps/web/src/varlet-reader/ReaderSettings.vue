@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Alert as VarAlert,
   Card as VarCard,
   Cell as VarCell,
   Icon as VarIcon,
@@ -11,6 +12,8 @@ import {
 import { defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import type { AIPriceStatus } from '../ai';
+import { api } from '../api';
 import { sectionBack } from '../workspace-navigation';
 import AIBudgetSettings from './AIBudgetSettings.vue';
 import AIHistory from './AIHistory.vue';
@@ -24,6 +27,7 @@ import { appearance, appearanceOptions, fontOptions, readingFont } from './readi
 import ReadingSizeSlider from './ReadingSizeSlider.vue';
 import SourceFailureHistory from './SourceFailureHistory.vue';
 import TrendRadarPreferences from './TrendRadarPreferences.vue';
+import { useCalendarRefresh } from './use-calendar-refresh';
 
 const DeveloperDiagnostics = defineAsyncComponent(() => import('./DeveloperDiagnostics.vue'));
 
@@ -32,6 +36,17 @@ defineEmits<{ logout: []; expired: [] }>();
 const route = useRoute();
 const router = useRouter();
 const index = route.name === 'settings';
+const review = ref<AIPriceStatus['pricing']>();
+async function checkReview() {
+  if (!index) return;
+  try {
+    review.value = (await api<AIPriceStatus>('ai/pricing')).pricing;
+  } catch {
+    // The settings directory stays usable offline and with older servers.
+  }
+}
+onMounted(checkReview);
+useCalendarRefresh(() => void checkReview(), 60_000);
 const title = route.meta.title ?? '设置';
 const scrollport = ref<HTMLElement>();
 const pageHeading = ref<HTMLHeadingElement>();
@@ -238,6 +253,21 @@ onUnmounted(() => resize?.disconnect());
         {{ title }}
       </h1>
       <template v-if="index">
+        <VarAlert
+          v-if="review && review.state !== 'current'"
+          type="warning"
+          variant="tonal"
+          role="status"
+        >
+          {{
+            review.state === 'expired'
+              ? 'AI 价格复核已到期，调用已暂停。'
+              : 'AI 价格将在 ' + review.prices_valid_until + ' 北京时间零点到期。'
+          }}
+          <a :href="router.resolve({ name: 'ai' }).href" @click.left.exact.prevent="openEntry('ai')"
+            >去复核价格</a
+          >
+        </VarAlert>
         <VarCard
           v-for="section in sections"
           :key="section.title"

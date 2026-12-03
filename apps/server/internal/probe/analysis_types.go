@@ -29,14 +29,23 @@ type AIConfig struct {
 }
 
 func DefaultAIConfig() AIConfig {
-	return AIConfig{Model: "deepseek-flash", Pricing: ProbePricing{Version: "deepseek-2026-11-01", Input: 2000, Cached: 40, Output: 8000}, OffPeakHalf: true, ValidUntil: "2026-12-01"}
+	// The first-release installer pins this unchanged tariff. Reviews issue their own versions.
+	return AIConfig{Model: "deepseek-flash", Pricing: ProbePricing{Version: "deepseek-2026-11-01", Input: 2000, Cached: 40, Output: 8000}, OffPeakHalf: true, ValidUntil: "2027-01-04"}
+}
+
+func (c AIConfig) deadline() time.Time {
+	zone, _ := time.LoadLocation("Asia/Shanghai")
+	until, _ := time.ParseInLocation("2006-01-02", c.ValidUntil, zone)
+	return until
 }
 
 func (c AIConfig) valid(now time.Time) bool {
+	return c.wellFormed() && now.Before(c.deadline())
+}
+
+func (c AIConfig) wellFormed() bool {
 	p := c.Pricing
-	zone, _ := time.LoadLocation("Asia/Shanghai")
-	until, err := time.ParseInLocation("2006-01-02", c.ValidUntil, zone)
-	if err != nil || !now.Before(until) || c.Model == "" || len(c.Model) > 80 || strings.ContainsAny(c.Model, "\r\n\t ") || len(c.Key) < 8 || len(c.Key) > 512 || strings.ContainsAny(c.Key, "\r\n") {
+	if c.deadline().IsZero() || c.Model == "" || len(c.Model) > 80 || strings.ContainsAny(c.Model, "\r\n\t ") || len(c.Key) < 8 || len(c.Key) > 512 || strings.ContainsAny(c.Key, "\r\n") {
 		return false
 	}
 	if p.Version == "" || len(p.Version) > 64 || p.Input <= 0 || p.Input > 100000 || p.Cached < 0 || p.Cached > p.Input || p.Output <= 0 || p.Output > 100000 {
@@ -61,8 +70,8 @@ func LoadAIConfig(dir string) (AIConfig, error) {
 		return c, errors.New("AI 配置须为仅服务账户可读的普通文件")
 	}
 	b, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(b, &c) != nil || !c.valid(time.Now()) {
-		return AIConfig{}, errors.New("AI 配置无效或价格已过复核日期；新闻和日历继续运行")
+	if err != nil || json.Unmarshal(b, &c) != nil || !c.wellFormed() {
+		return AIConfig{}, errors.New("AI 配置无效；新闻和日历继续运行")
 	}
 	return c, nil
 }
@@ -79,13 +88,20 @@ func ConfigureAI(dir, key string) error {
 		return err
 	}
 	c.Key = strings.TrimSpace(key)
-	if !c.valid(time.Now()) {
-		return errors.New("密钥或价格配置无效，请核对模型和价格有效期")
+	if !c.wellFormed() {
+		return errors.New("密钥或价格配置无效，请核对模型和价格")
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	b, _ := json.MarshalIndent(c, "", "  ")
+	return saveAIConfig(path, c)
+}
+
+func saveAIConfig(path string, c AIConfig) error {
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil || len(b) > 16384 {
+		return errors.New("AI 配置无法保存")
+	}
 	f, err := os.OpenFile(path+".tmp", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err

@@ -33,6 +33,8 @@ type App struct {
 	TrendEnabled        bool
 	TrendSettingsSocket string
 	ProbeRequestPath    string
+	AIConfigDir         string
+	aiConfigMu          sync.RWMutex
 	AIConfig            AIConfig
 	AIClient            *http.Client
 	analysisWake        chan struct{}
@@ -309,6 +311,10 @@ func (a *App) changeSubscription(w http.ResponseWriter, r *http.Request) {
 		}
 		if reason != "removed" {
 			// Keep the label for delivery history. A later connection gets its own identity.
+			if _, err = tx.Exec("DELETE FROM ai_price_reminders WHERE subscription_id=?", id); err != nil {
+				a.internal(w, err)
+				return
+			}
 			_, err = tx.Exec(`UPDATE subscriptions SET inactive_reason='removed',endpoint='removed:'||id,payload='{}' WHERE id=?`, id)
 			for _, table := range []string{"news_push_settings", "calendar_reminder_settings"} {
 				if err != nil {
@@ -354,7 +360,7 @@ func (a *App) queueTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var pending int
-	if e := a.Store.DB.QueryRow(`SELECT COUNT(*) FROM deliveries WHERE scenario NOT IN ('calendar','news') AND status IN ('queued','sending')`).Scan(&pending); e != nil {
+	if e := a.Store.DB.QueryRow(`SELECT COUNT(*) FROM deliveries WHERE scenario NOT IN ('calendar','news','ai-pricing') AND status IN ('queued','sending')`).Scan(&pending); e != nil {
 		a.internal(w, e)
 		return
 	}
@@ -449,7 +455,7 @@ func (a *App) status(w http.ResponseWriter, r *http.Request) {
 	result := map[string]any{"stage": "verification", "vapid_public_key": a.Config.VAPIDPublic, "collection_enabled": a.CollectionEnabled, "trendradar_enabled": a.TrendEnabled, "server_time": time.Now().Unix()}
 	queries := map[string]string{
 		"devices":    `SELECT id,label,active,inactive_reason,created FROM subscriptions WHERE inactive_reason!='removed' ORDER BY id DESC`,
-		"deliveries": `SELECT d.id,s.label,d.scenario,d.status,d.due,d.expires,d.attempts,d.accepted_at,d.received_at,d.clicked_at,d.error,d.manual_result FROM deliveries d JOIN subscriptions s ON s.id=d.subscription_id WHERE d.scenario NOT IN ('calendar','news') ORDER BY d.id DESC LIMIT 30`,
+		"deliveries": `SELECT d.id,s.label,d.scenario,d.status,d.due,d.expires,d.attempts,d.accepted_at,d.received_at,d.clicked_at,d.error,d.manual_result FROM deliveries d JOIN subscriptions s ON s.id=d.subscription_id WHERE d.scenario NOT IN ('calendar','news','ai-pricing') ORDER BY d.id DESC LIMIT 30`,
 		"polls":      `SELECT * FROM polls ORDER BY id DESC LIMIT 30`,
 		"coverage":   `SELECT source,MIN(started) AS first_poll,MAX(completed) AS last_poll,COUNT(*) AS polls,SUM(success) AS successes,SUM(CASE WHEN gap<>'' THEN 1 ELSE 0 END) AS gaps FROM polls GROUP BY source`,
 		"news":       `SELECT id,source,title,url,published_at,first_seen,last_seen,version,baseline FROM news ORDER BY last_seen DESC,id DESC LIMIT 20`,

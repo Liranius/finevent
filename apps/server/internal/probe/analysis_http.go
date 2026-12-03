@@ -9,6 +9,9 @@ import (
 )
 
 func (a *App) analysisRoutes(m *http.ServeMux) {
+	m.HandleFunc("PUT "+prefix+"ai/pricing", a.reviewPrices)
+	m.HandleFunc("GET "+prefix+"ai/pricing", a.priceStatus)
+	m.HandleFunc("PUT "+prefix+"ai/price-reminders/{id}", a.setPriceReminder)
 	m.HandleFunc("GET "+prefix+"ai", func(w http.ResponseWriter, r *http.Request) {
 		v, err := a.AIOverview(r.Context())
 		if err != nil {
@@ -23,8 +26,8 @@ func (a *App) analysisRoutes(m *http.ServeMux) {
 			fail(w, 400, "解读设置格式无效")
 			return
 		}
-		if v.Enabled && !a.AIConfig.valid(time.Now()) {
-			fail(w, 409, "服务端尚未配置有效密钥和价格；请在服务器终端配置")
+		if c := a.aiConfig(); v.Enabled && !c.valid(time.Now()) {
+			fail(w, 409, c.unavailableMessage())
 			return
 		}
 		if err := a.Store.SaveAISettings(r.Context(), v, time.Now().Unix()); err != nil {
@@ -71,7 +74,13 @@ func (a *App) analysisRoutes(m *http.ServeMux) {
 			fail(w, 400, "解读请求无效")
 			return
 		}
-		key, err := a.Store.QueueAnalysis(r.Context(), id, a.AIConfig, input.Retry, time.Now().Unix())
+		c := a.aiConfig()
+		now := time.Now()
+		if !c.valid(now) {
+			fail(w, 409, c.unavailableMessage())
+			return
+		}
+		key, err := a.Store.QueueAnalysis(r.Context(), id, c, input.Retry, now.Unix())
 		if errors.Is(err, ErrAIDisabled) || errors.Is(err, ErrAIQueue) {
 			fail(w, 409, err.Error())
 			return

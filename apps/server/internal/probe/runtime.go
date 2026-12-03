@@ -149,6 +149,9 @@ func (a *App) Run(ctx context.Context, collect bool, trend string) {
 	lastPrune := time.Time{}
 	for {
 		if time.Since(lastSample) >= time.Minute {
+			if err := a.planPriceReminders(time.Now()); err != nil {
+				log.Printf("AI price reminders: %v", err)
+			}
 			if err := a.SampleResources(); err != nil {
 				log.Printf("resource sample: %v", err)
 			}

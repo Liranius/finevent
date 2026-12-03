@@ -14,6 +14,7 @@ func initAnalysis(db *sql.DB) error {
 	_, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS ai_settings(singleton INTEGER PRIMARY KEY CHECK(singleton=1),enabled INTEGER NOT NULL DEFAULT 0,automatic INTEGER NOT NULL DEFAULT 0,cursor INTEGER NOT NULL DEFAULT 0,enabled_at INTEGER NOT NULL DEFAULT 0,not_before INTEGER NOT NULL DEFAULT 0);
 INSERT OR IGNORE INTO ai_settings(singleton) VALUES(1);
+CREATE TABLE IF NOT EXISTS ai_price_reminders(subscription_id INTEGER PRIMARY KEY REFERENCES subscriptions(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS ai_jobs(id TEXT PRIMARY KEY,model TEXT NOT NULL,prompt_version TEXT NOT NULL,evidence TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL,completed INTEGER NOT NULL DEFAULT 0,expires INTEGER NOT NULL,result TEXT NOT NULL DEFAULT '',error TEXT NOT NULL DEFAULT '',attempts INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS ai_jobs_queue ON ai_jobs(status,created);
 CREATE INDEX IF NOT EXISTS ai_jobs_recent ON ai_jobs(created DESC,id DESC);
@@ -356,5 +357,7 @@ func (a *App) AIOverview(ctx context.Context) (map[string]any, error) {
 	if err = a.Store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM ai_jobs WHERE status IN ('queued','running','budget_wait')`).Scan(&queued); err != nil {
 		return nil, err
 	}
-	return map[string]any{"settings": settings, "configured": a.AIConfig.valid(time.Now()), "model": a.AIConfig.Model, "price_version": a.AIConfig.Pricing.Version, "prices_valid_until": a.AIConfig.ValidUntil, "month": month, "budget_nano": monthlyBudgetNano, "estimated_nano": known, "reserved_nano": reserved, "probe_nano": probe, "remaining_nano": max(int64(0), monthlyBudgetNano-known-reserved), "queued": queued, "not_before": pause, "recent": recent}, nil
+	c := a.aiConfig()
+	now := time.Now()
+	return map[string]any{"settings": settings, "configured": c.valid(now), "model": c.Model, "price_version": c.Pricing.Version, "prices_valid_until": c.ValidUntil, "pricing": c.priceView(now), "month": month, "budget_nano": monthlyBudgetNano, "estimated_nano": known, "reserved_nano": reserved, "probe_nano": probe, "remaining_nano": max(int64(0), monthlyBudgetNano-known-reserved), "queued": queued, "not_before": pause, "recent": recent}, nil
 }

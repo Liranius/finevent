@@ -65,7 +65,26 @@ export interface AIJob {
     uncertainty: string;
   } | null;
 }
+export interface AIPrice {
+  state: 'current' | 'due' | 'expired';
+  peak: {
+    version: string;
+    input_nano_per_token: number;
+    cached_nano_per_token: number;
+    output_nano_per_token: number;
+  };
+  off_peak_half: boolean;
+  prices_valid_until: string;
+  suggested_until: string;
+}
+
+export interface AIPriceStatus {
+  pricing: AIPrice | null;
+  devices: { id: number; label: string; selected: number }[];
+}
+
 export interface AIOverview {
+  pricing?: AIPrice | null;
   settings: AISettings;
   configured: boolean;
   model: string;

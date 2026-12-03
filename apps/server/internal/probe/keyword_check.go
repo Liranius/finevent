@@ -31,11 +31,11 @@ func (a *App) checkKeywords(w http.ResponseWriter, r *http.Request) {
 	}
 	defer a.aiProbeMu.Unlock()
 	now := time.Now()
-	c := a.AIConfig
+	c := a.aiConfig()
 	zone, _ := time.LoadLocation("Asia/Shanghai")
 	month := now.In(zone).Format("2006-01")
 	if !c.valid(now) {
-		fail(w, 409, "服务端 AI 配置或价格已失效，请核对 AI 设置与预算。")
+		fail(w, 409, c.unavailableMessage())
 		return
 	}
 	tx, err := a.Store.DB.BeginTx(r.Context(), nil)

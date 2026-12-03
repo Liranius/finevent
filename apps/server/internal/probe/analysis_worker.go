@@ -29,7 +29,7 @@ func (a *App) runAnalysis(ctx context.Context) {
 		case <-ticker.C:
 		case <-a.analysisWake:
 		}
-		if err := a.Store.PlanAnalysis(ctx, a.AIConfig, time.Now().Unix()); err != nil && ctx.Err() == nil {
+		if err := a.Store.PlanAnalysis(ctx, a.aiConfig(), time.Now().Unix()); err != nil && ctx.Err() == nil {
 			log.Print("AI scheduling failed; no credentials logged")
 		}
 		if err := a.ProcessAnalysis(ctx); err != nil && ctx.Err() == nil {
@@ -44,7 +44,7 @@ func (a *App) ProcessAnalysis(ctx context.Context) error {
 		return nil
 	}
 	defer a.aiProbeMu.Unlock()
-	c := a.AIConfig
+	c := a.aiConfig()
 	now := time.Now()
 	if !c.valid(now) {
 		return nil

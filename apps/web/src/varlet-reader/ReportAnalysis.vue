@@ -84,6 +84,7 @@ watch(
       :job="job"
       :loaded="loaded"
       :configured="info?.configured"
+      :price-expired="info?.pricing?.state === 'expired'"
       :enabled="info?.settings.enabled"
       :busy="busy"
       :needs-update="needsUpdate"
