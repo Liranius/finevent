@@ -1884,6 +1884,7 @@ a.delivery-title:focus-visible {
   margin-inline-end: 0.5rem;
 }
 
+.delete-event-option,
 .unlink-option,
 .logout-option {
   --menu-option-text-color: var(--color-danger);

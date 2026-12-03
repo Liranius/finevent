@@ -3,6 +3,10 @@ packages:
 
 engineStrict: true
 strictPeerDependencies: true
+# TODO: Remove when rattail can load with blocked Web Storage and the
+# login/appearance regression passes without this patch.
+patchedDependencies:
+  rattail@2.6.1: patches/rattail@2.6.1.patch
 # TODO: Remove each TS6 allowance once the corresponding generator declares support.
 peerDependencyRules:
   allowedVersions:

@@ -4,6 +4,7 @@ import {
   Button as VarButton,
   Chip as VarChip,
   DatePicker as VarDatePicker,
+  Dialog,
   Divider as VarDivider,
   Icon as VarIcon,
   Link as VarLink,
@@ -18,7 +19,7 @@ import {
   Snackbar,
 } from '@varlet/ui';
 import { computed, nextTick, onUnmounted, ref, shallowReactive, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 
 import { api, ApiError } from '../api';
 import {
@@ -85,7 +86,13 @@ const views = [
 ];
 const monthPanel = useOverlayNavigation(['month-picker']);
 const createPanel = useOverlayNavigation(['new-event', 'fund-entry', 'fund-review']);
-const editPanel = useOverlayNavigation(['edit-event']);
+const editPanel = useOverlayNavigation(['edit-event', 'delete-event']);
+const deleteOpen = computed(() => editPanel.panel.value === 'delete-event');
+const VarDialog = Dialog.Component;
+const deleting = ref(false);
+const deleteError = ref('');
+onBeforeRouteLeave(() => !deleting.value);
+onBeforeRouteUpdate(() => !deleting.value);
 const panelOpen = computed(
   () => monthPanel.visible.value || createPanel.visible.value || editPanel.visible.value,
 );
@@ -101,6 +108,9 @@ const days = computed(() => monthDays(month.value, { weekStartsOn: 0, fixedWeeks
 const data = ref<CalendarData>();
 function canEdit(event: CalendarEvent) {
   return ['manual', 'fund'].includes(event.source);
+}
+function canDelete(event: CalendarEvent) {
+  return event.source === 'manual' && event.kind === 'other';
 }
 const editingEvent = ref<CalendarEvent>();
 const editError = ref('');
@@ -244,7 +254,7 @@ function selectDay(date: string) {
   month.value = date.slice(0, 7);
 }
 function openCalendarPanel(
-  panel: 'month-picker' | 'new-event' | 'fund-entry' | 'edit-event',
+  panel: 'month-picker' | 'new-event' | 'fund-entry' | 'edit-event' | 'delete-event',
   id?: string,
 ) {
   remember();
@@ -356,6 +366,32 @@ function updateListEvent(event: CalendarEvent) {
   if (data.value)
     data.value.events = data.value.events.map((item) => (item.id === event.id ? event : item));
 }
+function focusCancel() {
+  document.querySelector<HTMLElement>('[aria-label="删除事件"] button:not([disabled])')?.focus();
+}
+async function deleteAction(action: string) {
+  if (deleting.value || !deleteOpen.value) return;
+  if (action !== 'confirm') return editPanel.close();
+  const event = editingEvent.value;
+  if (!event || !canDelete(event) || deleteError.value) return;
+  deleting.value = true;
+  try {
+    await api('calendar/' + encodeURIComponent(event.id), 'DELETE', { version: event.version });
+    if (data.value) data.value.events = data.value.events.filter((item) => item.id !== event.id);
+    if (lastEvent.value === event.id) lastEvent.value = undefined;
+    noticeMessage.value = '事件已删除';
+    showSnackbar.value = true;
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.status === 401) emit('expired');
+    else
+      deleteError.value =
+        cause instanceof ApiError ? cause.message : '未能确认删除结果，请返回列表刷新后核对。';
+    return;
+  } finally {
+    deleting.value = false;
+  }
+  editPanel.close();
+}
 function finishEdit(event: CalendarEvent) {
   const dates = eventDays(event);
   const moved =
@@ -373,11 +409,13 @@ function finishEdit(event: CalendarEvent) {
   editPanel.close();
 }
 watch(
-  [editPanel.visible, editPanel.item, editRetry],
+  [editPanel.visible, editPanel.item, editRetry, deleteOpen],
   async ([open, id], _, onCleanup) => {
     if (!open || route.name !== 'calendar') return;
     editError.value = '';
-    editingEvent.value = data.value?.events.find((event) => event.id === id && canEdit(event));
+    deleteError.value = '';
+    const permitted = deleteOpen.value ? canDelete : canEdit;
+    editingEvent.value = data.value?.events.find((event) => event.id === id && permitted(event));
     if (editingEvent.value) return;
     let active = true;
     onCleanup(() => {
@@ -386,7 +424,7 @@ watch(
     try {
       const event = id && (await api<EventDetail>('calendar/' + encodeURIComponent(id))).event;
       if (!active) return;
-      if (event && canEdit(event)) {
+      if (event && permitted(event)) {
         editingEvent.value = event;
         return;
       }
@@ -397,11 +435,15 @@ watch(
         return;
       }
       if (!(cause instanceof ApiError && cause.status === 404)) {
-        editError.value = '暂时无法读取要编辑的事件。';
+        editError.value = deleteOpen.value
+          ? '暂时无法读取要删除的事件。'
+          : '暂时无法读取要编辑的事件。';
         return;
       }
     }
-    noticeMessage.value = '找不到可编辑的对应事件。';
+    noticeMessage.value = deleteOpen.value
+      ? '找不到可删除的对应事件。'
+      : '找不到可编辑的对应事件。';
     showSnackbar.value = true;
     editPanel.close();
   },
@@ -768,7 +810,12 @@ onUnmounted(() => {
                       <VarMenuSelect
                         v-if="canEdit(event)"
                         placement="bottom-end"
-                        @select="openCalendarPanel('edit-event', event.id)"
+                        @select="
+                          openCalendarPanel(
+                            $event === 'delete' ? 'delete-event' : 'edit-event',
+                            event.id,
+                          )
+                        "
                       >
                         <VarButton
                           :id="layout === view.value ? 'calendar-more-' + event.id : undefined"
@@ -788,6 +835,20 @@ onUnmounted(() => {
                                 aria-hidden="true"
                               />
                               编辑
+                            </VarMenuOption>
+                            <VarMenuOption
+                              v-if="canDelete(event)"
+                              class="delete-event-option"
+                              role="menuitem"
+                              value="delete"
+                              label="删除"
+                            >
+                              <VarIcon
+                                class="link-action-icon"
+                                name="trash-can-outline"
+                                aria-hidden="true"
+                              />
+                              删除
                             </VarMenuOption>
                           </div>
                         </template>
@@ -812,7 +873,7 @@ onUnmounted(() => {
     <CalendarEditPanel
       :key="editPanel.item.value"
       edit
-      :show="editPanel.visible.value"
+      :show="editPanel.panel.value === 'edit-event'"
       :event="editingEvent"
       :read-error="editError"
       @retry="editRetry++"
@@ -821,6 +882,28 @@ onUnmounted(() => {
       @refreshed="updateListEvent($event.event)"
       @expired="emit('expired')"
     />
+    <VarDialog
+      :show="deleteOpen"
+      role="alertdialog"
+      aria-label="删除事件"
+      title="删除事件"
+      cancel-button-text="返回"
+      confirm-button-text="确认删除"
+      confirm-button-text-color="var(--color-danger)"
+      :confirm-button-disabled="!editingEvent || deleting || !!deleteError"
+      :cancel-button-disabled="deleting"
+      @opened="focusCancel"
+      @before-close="deleteAction"
+      @keydown.esc.stop.prevent="deleteAction('cancel')"
+    >
+      <p v-if="editingEvent">
+        删除「{{ editingEvent.title }}」（{{
+          eventDays(editingEvent)[0]
+        }}）？待发提醒将停止，已发送的记录会保留。此操作无法撤销。
+      </p>
+      <p v-else-if="!editError" role="status">正在读取事件…</p>
+      <p v-if="editError || deleteError" role="alert">{{ editError || deleteError }}</p>
+    </VarDialog>
     <VarSnackbar v-model:show="showSnackbar" position="bottom"
       ><span role="status">{{ noticeMessage }}</span></VarSnackbar
     >

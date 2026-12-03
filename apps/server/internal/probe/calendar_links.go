@@ -66,7 +66,7 @@ func (s *Store) SaveCalendarLink(ctx context.Context, newsID int64, eventID stri
 	}
 	var event calendar.Event
 	var payload string
-	if err = tx.QueryRowContext(ctx, `SELECT payload FROM calendar_events WHERE id=?`, eventID).Scan(&payload); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT payload FROM active_calendar_events WHERE id=?`, eventID).Scan(&payload); err != nil {
 		return err
 	}
 	if err = json.Unmarshal([]byte(payload), &event); err != nil {
@@ -119,14 +119,14 @@ func (s *Store) CalendarLinks(ctx context.Context, newsID int64, eventID string,
 	where, arg := "l.news_id=?", any(newsID)
 	if eventID != "" {
 		where, arg = "l.event_id=?", eventID
-		err = tx.QueryRowContext(ctx, `SELECT 1 FROM calendar_events WHERE id=?`, eventID).Scan(&exists)
+		err = tx.QueryRowContext(ctx, `SELECT 1 FROM active_calendar_events WHERE id=?`, eventID).Scan(&exists)
 	} else {
 		err = tx.QueryRowContext(ctx, `SELECT 1 FROM news WHERE id=?`, newsID).Scan(&exists)
 	}
 	if err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.news_id,l.note,l.confirmed_at,l.news_snapshot,l.event_snapshot,e.payload FROM news_calendar_links l JOIN calendar_events e ON e.id=l.event_id WHERE `+where+` AND (?=0 OR l.id<?) ORDER BY l.id DESC LIMIT 31`, arg, before, before)
+	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.news_id,l.note,l.confirmed_at,l.news_snapshot,l.event_snapshot,e.payload FROM news_calendar_links l JOIN active_calendar_events e ON e.id=l.event_id WHERE `+where+` AND (?=0 OR l.id<?) ORDER BY l.id DESC LIMIT 31`, arg, before, before)
 	if err != nil {
 		return out, err
 	}
@@ -183,7 +183,7 @@ func (s *Store) SearchCalendarLinks(ctx context.Context, from, to, query string)
 	if calendar.DateRange(from, to) != nil || len([]rune(query)) > 100 {
 		return out, errLinkInput
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT payload FROM calendar_events WHERE start_day<=? AND end_day>=? AND (instr(lower(json_extract(payload,'$.title')),lower(?))>0 OR instr(json_extract(payload,'$.fund_code'),?)>0) ORDER BY start_day,id LIMIT 31`, to, from, query, query)
+	rows, err := s.DB.QueryContext(ctx, `SELECT payload FROM active_calendar_events WHERE start_day<=? AND end_day>=? AND (instr(lower(json_extract(payload,'$.title')),lower(?))>0 OR instr(json_extract(payload,'$.fund_code'),?)>0) ORDER BY start_day,id LIMIT 31`, to, from, query, query)
 	if err != nil {
 		return out, err
 	}

@@ -67,6 +67,9 @@ type Store struct{ DB *sql.DB }
 func Init(db *sql.DB) error {
 	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS calendar_events(id TEXT PRIMARY KEY, source TEXT NOT NULL, source_id TEXT NOT NULL, start_day TEXT NOT NULL, end_day TEXT NOT NULL, payload TEXT NOT NULL, UNIQUE(source,source_id));
 CREATE INDEX IF NOT EXISTS calendar_range ON calendar_events(start_day,end_day);
+CREATE TABLE IF NOT EXISTS calendar_deletions(event_id TEXT PRIMARY KEY REFERENCES calendar_events(id), deleted_at INTEGER NOT NULL);
+CREATE VIEW IF NOT EXISTS active_calendar_events AS SELECT * FROM calendar_events e
+WHERE NOT EXISTS (SELECT 1 FROM calendar_deletions d WHERE d.event_id=e.id);
 CREATE TABLE IF NOT EXISTS calendar_revisions(event_id TEXT NOT NULL REFERENCES calendar_events(id), version INTEGER NOT NULL, payload TEXT NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY(event_id,version));
 CREATE TABLE IF NOT EXISTS calendar_sources(id TEXT PRIMARY KEY, last_attempt INTEGER NOT NULL DEFAULT 0, last_success INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL DEFAULT 0, coverage_end TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS fund_drafts(id TEXT PRIMARY KEY, payload TEXT NOT NULL, created INTEGER NOT NULL);
@@ -149,7 +152,7 @@ func (e Event) Days() (string, string) {
 func get(tx interface{ QueryRow(string, ...any) *sql.Row }, id string) (Event, error) {
 	var e Event
 	var b string
-	err := tx.QueryRow(`SELECT payload FROM calendar_events WHERE id=?`, id).Scan(&b)
+	err := tx.QueryRow(`SELECT payload FROM active_calendar_events WHERE id=?`, id).Scan(&b)
 	if err == nil {
 		err = json.Unmarshal([]byte(b), &e)
 	}
@@ -157,7 +160,7 @@ func get(tx interface{ QueryRow(string, ...any) *sql.Row }, id string) (Event, e
 }
 func (s *Store) Get(id string) (Event, error) { return get(s.DB, id) }
 func (s *Store) List(from, to string) ([]Event, error) {
-	rows, err := s.DB.Query(`SELECT payload FROM calendar_events WHERE start_day<=? AND end_day>=? ORDER BY start_day,id`, to, from)
+	rows, err := s.DB.Query(`SELECT payload FROM active_calendar_events WHERE start_day<=? AND end_day>=? ORDER BY start_day,id`, to, from)
 	if err != nil {
 		return nil, err
 	}

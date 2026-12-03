@@ -15,6 +15,89 @@ import (
 	"finevent/internal/calendar"
 )
 
+func TestDeleteManualEvent(t *testing.T) {
+	now := time.Now()
+	a, e, _ := reminderFixture(t, now)
+	db := a.Store.DB
+	if _, err := db.Exec("INSERT INTO calendar_reminder_watches VALUES(?,1)", e.ID); err != nil {
+		t.Fatal(err)
+	}
+	reconcileTest(t, a, now)
+	count := reminderCount(t, a, "queued")
+	if count == 0 {
+		t.Fatal("missing reminder")
+	}
+	path := "calendar/" + e.ID
+	check := func(method, path, body string, status int) {
+		t.Helper()
+		w := perform(a, authed(t, a, method, path, body))
+		if w.Code != status {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+	}
+	const body = `{"version":1}`
+	check("DELETE", path, `{}`, 400)
+	check("DELETE", path, `{"version":2}`, 409)
+	check("GET", path, "", 200)
+	check("DELETE", path, body, 200)
+	check("DELETE", path, body, 404)
+	check("GET", path, "", 404)
+	check("PUT", "reminders/events/"+e.ID, `{"enabled":true}`, 404)
+	w := perform(a, authed(t, a, "GET", "reminders", ""))
+	var status struct {
+		History []struct {
+			EventID string `json:"event_id"`
+			Title   string `json:"title"`
+			Status  string `json:"status"`
+		}
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &status) != nil || len(status.History) != count {
+		t.Fatal(w.Code, w.Body)
+	}
+	for _, item := range status.History {
+		if item.EventID != "" || item.Title != e.Title || item.Status != "cancelled" {
+			t.Fatal("deleted event must retain reminder evidence without a dead link", item)
+		}
+	}
+	reconcileTest(t, a, now)
+	if reminderCount(t, a, "queued") != 0 || reminderCount(t, a, "cancelled") != count {
+		t.Fatal("reminder survived deletion")
+	}
+	var watches int
+	if err := db.QueryRow("SELECT count(*) FROM calendar_reminder_watches WHERE event_id=?", e.ID).Scan(&watches); err != nil || watches != 0 {
+		t.Fatal(watches, err)
+	}
+	s := &calendar.Store{DB: db}
+	from, to := e.Days()
+	if events, err := s.List(from, to); err != nil || len(events) != 0 {
+		t.Fatal(events, err)
+	}
+	if found, err := a.Store.SearchCalendarLinks(t.Context(), from, to, ""); err != nil || len(found.Items) != 0 {
+		t.Fatal(found, err)
+	}
+	if history, err := s.History(e.ID); err != nil || len(history) != 1 {
+		t.Fatal(history, err)
+	}
+	if _, err := s.Save(e, e.Version); !errors.Is(err, calendar.ErrConflict) {
+		t.Fatal(err)
+	}
+	for _, source := range []string{"bls", "fund"} {
+		e.Source = source
+		other, err := s.Save(e, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check("DELETE", "calendar/"+other.ID, body, 403)
+	}
+	linked := linkEvent(t, a.Store, "protected")
+	news := linkNews(t, a.Store, "protected")
+	if err := a.Store.SaveCalendarLink(t.Context(), news.ID, linked.ID, CalendarLinkInput{NewsVersion: 1, EventVersion: 1, Note: "保留人工依据"}, false); err != nil {
+		t.Fatal(err)
+	}
+	check("DELETE", "calendar/"+linked.ID, body, 409)
+	check("GET", "calendar/"+linked.ID, "", 200)
+}
+
 func TestFollowedLegacyRetailEventKeepsWatchAndOneReminderSet(t *testing.T) {
 	now := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
 	a, _, _ := reminderFixture(t, now)

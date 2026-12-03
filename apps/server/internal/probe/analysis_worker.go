@@ -91,29 +91,16 @@ func (a *App) ProcessAnalysis(ctx context.Context) error {
 		}
 	}
 	body := analysisBody(j.Model, j.Evidence)
-	reserve := (int64(len(body))+1024)*c.Pricing.Input + analysisOutputTokens*c.Pricing.Output
-	// Never persist the credential in per-call configuration snapshots.
-	costConfig := c
-	costConfig.Key = ""
-	pricing, _ := json.Marshal(costConfig)
-	res, err := tx.Exec(`INSERT INTO ai_calls(job_id,month,started,status,reserved_nano,pricing) SELECT ?,?,?,'running',?,? WHERE COALESCE((SELECT SUM(COALESCE(cost_upper_nano,reserved_nano)) FROM ai_budget_entries WHERE month=?),0)+?<=?`, j.ID, month, now.Unix(), reserve, string(pricing), month, reserve, monthlyBudgetNano)
+	callID, reserve, err := reserveModelCall(tx, j.ID, c, body, now, month)
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
+	if callID == 0 {
 		_, err = tx.Exec(`UPDATE ai_jobs SET status='budget_wait',error='本月剩余预算不足，等待下月额度；新闻采集继续' WHERE id=?`, j.ID)
 		if err != nil {
 			return err
 		}
 		return tx.Commit()
-	}
-	callID, err := res.LastInsertId()
-	if err != nil {
-		return err
 	}
 	_, err = tx.Exec(`UPDATE ai_jobs SET status='running',attempts=attempts+1,error='' WHERE id=?`, j.ID)
 	if err != nil {
@@ -122,10 +109,31 @@ func (a *App) ProcessAnalysis(ctx context.Context) error {
 	if err = tx.Commit(); err != nil {
 		return err
 	}
-	return a.executeAnalysis(ctx, j, callID, c, body, reserve)
+	return a.executeModelCall(ctx, j.ID, callID, c, body, reserve, func(content string) (any, error) {
+		return validateAIResult(content, j.Evidence)
+	})
 }
 
-func (a *App) executeAnalysis(parent context.Context, j AIJob, callID int64, c AIConfig, body []byte, reserve int64) error {
+// A zero call ID means the shared monthly budget cannot cover this request.
+func reserveModelCall(tx *sql.Tx, key string, c AIConfig, body []byte, now time.Time, month string) (int64, int64, error) {
+	reserve := (int64(len(body))+1024)*c.Pricing.Input + analysisOutputTokens*c.Pricing.Output
+	// Never persist the credential in per-call configuration snapshots.
+	costConfig := c
+	costConfig.Key = ""
+	pricing, _ := json.Marshal(costConfig)
+	res, err := tx.Exec(`INSERT INTO ai_calls(job_id,month,started,status,reserved_nano,pricing) SELECT ?,?,?,'running',?,? WHERE COALESCE((SELECT SUM(COALESCE(cost_upper_nano,reserved_nano)) FROM ai_budget_entries WHERE month=?),0)+?<=?`, key, month, now.Unix(), reserve, string(pricing), month, reserve, monthlyBudgetNano)
+	if err != nil {
+		return 0, 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return 0, 0, err
+	}
+	callID, err := res.LastInsertId()
+	return callID, reserve, err
+}
+
+func (a *App) executeModelCall(parent context.Context, jobID string, callID int64, c AIConfig, body []byte, reserve int64, validate func(string) (any, error)) error {
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
 	begin := time.Now()
@@ -194,7 +202,7 @@ func (a *App) executeAnalysis(parent context.Context, j AIJob, callID int64, c A
 							status = "reservation_exceeded"
 							message = "用量超过本次预留上限，AI 已暂停，请核对价格与用量"
 						} else if len(decoded.Choices) == 1 && decoded.Choices[0].Finish == "stop" {
-							if v, validationErr := validateAIResult(decoded.Choices[0].Message.Content, j.Evidence); validationErr == nil {
+							if v, validationErr := validate(decoded.Choices[0].Message.Content); validationErr == nil {
 								b, _ := json.Marshal(v)
 								result = string(b)
 								status = "succeeded"
@@ -219,9 +227,11 @@ func (a *App) executeAnalysis(parent context.Context, j AIJob, callID int64, c A
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE ai_jobs SET status=?,completed=?,result=?,error=?,expires=MAX(expires,?) WHERE id=?`, status, time.Now().Unix(), result, message, time.Now().AddDate(1, 0, 0).Unix(), j.ID)
-	if err != nil {
-		return err
+	if jobID != "" {
+		_, err = tx.Exec(`UPDATE ai_jobs SET status=?,completed=?,result=?,error=?,expires=MAX(expires,?) WHERE id=?`, status, time.Now().Unix(), result, message, time.Now().AddDate(1, 0, 0).Unix(), jobID)
+		if err != nil {
+			return err
+		}
 	}
 	if status != "succeeded" {
 		_, err = tx.Exec(`UPDATE ai_settings SET not_before=? WHERE singleton=1`, time.Now().Add(5*time.Minute).Unix())

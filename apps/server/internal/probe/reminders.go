@@ -199,7 +199,7 @@ func reconcileReminders(tx *sql.Tx, now int64) error {
 		_, err = tx.Exec(`UPDATE deliveries SET status='cancelled',error='事件、关注或设备已变更',receipt_token='' WHERE scenario='calendar' AND status='queued'`)
 		return err
 	}
-	rows, err := tx.Query(`SELECT payload FROM calendar_events WHERE end_day>=?`, time.Unix(now, 0).UTC().AddDate(0, 0, -1).Format("2006-01-02"))
+	rows, err := tx.Query(`SELECT payload FROM active_calendar_events WHERE end_day>=?`, time.Unix(now, 0).UTC().AddDate(0, 0, -1).Format("2006-01-02"))
 	if err != nil {
 		return err
 	}
@@ -335,7 +335,7 @@ func validCalendarDelivery(tx *sql.Tx, d *claimedDelivery, now int64) (bool, err
 	}
 	var raw string
 	var e calendar.Event
-	err = tx.QueryRow(`SELECT payload FROM calendar_events WHERE id=?`, d.EventID).Scan(&raw)
+	err = tx.QueryRow(`SELECT payload FROM active_calendar_events WHERE id=?`, d.EventID).Scan(&raw)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
