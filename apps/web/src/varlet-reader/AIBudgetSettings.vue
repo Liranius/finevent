@@ -9,9 +9,11 @@ import {
 } from '@varlet/ui';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
-import { yuan, type AIOverview, type AISettings } from '../ai';
+import { yuan, type AIOverview, type AIPrice, type AISettings } from '../ai';
 import { api, ApiError } from '../api';
 import { newsTime } from '../news';
+import AIPriceReminders from './AIPriceReminders.vue';
+import AIPriceReview from './AIPriceReview.vue';
 import ReaderRetryMessage from './ReaderRetryMessage.vue';
 import ReportCollapse from './ReportCollapse.vue';
 import { useCalendarRefresh } from './use-calendar-refresh';
@@ -80,6 +82,19 @@ const writes = useSettingsWriteQueue(async () => {
   void refresh();
 });
 
+function reviewed(pricing: AIPrice) {
+  if (!overview.value) return;
+  ++readVersion;
+  reading.value = false;
+  Object.assign(overview.value, {
+    pricing,
+    configured: true,
+    price_version: pricing.peak.version,
+    prices_valid_until: pricing.prices_valid_until,
+  });
+  void refresh();
+}
+
 function edit(key: keyof AISettings, value: boolean) {
   if (!settings.value) return;
   draft.value = { ...settings.value, [key]: value };
@@ -144,7 +159,23 @@ onUnmounted(() => {
       </section>
       <section class="appearance-section" aria-label="模型与价格">
         <h2>模型与价格</h2>
-        <VarAlert v-if="!overview.configured" type="warning" variant="tonal" role="note">
+        <VarAlert
+          v-if="overview.pricing?.state === 'expired'"
+          type="warning"
+          variant="tonal"
+          role="alert"
+        >
+          价格复核已到期，AI 调用已暂停。复核后按原开关设置恢复。
+        </VarAlert>
+        <VarAlert
+          v-else-if="overview.pricing?.state === 'due'"
+          type="warning"
+          variant="tonal"
+          role="status"
+        >
+          请在 {{ overview.prices_valid_until }} 北京时间零点前复核价格，以免 AI 调用暂停。
+        </VarAlert>
+        <VarAlert v-else-if="!overview.configured" type="warning" variant="tonal" role="note">
           服务端密钥或价格配置未就绪，请在服务器终端配置后刷新。
         </VarAlert>
         <VarCard variant="filled">
@@ -156,54 +187,64 @@ onUnmounted(() => {
             <dt>价格复核截止</dt>
             <dd>{{ overview.prices_valid_until || '未配置' }}</dd>
           </dl>
-          <p class="settings-hint">到期后暂停模型调用。</p>
+          <AIPriceReview
+            v-if="overview.pricing"
+            :price="overview.pricing"
+            @saved="reviewed"
+            @refresh="refresh"
+            @expired="emit('expired')"
+          />
+          <p v-else class="settings-hint">到期后暂停模型调用。</p>
         </VarCard>
       </section>
     </div>
-    <section class="appearance-section" aria-label="本月预算">
-      <div class="budget-heading">
-        <h2>本月预算</h2>
-        <VarButton
-          size="small"
-          text
-          type="primary"
-          :loading="reading"
-          :disabled="saving"
-          @click="refresh"
-        >
-          <VarIcon name="refresh" aria-hidden="true" />刷新用量
-        </VarButton>
-      </div>
-      <VarCard variant="filled">
-        <div class="budget-balance">
-          <span>{{ overview.month }} · 北京时间</span>
-          <strong><span>本月可用</span> {{ yuan(overview.remaining_nano) }}</strong>
+    <div>
+      <section class="appearance-section" aria-label="本月预算">
+        <div class="budget-heading">
+          <h2>本月预算</h2>
+          <VarButton
+            size="small"
+            text
+            type="primary"
+            :loading="reading"
+            :disabled="saving"
+            @click="refresh"
+          >
+            <VarIcon name="refresh" aria-hidden="true" />刷新用量
+          </VarButton>
         </div>
-        <dl class="ai-values">
-          <dt>月预算</dt>
-          <dd>{{ yuan(overview.budget_nano) }}</dd>
-          <dt>已知用量估算</dt>
-          <dd>{{ yuan(overview.estimated_nano) }}</dd>
-          <dt>调用预留 / 用量未结</dt>
-          <dd>{{ yuan(overview.reserved_nano) }}</dd>
-          <dt>其中：历史探测占用</dt>
-          <dd>{{ yuan(overview.probe_nano) }}</dd>
-          <dt>等待与进行中的任务</dt>
-          <dd>{{ overview.queued }} 项</dd>
-        </dl>
-        <ReportCollapse v-model="showBudgetRules" title="预算如何计算" icon="information-outline">
-          按配置价格和返回用量估算，包含历史探测费用。费用未确认时保留预留，避免重复调用。实际扣费以账户账单为准。
-        </ReportCollapse>
-      </VarCard>
-      <VarAlert
-        v-if="overview.not_before > Date.now() / 1000"
-        type="warning"
-        variant="tonal"
-        role="note"
-      >
-        模型调用暂缓至 {{ newsTime(overview.not_before) }}（北京时间），报道采集继续运行。
-      </VarAlert>
-    </section>
+        <VarCard variant="filled">
+          <div class="budget-balance">
+            <span>{{ overview.month }} · 北京时间</span>
+            <strong><span>本月可用</span> {{ yuan(overview.remaining_nano) }}</strong>
+          </div>
+          <dl class="ai-values">
+            <dt>月预算</dt>
+            <dd>{{ yuan(overview.budget_nano) }}</dd>
+            <dt>已知用量估算</dt>
+            <dd>{{ yuan(overview.estimated_nano) }}</dd>
+            <dt>调用预留 / 用量未结</dt>
+            <dd>{{ yuan(overview.reserved_nano) }}</dd>
+            <dt>其中：历史探测占用</dt>
+            <dd>{{ yuan(overview.probe_nano) }}</dd>
+            <dt>等待与进行中的任务</dt>
+            <dd>{{ overview.queued }} 项</dd>
+          </dl>
+          <ReportCollapse v-model="showBudgetRules" title="预算如何计算" icon="information-outline">
+            按配置价格和返回用量估算，包含历史探测费用。费用未确认时保留预留，避免重复调用。实际扣费以账户账单为准。
+          </ReportCollapse>
+        </VarCard>
+        <VarAlert
+          v-if="overview.not_before > Date.now() / 1000"
+          type="warning"
+          variant="tonal"
+          role="note"
+        >
+          模型调用暂缓至 {{ newsTime(overview.not_before) }}（北京时间），报道采集继续运行。
+        </VarAlert>
+      </section>
+      <AIPriceReminders v-if="overview.pricing" @expired="emit('expired')" />
+    </div>
   </div>
 </template>
 
@@ -232,6 +273,7 @@ onUnmounted(() => {
 
 .ai-values dd {
   margin: 0;
+  overflow-wrap: anywhere;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }

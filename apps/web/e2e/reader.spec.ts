@@ -54,6 +54,9 @@ async function feed(page: Page, failMore = true) {
   await page.route('**/api/v1/ai', (r) =>
     r.fulfill({ json: { configured: false, settings: { enabled: false } } }),
   );
+  await page.route('**/api/v1/ai/pricing', (r) =>
+    r.fulfill({ json: { pricing: null, devices: [] } }),
+  );
   await page.route('**/api/v1/news/*/analysis', (r) => r.fulfill({ json: { job: null } }));
   await page.route('**/api/v1/news/*/calendar-links', (r) =>
     r.fulfill({ json: { items: [], next: 0 } }),
@@ -1562,6 +1565,139 @@ for (const mobile of [false, true]) {
       await activate(box.getByRole('button', { name: '关闭', exact: true }));
       await expect(page.getByText(/尚无解读任务/)).toBeVisible();
       await expect(page).toHaveURL(/\/settings\/ai-history\/$/);
+    });
+
+    test('AI 价格复核保留过期信息，支持续期、编辑和设备提醒', async ({ page }) => {
+      await feed(page);
+      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
+      const pricing = {
+        state: 'expired',
+        peak: {
+          version: 'old-price',
+          input_nano_per_token: 2000,
+          cached_nano_per_token: 40,
+          output_nano_per_token: 8000,
+        },
+        off_peak_half: true,
+        prices_valid_until: '2020-12-01',
+        suggested_until: '2099-01-04',
+      };
+      const device = { id: 12, label: '测试手机', selected: 0 };
+      let failed = false;
+      const writes: unknown[] = [];
+      await page.route('**/api/v1/ai', (r) =>
+        r.fulfill({
+          json: {
+            settings: { enabled: false, automatic: false },
+            configured: pricing.state !== 'expired',
+            pricing,
+            model: 'deepseek-flash',
+            price_version: pricing.peak.version,
+            prices_valid_until: pricing.prices_valid_until,
+            month: '2026-12',
+            budget_nano: 30e9,
+            estimated_nano: 0,
+            reserved_nano: 0,
+            remaining_nano: 30e9,
+            probe_nano: 0,
+            queued: 0,
+            not_before: 0,
+            recent: [],
+          },
+        }),
+      );
+      await page.route('**/api/v1/ai/pricing', (r) => {
+        if (r.request().method() === 'GET')
+          return r.fulfill({ json: { pricing, devices: [device] } });
+        const change = r.request().postDataJSON() as typeof pricing.peak & {
+          off_peak_half: boolean;
+          prices_valid_until: string;
+        };
+        writes.push(change);
+        if (failed) return r.fulfill({ status: 500, json: { error: '价格写入失败' } });
+        pricing.peak.input_nano_per_token = change.input_nano_per_token;
+        pricing.peak.version = 'review-' + writes.length;
+        pricing.prices_valid_until = change.prices_valid_until;
+        pricing.state = 'current';
+        return r.fulfill({ json: pricing });
+      });
+      await page.route('**/api/v1/ai/price-reminders/12', (r) => {
+        device.selected = Number((r.request().postDataJSON() as { selected: boolean }).selected);
+        return r.fulfill({ json: { selected: !!device.selected } });
+      });
+      await page.goto('./settings');
+      await activate(page.getByRole('link', { name: '去复核价格' }));
+      const prices = page.getByRole('region', { name: '模型与价格' });
+      await expect(prices).toContainText('价格复核已到期');
+      await expect(prices).toContainText('deepseek-flash');
+      await expect(prices).toContainText('old-price');
+      await expect(prices).toContainText('2020-12-01');
+      await expect(prices.getByRole('link', { name: 'DeepSeek 官方价格' })).toHaveAttribute(
+        'href',
+        'https://api-docs.deepseek.com/zh-cn/quick_start/pricing/',
+      );
+      const enable = page.getByRole('switch', { name: '启用 AI 解读' });
+      await expect(enable).toBeDisabled();
+      await activate(prices.getByRole('button', { name: /确认价格不变/ }));
+      await expect(enable).toBeEnabled();
+      await expect(enable).not.toBeChecked();
+      expect(writes).toEqual([
+        {
+          ...pricing.peak,
+          version: 'old-price',
+          off_peak_half: true,
+          prices_valid_until: '2099-01-04',
+        },
+      ]);
+      const edit = prices.getByRole('button', { name: '修改价格或日期' });
+      await activate(edit);
+      const input = prices.getByRole('textbox', { name: '输入（缓存未命中）' });
+      await expect(input).toBeFocused();
+      await input.fill('3.1256');
+      const save = prices.getByRole('button', { name: '确认复核并保存' });
+      await activate(save);
+      await expect(prices.getByRole('alert')).toContainText('三位小数');
+      await input.fill('3.125');
+      const date = prices.getByRole('textbox', { name: '新截止日期' });
+      await date.fill('2099-02-30');
+      await activate(save);
+      await expect(date).toBeFocused();
+      await date.fill('2099-02-03');
+      failed = true;
+      await activate(save);
+      await expect(prices.getByRole('alert')).toContainText('价格写入失败');
+      await activate(page.getByRole('button', { name: '刷新用量' }));
+      await expect(input).toHaveValue('3.125');
+      failed = false;
+      await activate(save);
+      await expect(prices.getByRole('cell', { name: '3.125', exact: true })).toBeVisible();
+      await expect(edit).toBeFocused();
+      await activate(edit);
+      await input.fill('9');
+      pricing.peak.version = 'other-device';
+      await activate(page.getByRole('button', { name: '刷新用量' }));
+      await expect(save).toBeDisabled();
+      await expect(input).toHaveValue('9');
+      await activate(prices.getByRole('button', { name: '放弃草稿并载入新价格' }));
+      await expect(input).toHaveValue('3.125');
+      if (mobile) await activate(prices.getByRole('button', { name: '取消' }));
+      else await input.press('Escape');
+      await expect(edit).toBeFocused();
+      const check = page.getByText('测试手机', { exact: true });
+      if (mobile) await check.tap();
+      else
+        await page
+          .getByRole('region', { name: '价格复核提醒' })
+          .getByRole('checkbox')
+          .press('Space');
+      await expect.poll(() => device.selected).toBe(1);
+      pricing.state = 'due';
+      await page.reload();
+      await expect(prices).toContainText('北京时间零点前复核价格');
+      await expect(
+        page.getByRole('region', { name: '价格复核提醒' }).getByRole('checkbox'),
+      ).toBeChecked();
+      expect(await prices.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     });
 
     test('AI 设置与预算合并开关改动，刷新保留草稿，失败可重试', async ({ page }) => {

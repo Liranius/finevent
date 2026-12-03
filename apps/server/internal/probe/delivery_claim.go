@@ -39,9 +39,17 @@ func (a *App) claimDelivery(now int64) (*claimedDelivery, error) {
 			return nil, err
 		}
 	}
+	if valid && d.Scenario == "ai-pricing" {
+		valid, err = a.validPriceReminder(tx, d, now)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if !valid {
 		state, message := "cancelled", "事件、关注或设备已变更"
-		if d.Scenario != "calendar" && d.Scenario != "news" {
+		if d.Scenario == "ai-pricing" {
+			message = "复核日期或接收设备已变更"
+		} else if d.Scenario != "calendar" && d.Scenario != "news" {
 			state, message = "failed", "设备订阅已停用"
 		}
 		_, err = tx.Exec(`UPDATE deliveries SET status=?,receipt_token='',error=? WHERE id=?`, state, message, d.ID)

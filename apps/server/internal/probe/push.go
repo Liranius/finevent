@@ -12,6 +12,8 @@ import (
 
 func notificationURL(d *claimedDelivery) string {
 	switch d.Scenario {
+	case "ai-pricing":
+		return "/finevent/ai"
 	case "calendar":
 		return "/finevent/calendar/events/" + d.EventID
 	case "news":
@@ -39,6 +41,9 @@ func (a *App) SendDue(ctx context.Context) error {
 		title = "finevent · " + d.Title
 		body = d.Body
 		topic = "cal-" + d.Key[:28]
+	}
+	if d.Scenario == "ai-pricing" {
+		title, body, topic = "财事 · AI 价格待复核", d.Body, "ai-pricing"
 	}
 	if d.Scenario == "news" {
 		title = "finevent · " + string([]rune(d.Title)[:min(len([]rune(d.Title)), 120)])

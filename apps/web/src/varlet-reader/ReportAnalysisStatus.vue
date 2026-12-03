@@ -10,6 +10,7 @@ const props = defineProps<{
   job: AIJob | null;
   loaded: boolean;
   configured?: boolean;
+  priceExpired?: boolean;
   enabled?: boolean;
   busy?: boolean;
   needsUpdate?: boolean | null;
@@ -39,7 +40,12 @@ const title = computed(() => {
         busy ? '正在安排…' : '请求解读'
       }}</ReportInlineAction>
     </template>
-    <template v-if="loaded && !job && !(configured && enabled)">{{
+    <div v-if="priceExpired">
+      价格复核已到期，AI 调用已暂停。请前往<RouterLink :to="{ name: 'ai' }"
+        >AI 设置与预算</RouterLink
+      >复核。
+    </div>
+    <template v-if="loaded && !job && !priceExpired && !(configured && enabled)">{{
       configured ? 'AI 解读尚未启用。' : '服务端 AI 配置尚未就绪。'
     }}</template>
     <template v-else-if="job">

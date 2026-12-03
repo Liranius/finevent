@@ -97,6 +97,7 @@ func main() {
 		return
 	}
 	app := probe.NewApp(cfg, store)
+	app.AIConfigDir = *dir
 	app.AIConfig, err = probe.LoadAIConfig(*dir)
 	if err != nil {
 		log.Print(err)

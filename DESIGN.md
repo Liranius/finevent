@@ -123,4 +123,6 @@ Varlet 关联事件详情沿用报道的标题、来源、时间和正文字号�
 
 AI 解读为新闻详情中的独立记录区，依次展示来源事实及逐字引文、按对象区分的潜在影响、条件与反向因素、有来源的指标、引用快照。方向使用明确文字，避免涨跌色制造确定性；旧版本、预算等待、失败和未结费用均明确显示。设置中的“AI 设置与预算”页桌面左侧为开关，右侧突出本月可用预算，窄屏顺序排列；已知用量估算与预留分列，独立的“AI 解读记录”页可查看冻结证据。沿用全局阅读配色和细分隔线，具体组件与样式见 [AIBudgetSettings.vue](apps/web/src/varlet-reader/AIBudgetSettings.vue)、[ReportAnalysis.vue](apps/web/src/varlet-reader/ReportAnalysis.vue)、[ReportAnalysisFindings.vue](apps/web/src/varlet-reader/ReportAnalysisFindings.vue) 及 [阅读样式](apps/web/src/varlet-reader/reader.css)。后台刷新不覆盖未保存设置、操作错误或焦点；密钥仅由服务器终端配置。接口及验收边界见 [AI 解读接口](docs/ai-api.md)。
 
+「模型与价格」并排列出高峰和闲时单价，紧邻官方价格链接。价格不变时显示可直接确认的新截止日期，修改单价或日期时展开表单并显式保存。复核到期前 7 天在设置首页提供入口，推送设备单独选择。到期后保留模型、费率、版本和日期，说明暂停原因和恢复方式。交互见[价格复核](apps/web/src/varlet-reader/AIPriceReview.vue)和[复核提醒](apps/web/src/varlet-reader/AIPriceReminders.vue)。
+
 验证入口见 [AGENTS.md](AGENTS.md)。`interface-design` 从本机 vue-baseline 模板复制，来源固定提交 `2f9be3206855bcb2d1d0af262c8bae25cba6658d`，保留原文及 MIT 许可证。
