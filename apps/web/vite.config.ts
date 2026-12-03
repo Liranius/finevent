@@ -90,6 +90,7 @@ export default defineConfig({
     proxy: {
       '/finevent/healthz': apiTarget,
       '^/finevent/api/v1/reminders/events/[a-f0-9]{32}(?:\\?|$)': apiTarget,
+      '^/finevent/api/v1/news/trendradar-settings/check$': apiTarget,
       '^/finevent/api/v1/fund-drafts(?:/[a-f0-9]{64}(?:/confirm)?)?(?:\\?|$)': apiTarget,
       '^/finevent/api/v1/calendar-snapshots/[a-zA-Z0-9_-]+(?:\\?|$)': apiTarget,
       '^/finevent/api/v1/(?:session|login|logout|status|calendar-imports/bls|push/(?:subscriptions(?:/[1-9][0-9]*)?|tests|results/[1-9][0-9]*|receipt)|ai(?:/settings|/analyses/[^/?]+)?|news-push(?:/settings)?|reminders(?:/settings)?|calendar-link-search|calendar(?:/[a-f0-9]{32}(?:/news-links)?)?|news(?:/meta|/changes|/source-health|/source-failures|/trendradar-settings|/[1-9][0-9]*(?:/analysis|/calendar-links(?:/[a-f0-9]{32})?)?)?)(?:\\?|$)':

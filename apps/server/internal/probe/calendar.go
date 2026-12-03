@@ -114,6 +114,7 @@ func (a *App) calendarRoutes(m *http.ServeMux) {
 		}
 		writeJSON(w, 201, saved)
 	})
+	m.HandleFunc("DELETE "+prefix+"calendar/{id}", a.deleteCalendarEvent)
 	m.HandleFunc("PUT "+prefix+"calendar/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var e calendar.Event
 		if decodeLimit(w, r, &e, 65536) != nil {
@@ -130,6 +131,10 @@ func (a *App) calendarRoutes(m *http.ServeMux) {
 			return
 		}
 		e.ID = old.ID
+		if e.Version < 1 {
+			respondError(w, calendar.ErrConflict)
+			return
+		}
 		e.Source = old.Source
 		e.SourceID = old.SourceID
 		e.Kind = old.Kind

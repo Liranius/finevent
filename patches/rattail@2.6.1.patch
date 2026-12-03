@@ -1,0 +1,20 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -884,2 +884,14 @@
+-const sessionStorage = createStorage(getGlobalThis().sessionStorage);
+-const localStorage = createStorage(getGlobalThis().localStorage);
++function browserStorage(name) {
++	try {
++		return createStorage(getGlobalThis()[name]);
++	} catch {
++		const values = new Map();
++		return createStorage({
++			getItem: key => values.get(key) ?? null,
++			setItem: (key, value) => values.set(key, value),
++			removeItem: key => values.delete(key)
++		});
++	}
++}
++const sessionStorage = browserStorage("sessionStorage");
++const localStorage = browserStorage("localStorage");

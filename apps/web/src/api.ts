@@ -83,12 +83,17 @@ export class ApiError extends Error {
     super(message);
   }
 }
-export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+export async function api<T>(
+  path: string,
+  method = 'GET',
+  data?: unknown,
+  timeout = 15000,
+): Promise<T> {
   const options: RequestInit = {
     method,
     credentials: 'same-origin',
     headers: { 'Content-Type': data instanceof Blob ? 'text/calendar' : 'application/json' },
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(timeout),
   };
   if (data !== undefined && method !== 'GET' && method !== 'HEAD')
     options.body = data instanceof Blob ? data : JSON.stringify(data);

@@ -2,22 +2,25 @@
 
 所有接口位于 `/finevent/api/v1/`，使用既有单用户会话；写入需同源 Origin。响应不缓存，Service Worker 不缓存 API。
 
-| 方法与路径                                   | 用途                                                                      |
-| -------------------------------------------- | ------------------------------------------------------------------------- |
-| `GET calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` | 查询相交区间（含两端，最长一年），返回 events、sources、sync_enabled      |
-| `GET calendar/{id}`                          | 当前事件和全部修订版本                                                    |
-| `GET calendar-snapshots/{id}`                | 下载统计局 HTML、BLS 日程 TSV 摘录或手动导入的 ICS 原文件，需登录         |
-| `POST calendar-imports/bls`                  | 预览上传的 BLS ICS。带 `?confirm=<token>` 和同一文件再次提交可确认变更    |
-| `POST calendar`                              | 补录有原文依据的事件，source 固定为 manual                                |
-| `PUT calendar/{id}`                          | 修改 manual/fund 的日期、状态和条件，需提交当前 version；版本冲突返回 409 |
-| `POST fund-drafts`                           | `{text,url}` 生成持久化草稿，尚不入历                                     |
-| `GET fund-drafts`                            | 最近三十份未确认草稿                                                      |
-| `GET fund-drafts/{id}`                       | 恢复指定草稿，包含原文与提取提示                                          |
-| `POST fund-drafts/{id}/confirm`              | `{event,acknowledged:true}` 人工确认入历；重复提交返回原事件              |
+| 方法与路径                                   | 用途                                                                          |
+| -------------------------------------------- | ----------------------------------------------------------------------------- |
+| `GET calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` | 查询相交区间（含两端，最长一年），返回 events、sources、sync_enabled          |
+| `GET calendar/{id}`                          | 当前事件和全部修订版本                                                        |
+| `GET calendar-snapshots/{id}`                | 下载统计局 HTML、BLS 日程 TSV 摘录或手动导入的 ICS 原文件，需登录             |
+| `POST calendar-imports/bls`                  | 预览上传的 BLS ICS。带 `?confirm=<token>` 和同一文件再次提交可确认变更        |
+| `POST calendar`                              | 补录有原文依据的事件，source 固定为 manual                                    |
+| `PUT calendar/{id}`                          | 修改 manual/fund 的日期、状态和条件，需提交当前 version；版本冲突返回 409     |
+| `DELETE calendar/{id}`                       | 删除手工补录项，提交当前版本，如 `{"version":2}`。成功返回 `{"deleted":true}` |
+| `POST fund-drafts`                           | `{text,url}` 生成持久化草稿，尚不入历                                         |
+| `GET fund-drafts`                            | 最近三十份未确认草稿                                                          |
+| `GET fund-drafts/{id}`                       | 恢复指定草稿，包含原文与提取提示                                              |
+| `POST fund-drafts/{id}/confirm`              | `{event,acknowledged:true}` 人工确认入历；重复提交返回原事件                  |
 
 事件结构定义在 `apps/server/internal/calendar/store.go`，客户端类型见 `apps/web/src/calendar.ts`。日期精度为 `date` 时 start/end 为 `YYYY-MM-DD`，区间包含结束日；为 `minute` 时为带偏移的 RFC3339，偏移必须匹配 timezone。状态支持 scheduled、confirmed、rescheduled、cancelled。开始/结束或时区变化会自动产生改期版本；取消优先于改期。重要性为 1–3。API 不允许编辑官方来源事件。
 
 基金代码为六位字符串，草稿只提取明确标注的唯一代码和唯一完整日期区间；相对日期、多份额和多个区间需要人工填写。确认时使用服务器保存的原文及链接，客户端不能替换来源。原文上限 12000 UTF-8 字节。基金确认不调用模型；已开启自动提醒并关注该基金时，确认后的日历事件会进入提醒计划，草稿本身不会触发。
+
+删除仅适用于 `source=manual` 且 `kind=other` 的补录事件，其他来源返回 403。版本冲突或仍有关联报道时返回 409，请重新核对版本或先从报道解除关联。删除后详情返回 404，列表和关联搜索不再展示该项。删除标记、清除单独关注和撤销排队提醒在同一事务内完成。修订与投递历史保留，已发出的提醒无法撤回。旧版后端不识别删除标记，回退到旧版时应保持自动提醒暂停。
 
 ## 手动导入 BLS 日历
 

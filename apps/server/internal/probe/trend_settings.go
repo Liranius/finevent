@@ -76,6 +76,7 @@ func (a *App) trendSettingsRoutes(m *http.ServeMux) {
 	}
 	m.HandleFunc("GET "+prefix+"news/trendradar-settings", handler)
 	m.HandleFunc("PUT "+prefix+"news/trendradar-settings", handler)
+	m.HandleFunc("POST "+prefix+"news/trendradar-settings/check", a.checkKeywords)
 }
 
 type sourcePeriod struct {

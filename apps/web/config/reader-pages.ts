@@ -18,7 +18,7 @@ export const readerPages: Connect.NextHandleFunction = (req, res, next) => {
   if (/^\/finevent\/api\/v1\/calendar(?:-snapshots)?(?:\/|$)/.test(path)) {
     const methods = ['GET', 'HEAD'];
     if (path === '/finevent/api/v1/calendar') methods.push('POST');
-    if (/^\/finevent\/api\/v1\/calendar\/[a-f0-9]{32}$/.test(path)) methods.push('PUT');
+    if (/^\/finevent\/api\/v1\/calendar\/[a-f0-9]{32}$/.test(path)) methods.push('PUT', 'DELETE');
     if (!methods.includes(req.method ?? '')) {
       res.writeHead(405, { Allow: methods.join(', ') }).end();
       return;

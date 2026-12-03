@@ -12,7 +12,7 @@
 
 ## TrendRadar 设置
 
-当前正式前端通过「设置 → 来源状态 → TrendRadar 设置」（`#/settings/trendradar`）进入。设置页迁入新版时采用[History 路由约定](../DESIGN.md#行为)。勾选已有热榜来源，或编辑日报关键词原文，每项独立保存、独立恢复上一版。关键词输入框旁的问号提供语法说明和可照写的示例。下一轮正常采集读取新文件，逐源结果可在「采集通道状态」核对。日报关键词支持原有分组、排除词和注释，Finevent 新闻流仍导入已启用来源的原始报道。
+从「设置 → 来源状态 → TrendRadar 设置」（`/finevent/settings/trendradar`）进入。采集来源自动保存，日报关键词手动保存，两项各自可恢复上一版。关键词下方可展开常用语法、示例和[官方教程](https://github.com/sansan0/TrendRadar/blob/v6.11.0/README.md#21-基础语法)，也可主动请求 [AI 检查](ai-api.md#日报关键词检查)。下一轮正常采集读取新文件，逐源结果可在「采集通道状态」核对。日报关键词只筛选日报，Finevent 新闻流仍导入已启用来源的原始报道。
 
 已登录的 `GET news/trendradar-settings` 返回来源、关键词、两项版本及各自能否恢复。`PUT` 提交 `section`（`sources` 或 `keywords`）、对应 `revision` 及 `value`（启用来源 ID 数组或关键词文本）。恢复时传 `undo: true`。同项版本冲突返回 409，重新读取该项后再提交；另一项草稿保留。
 

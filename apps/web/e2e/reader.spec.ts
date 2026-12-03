@@ -466,6 +466,58 @@ for (const mobile of [false, true]) {
       await expect(section.getByRole('list')).toHaveCount(0);
       expect(writes).toEqual([true, false, null]);
     });
+    test('手工补录允许确认删除，返回不提交，版本冲突保留事件', async ({ page }) => {
+      await feed(page, false);
+      await page.clock.install({ time: new Date('2026-11-29T02:00:00Z') });
+      const event = {
+        ...blankEvent(),
+        id: 'a'.repeat(32),
+        version: 2,
+        title: '重复录入',
+        start: '2026-11-29',
+        end: '2026-11-29',
+      };
+      let attempts = 0;
+      await page.route('**/api/v1/calendar?**', (route) =>
+        route.fulfill({ json: { events: attempts < 2 ? [event] : [], sources: [] } }),
+      );
+      await page.route('**/api/v1/calendar/' + event.id, (route) => {
+        expect(route.request().method()).toBe('DELETE');
+        expect(route.request().postDataJSON()).toEqual({ version: 2 });
+        return ++attempts === 1
+          ? route.fulfill({ status: 409, json: { error: '记录已变更' } })
+          : route.fulfill({ json: { deleted: true } });
+      });
+      await page.goto('./calendar');
+      const more = page.getByRole('button', { name: '更多操作 · 重复录入' });
+      const dialog = page.getByRole('alertdialog', { name: '删除事件' });
+      const cancel = dialog.getByRole('button', { name: '返回' });
+      const confirm = dialog.getByRole('button', { name: '确认删除' });
+      async function open(theme: 'light' | 'dark' = 'light') {
+        await page.emulateMedia({ colorScheme: theme });
+        await (mobile ? more.tap() : more.press('Enter'));
+        const remove = page.getByRole('menuitem', { name: '删除' });
+        await expect(remove).toHaveCSS('color', await paletteColor(page, theme, 'danger'));
+        await (mobile ? remove.tap() : remove.press('Enter'));
+        await expect(dialog).toContainText('重复录入');
+        await expect(cancel).toBeFocused();
+      }
+      await open();
+      if (mobile) await page.goBack();
+      else await cancel.press('Escape');
+      await expect(more).toBeFocused();
+      expect(attempts).toBe(0);
+      await open('dark');
+      await confirm.click();
+      await expect(dialog.getByRole('alert')).toContainText('记录已变更');
+      await cancel.click();
+      await expect(more).toBeFocused();
+      await open();
+      await (mobile ? confirm.tap() : confirm.press('Enter'));
+      await expect(more).toHaveCount(0);
+      await expect(page.getByRole('tab', { selected: true })).toBeFocused();
+      expect(attempts).toBe(2);
+    });
     test('列表内跨月改期后定位到事件，独立打开编辑地址可重试并读取最新日期', async ({ page }) => {
       await feed(page, false);
       await page.clock.install({ time: new Date('2026-11-29T02:00:00Z') });
@@ -2017,6 +2069,67 @@ for (const mobile of [false, true]) {
       await expect(historyEntry).toBeFocused();
     });
 
+    test('AI 仅检查主动提交的关键词草稿，编辑后清掉旧建议，失败不妨碍保存', async ({ page }) => {
+      await feed(page, false);
+      const endpoint = '**/api/v1/news/trendradar-settings';
+      const settings = {
+        sources: [],
+        keywords: '原始词',
+        source_revision: 'a'.repeat(64),
+        keyword_revision: 'b'.repeat(64),
+        undo_sources: false,
+        undo_keywords: false,
+      };
+      let saves = 0;
+      await page.route(endpoint, (route) => {
+        if (route.request().method() === 'PUT') {
+          saves++;
+          settings.keywords = route.request().postDataJSON().value;
+        }
+        return route.fulfill({ json: settings });
+      });
+      const calls: string[] = [];
+      let release!: () => void;
+      const delayed = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route(endpoint + '/check', async (route) => {
+        calls.push(route.request().postDataJSON().words);
+        if (calls.length === 2) await delayed;
+        if (calls.length === 3)
+          return route.fulfill({ status: 409, json: { error: '本月 AI 剩余额度不足' } });
+        return route.fulfill({
+          json: { meaning: '需同时出现芯片与出口。', issues: ['核对是否遗漏产能。'] },
+        });
+      });
+      await page.goto('./settings/trendradar');
+      const words = page.getByRole('textbox', { name: '关键词规则' });
+      await words.fill('+芯片\n出口');
+      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
+      await activate(page.getByRole('button', { name: 'AI 检查关键词' }));
+      await expect(page.getByText(/发送给 DeepSeek/)).toBeVisible();
+      expect(calls).toEqual([]);
+      const check = page.getByRole('button', { name: '检查当前规则' });
+      await activate(check);
+      await expect(page.getByText('需同时出现芯片与出口。')).toBeVisible();
+      await expect(page.getByText('核对是否遗漏产能。')).toBeVisible();
+      expect(calls).toEqual(['+芯片\n出口']);
+      expect(saves).toBe(0);
+      await words.fill('新规则');
+      await expect(page.getByText('需同时出现芯片与出口。')).toHaveCount(0);
+      await activate(check);
+      await expect(page.getByRole('button', { name: '正在检查…' })).toBeDisabled();
+      await words.fill('再次修改');
+      release();
+      await expect(check).toBeEnabled();
+      await expect(page.getByText('需同时出现芯片与出口。')).toHaveCount(0);
+      await activate(check);
+      await expect(page.getByRole('alert')).toContainText('剩余额度不足');
+      await activate(page.getByRole('button', { name: '保存关键词' }));
+      await expect.poll(() => settings.keywords).toBe('再次修改');
+      expect(saves).toBe(1);
+    });
+
     test('TrendRadar 来源自动保存、关键词手动保存，折叠说明与冲突恢复保留草稿', async ({
       page,
     }) => {
@@ -2087,6 +2200,10 @@ for (const mobile of [false, true]) {
       await activate(help);
       await expect(help).toHaveAttribute('aria-expanded', 'true');
       await expect(keywords.getByRole('heading', { name: '示例' })).toBeVisible();
+      await expect(
+        keywords.getByRole('link', { name: 'TrendRadar 关键词完整教程' }),
+      ).toHaveAttribute('href', /v6\.11\.0\/README\.md#21-基础语法/);
+      await expect(keywords).toContainText('必须全部命中');
       await expect(keywords.locator('pre code')).toHaveJSProperty(
         'textContent',
         '[GLOBAL_FILTER]\n广告\n\n[WORD_GROUPS]\n央行\n降息\n\n+芯片\n出口\n产能',
@@ -2717,6 +2834,32 @@ for (const mobile of [false, true]) {
       else await menuItem('退出登录');
       await expect(page.getByRole('textbox', { name: '访问密码' })).toBeVisible();
       await expect(html).toHaveCSS('color-scheme', 'dark');
+    });
+    test('浏览器禁止访问存储对象时可登录并直达设置，偏好在本次访问内生效', async ({ page }) => {
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.addInitScript(() => {
+        for (const key of ['localStorage', 'sessionStorage'])
+          Object.defineProperty(window, key, {
+            configurable: true,
+            get() {
+              throw new DOMException('Storage denied', 'SecurityError');
+            },
+          });
+      });
+      await page.route('**/api/v1/session', (r) => r.fulfill({ json: { authenticated: false } }));
+      await page.route('**/api/v1/login', (r) => r.fulfill({ json: { ok: true } }));
+      await page.goto('./settings/appearance');
+      await expect.poll(() => errors).toEqual([]);
+      await page.getByRole('textbox', { name: '访问密码' }).fill('test-reader');
+      await page.getByRole('button', { name: '登录' }).click();
+      const dark = page.getByRole('radio', { name: '夜间' });
+      await (mobile ? dark.tap() : dark.click());
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }).click();
+      await page.getByRole('link', { name: '阅读与外观' }).click();
+      await expect(dark).toBeChecked();
+      expect(errors).toEqual([]);
     });
     test('阅读与外观直达在登录后继续，返回设置替换直达记录', async ({ page }) => {
       await page.route('**/api/v1/session', (r) => r.fulfill({ json: { authenticated: false } }));
@@ -4957,9 +5100,9 @@ test('预览的页面回退保留缺失资源和 API 的错误响应', async ({ 
   const collection = await request.delete('api/v1/calendar');
   expect(collection.status()).toBe(405);
   expect(collection.headers().allow).toBe('GET, HEAD, POST');
-  const record = await request.delete('api/v1/calendar/0123456789abcdef0123456789abcdef');
+  const record = await request.post('api/v1/calendar/0123456789abcdef0123456789abcdef');
   expect(record.status()).toBe(405);
-  expect(record.headers().allow).toBe('GET, HEAD, PUT');
+  expect(record.headers().allow).toBe('GET, HEAD, PUT, DELETE');
   const snapshot = await request.put('api/v1/calendar-snapshots/file-1');
   expect(snapshot.status()).toBe(405);
   expect(snapshot.headers().allow).toBe('GET, HEAD');

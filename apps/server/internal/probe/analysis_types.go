@@ -155,7 +155,11 @@ facts 1至6项；impacts 1至6项；metrics 无指标时 []、最多6项。direc
 
 func analysisBody(model string, evidence []AIEvidence) []byte {
 	data, _ := json.Marshal(evidence)
-	b, _ := json.Marshal(map[string]any{"model": model, "stream": false, "max_tokens": analysisOutputTokens, "thinking": map[string]string{"type": "disabled"}, "response_format": map[string]string{"type": "json_object"}, "messages": []map[string]string{{"role": "system", "content": analysisPrompt}, {"role": "user", "content": string(data)}}})
+	return modelBody(model, analysisPrompt, string(data))
+}
+
+func modelBody(model, prompt, input string) []byte {
+	b, _ := json.Marshal(map[string]any{"model": model, "stream": false, "max_tokens": analysisOutputTokens, "thinking": map[string]string{"type": "disabled"}, "response_format": map[string]string{"type": "json_object"}, "messages": []map[string]string{{"role": "system", "content": prompt}, {"role": "user", "content": input}}})
 	return b
 }
 func short(s string, n int) bool { return strings.TrimSpace(s) != "" && len([]rune(s)) <= n }

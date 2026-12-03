@@ -46,6 +46,12 @@ TODO: 增加按供应商账单核对未结预留的管理入口，以及官方�
 | `POST news/{id}/analysis`       | `{retry:false}` 请求或复用；明确重试失败任务用 `true`，返回任务 ID    |
 | `GET ai/analyses/{id}`          | 解读、冻结来源和调用费用记录；新闻清理后仍可读取有效期内快照          |
 
+### 日报关键词检查
+
+在 [TrendRadar 设置](source-health-api.md#trendradar-设置)主动发起 `POST news/trendradar-settings/check`，请求示例为 `{"words":"央行\n降息"}`。非空草稿最多 16 KiB，原文含注释会发给 DeepSeek。返回 `meaning` 和 `issues`，分别为匹配解释和最多五条建议。检查不写入 TrendRadar，Finevent 只留调用账目，不将草稿或建议存入报道解读记录。
+
+检查共用 AI 总开关、价格有效期、单调用锁、月预算和故障退避。单次等待最多 20 秒，不排队或自动重试。输入不合要求返回 400，配置、开关或预算不可用返回 409，忙碌或暂缓调用返回 429，模型未返回有效结果时返回 502。检查失败不影响手动保存。
+
 ## 发布验收
 
 首次生产接入使用 `scripts/publish-ai.ps1`，明确指定已核验的 `-Archive` 和上一签收的 `-AfterReview`。与日历/新闻发布共享锁、操作指针和回滚流程。只允许既有业务 AI 未配置、暂停且无任务/账目的首次接入；已有配置或失败操作必须先审核，不能重复运行发布。

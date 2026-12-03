@@ -14,6 +14,7 @@ import { computed, h, reactive, ref } from 'vue';
 
 import TrendRadarKeywordGuide from '../components/TrendRadarKeywordGuide.vue';
 import { useTrendRadarSettings } from '../use-trendradar-settings';
+import KeywordReview from './KeywordReview.vue';
 import ReaderRetryMessage from './ReaderRetryMessage.vue';
 import ReportCollapse from './ReportCollapse.vue';
 import { useSettingsWriteQueue } from './use-settings-write-queue';
@@ -199,6 +200,11 @@ function retrySources() {
             </TrendRadarKeywordGuide>
           </div>
         </ReportCollapse>
+        <KeywordReview
+          v-if="group.section === 'keywords'"
+          :words="words"
+          @expired="emit('expired')"
+        />
       </VarCard>
     </section>
   </template>
