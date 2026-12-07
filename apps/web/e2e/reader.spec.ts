@@ -319,8 +319,11 @@ test('手机设置详情按标题实际遮挡比例显示顶栏页名，滚回�
   await expect(bar).toHaveCSS('opacity', '0');
 });
 
-for (const mobile of [false, true]) {
-  test.describe(mobile ? '手机事件日历' : '桌面事件日历', () => {
+for (const [title, mobile] of [
+  ['桌面事件日历', false],
+  ['手机事件日历', true],
+] as const) {
+  test.describe(title, () => {
     test.use({
       viewport: mobile ? { width: 393, height: 852 } : { width: 1366, height: 900 },
       hasTouch: mobile,
@@ -469,6 +472,7 @@ for (const mobile of [false, true]) {
       await expect(section.getByRole('list')).toHaveCount(0);
       expect(writes).toEqual([true, false, null]);
     });
+
     test('手工补录允许确认删除，返回不提交，版本冲突保留事件', async ({ page }) => {
       await feed(page, false);
       await page.clock.install({ time: new Date('2026-11-29T02:00:00Z') });
@@ -521,6 +525,7 @@ for (const mobile of [false, true]) {
       await expect(page.getByRole('tab', { selected: true })).toBeFocused();
       expect(attempts).toBe(2);
     });
+
     test('列表内跨月改期后定位到事件，独立打开编辑地址可重试并读取最新日期', async ({ page }) => {
       await feed(page, false);
       await page.clock.install({ time: new Date('2026-11-29T02:00:00Z') });
@@ -1230,14 +1235,18 @@ function popupMoved(page: Page, title: string) {
   }, title);
 }
 
-for (const mobile of [false, true]) {
-  test.describe(mobile ? '触摸' : '键盘', () => {
+for (const [title, mobile] of [
+  ['键盘', false],
+  ['触摸', true],
+] as const) {
+  test.describe(title, () => {
     test.use({
       viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 900 },
       hasTouch: mobile,
     });
     for (const reports of [true, false]) {
       const label = reports ? '报道通知记录' : '事件提醒记录';
+
       test(label + '可重试、刷新并从详情回到原记录', async ({ page }) => {
         await feed(page, false);
         const event = {
@@ -2158,7 +2167,7 @@ for (const mobile of [false, true]) {
       await expect(filter).toHaveAccessibleName('故障来源，财联社热门');
       const records = history.getByRole('listitem');
       await expect(records).toHaveCount(30);
-      expect(queries.length).toBe(1);
+      expect(queries).toHaveLength(1);
       await records.last().scrollIntoViewIfNeeded();
       await expect(history.getByRole('alert')).toContainText('更早记录暂时不可用');
       await expect(records).toHaveCount(30);
@@ -2177,7 +2186,7 @@ for (const mobile of [false, true]) {
       await expect(history.getByText('已读到列表末尾')).toBeVisible();
       await filter.focus();
       await page.clock.fastForward(31000);
-      expect(queries.length).toBe(4);
+      expect(queries).toHaveLength(4);
       await expect(filter).toBeFocused();
       await activate(filter);
       await activate(page.getByRole('button', { name: '全部来源', exact: true }));
@@ -2971,6 +2980,7 @@ for (const mobile of [false, true]) {
       await expect(page.getByRole('textbox', { name: '访问密码' })).toBeVisible();
       await expect(html).toHaveCSS('color-scheme', 'dark');
     });
+
     test('浏览器禁止访问存储对象时可登录并直达设置，偏好在本次访问内生效', async ({ page }) => {
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
@@ -2997,6 +3007,7 @@ for (const mobile of [false, true]) {
       await expect(dark).toBeChecked();
       expect(errors).toEqual([]);
     });
+
     test('阅读与外观直达在登录后继续，返回设置替换直达记录', async ({ page }) => {
       await page.route('**/api/v1/session', (r) => r.fulfill({ json: { authenticated: false } }));
       await page.route('**/api/v1/login', (r) => r.fulfill({ json: { ok: true } }));
@@ -3009,6 +3020,7 @@ for (const mobile of [false, true]) {
       await expect(page).toHaveURL(/\/settings$/);
       expect(await page.evaluate(() => history.length)).toBe(length);
     });
+
     test('主导航切回报道恢复重要栏第二页，并保留全部栏的阅读位置', async ({ page }) => {
       await feed(page, false);
       await page.route('**/api/v1/calendar?**', (r) => r.fulfill({ json: { events: [] } }));
@@ -3037,6 +3049,7 @@ for (const mobile of [false, true]) {
       await all.click();
       await expect.poll(() => top(41)).toBeCloseTo(allTop, 0);
     });
+
     test('事件详情读取失败后可用句内重试打开原事件', async ({ page }) => {
       await feed(page, false);
       const event = {
@@ -3067,6 +3080,7 @@ for (const mobile of [false, true]) {
       await expect(heading).toBeVisible();
       if (!mobile) await expect(heading).toBeFocused();
     });
+
     test('基金草稿退出后可找回，对照原文确认后定位到开放首日', async ({ page }) => {
       await feed(page, false);
       const source = 'https://example.org/fund-notice';
@@ -3166,6 +3180,7 @@ for (const mobile of [false, true]) {
       await expect(review.getByText('这份草稿已确认入历。')).toBeVisible();
       await expect(confirm).toHaveCount(0);
     });
+
     test('补录事件、处理编辑冲突并改期，跨月返回后可查看原日期', async ({ page }) => {
       await feed(page, false);
       const id = '0123456789abcdef0123456789abcdef';
@@ -3279,6 +3294,7 @@ for (const mobile of [false, true]) {
         .filter({ has: page.getByRole('heading', { name: /第 1 版/ }) });
       await expect(original).toContainText('原始日期 2027-01-31');
     });
+
     test('报道行按当前排序显示主时间，桌面给出另一时间，手机标出跨日发布', async ({ page }) => {
       await feed(page, false);
       const first = report(1);
@@ -3308,6 +3324,7 @@ for (const mobile of [false, true]) {
       else await expect(row).toContainText('11月21日 00:01 首次记录');
       await expect(page.getByRole('heading', { name: '发布时间未知' })).toBeVisible();
     });
+
     test('按规则显示重要与分类，整条报道可打开并查看完整行业', async ({ page }) => {
       await feed(page, false);
       const classification = {
@@ -3388,6 +3405,7 @@ for (const mobile of [false, true]) {
       await expect(rows).toHaveCount(1);
       await expect(badge).toBeVisible();
     });
+
     test('直达详情核对收录时间、规则与修订，跨来源阅读后返回原处', async ({ page }) => {
       await feed(page, false);
       const peer = {
@@ -3545,6 +3563,7 @@ for (const mobile of [false, true]) {
       await expect(record).toBeHidden();
       await expect(toggle).toBeFocused();
     });
+
     test('无解读时直接显示状态，解读失败后可原地重试', async ({ page }) => {
       await feed(page);
       let enabled = false;
@@ -3603,6 +3622,7 @@ for (const mobile of [false, true]) {
       await expect(area.getByRole('button')).toHaveCount(0);
       expect(requests).toEqual([{ retry: true }]);
     });
+
     test('主动请求解读，从各引用进入完整快照并返回原编号', async ({ page }) => {
       await feed(page);
       const item = { ...report(1), version: 2 };
@@ -3813,6 +3833,7 @@ for (const mobile of [false, true]) {
       await submittedAgain;
       expect(requests).toEqual([{ retry: false }, { retry: false }]);
     });
+
     test('事件人工确认保留冲突草稿，查看关联事件再返回并解除', async ({ page }) => {
       await feed(page);
       const item = { ...report(1), version: 1 };
@@ -4073,6 +4094,7 @@ for (const mobile of [false, true]) {
         { revision: 9 },
       ]);
     });
+
     test('从财经日历筛选事件，读完相关报道后返回原视图和事件行', async ({ page }) => {
       await feed(page, false);
       await page.clock.install({ time: new Date('2026-11-26T02:00:00Z') });
@@ -4277,6 +4299,7 @@ for (const mobile of [false, true]) {
       await all.click();
       await expect(macro).toHaveAttribute('aria-pressed', 'true');
     });
+
     test('事件在前台改期和取消，故障保留内容，返回后仍能接着读', async ({ page }) => {
       await feed(page, false);
       await page.clock.install({ time: new Date('2026-11-27T02:00:00Z') });
@@ -4413,6 +4436,7 @@ for (const mobile of [false, true]) {
       await expect(row).toContainText('已取消');
       await expect(row).toContainText(lastDay);
     });
+
     test('事件核对关联快照，从第二页报道点回原事件可接着读', async ({ page }) => {
       await feed(page, false);
       await page.clock.install();
@@ -4623,6 +4647,7 @@ for (const mobile of [false, true]) {
       await read(47);
       await turn(false, ids[29]);
     });
+
     test('两个栏目各自恢复分页和位置，从重要详情返回仍能接着读', async ({ page }) => {
       await feed(page, false);
       await page.clock.install({ time: new Date('2026-11-21T12:00:00+08:00') });
@@ -4687,6 +4712,7 @@ for (const mobile of [false, true]) {
       await expect(importantRow.getByText('刚读到这里')).toBeVisible();
       await expect.poll(() => top(importantRow)).toBeCloseTo(importantTop, 0);
     });
+
     test('第二页失败后重试，详情刷新返回到原报道', async ({ page }) => {
       const requests = await feed(page);
       await page.goto('./');
@@ -4731,6 +4757,7 @@ for (const mobile of [false, true]) {
         .poll(() => selected.evaluate((el) => el.getBoundingClientRect().top))
         .toBeCloseTo(top, 0);
     });
+
     test('从栏目打开搜索，结果先返回已提交的搜索页，再返回原栏目', async ({ page }) => {
       await feed(page, false);
       await page.goto('./news');
@@ -4808,6 +4835,7 @@ for (const mobile of [false, true]) {
       await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect(entry).toBeFocused();
     });
+
     test('从重要第二页搜索全部，读完详情再修改搜索并回到原栏目', async ({ page }) => {
       await feed(page, false);
       await page.route('**/api/v1/news/meta', (route) =>
@@ -4937,6 +4965,7 @@ for (const mobile of [false, true]) {
     });
   });
 }
+
 test('栏目标签支持方向键切换，Tab 可离开栏目继续操作', async ({ page }) => {
   await feed(page, false);
   await page.goto('./news');
@@ -5029,6 +5058,7 @@ test('恢复栏目时，新到的报道把原条目挤到下一页仍可续读',
   await page.getByRole('tab', { name: '全部', exact: true }).click();
   await expect.poll(top).toBeCloseTo(before, 0);
 });
+
 test('快速切回全部时，迟到的重要栏目响应只更新自己的列表', async ({ page }) => {
   await feed(page, false);
   const waiting = Promise.withResolvers<void>();
@@ -5049,6 +5079,7 @@ test('快速切回全部时，迟到的重要栏目响应只更新自己的列�
   await page.getByRole('tab', { name: '重要', exact: true }).click();
   await expect(page.getByText('暂无报道')).toBeVisible();
 });
+
 test('日夜模式下普通及刚读过的报道均能读清分类、来源和时间', async ({ page }) => {
   await feed(page, false);
   for (const theme of ['light', 'dark'] as const) {
@@ -5582,6 +5613,7 @@ test('键盘重试详情后可从标题继续阅读', async ({ page }) => {
 
 test.describe('触摸登录', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
   test('从详情直达时可点密码框登录并继续读同一篇', async ({ page }) => {
     await feed(page);
     await page.route('**/api/v1/session', (route) =>
@@ -5603,6 +5635,7 @@ test.describe('触摸登录', () => {
 
 test.describe('手机报道详情顶栏', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
   test('底栏选中指示和日历标签使用全局明暗品牌色', async ({ page }) => {
     await feed(page, false);
     await page.route('**/api/v1/calendar?**', (r) => r.fulfill({ json: { events: [] } }));
@@ -5643,6 +5676,7 @@ test.describe('手机报道详情顶栏', () => {
       );
     }
   });
+
   test('日夜顶栏融入状态栏，从右侧搜索后可返回原文和列表', async ({ page }) => {
     await feed(page, false);
     await page.goto('./news');
@@ -5703,6 +5737,7 @@ test.describe('手机列表手势', () => {
     await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await client.detach();
   }
+
   test('日期分组完整落在阅读区内', async ({ page }) => {
     await feed(page, false);
     await page.goto('./news');
@@ -5759,6 +5794,7 @@ test.describe('手机列表手势', () => {
     await expect(field).toBeFocused();
     await expect(history).toBeHidden();
   });
+
   test('悬浮搜索随阅读位置从停靠侧滑入和滑出，减少动态效果时直接切换', async ({ page }) => {
     await feed(page, false);
     await page.emulateMedia({ reducedMotion: 'no-preference' });

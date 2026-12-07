@@ -36,6 +36,7 @@ export default withVueTs(
       'apps/web/src/**/__tests__/**/*.ts',
       'apps/web/tests/**/*.ts',
       'e2e/**/*.ts',
+      'apps/web/e2e/**/*.ts',
     ],
     languageOptions: { globals: globals.node },
   },
@@ -56,7 +57,10 @@ export default withVueTs(
   // 为端到端测试用例启用 Playwright 专用规则，检查浏览器自动化测试的写法。
   {
     ...pluginPlaywright.configs['flat/recommended'],
-    files: ['e2e/**/*.{test,spec}.{js,ts,jsx,tsx}'],
+    files: [
+      'e2e/**/*.{test,spec}.{js,ts,jsx,tsx}',
+      'apps/web/e2e/**/*.{test,spec}.{js,ts,jsx,tsx}',
+    ],
   },
 
   // 为前端单元测试启用 Vitest 专用规则。
