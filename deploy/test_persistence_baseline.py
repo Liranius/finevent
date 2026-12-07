@@ -62,6 +62,47 @@ class PersistenceOomTests(unittest.TestCase):
             with self.subTest(key=key, value=value), self.assertRaisesRegex(RuntimeError, 'OOM counters'):
                 calendar.check_persistence_oom(self.accepted, {**self.live, key: value})
 
+    def test_reviewed_reboot_requires_zero_oom_without_discarding_the_prior_evidence(self):
+        zero = dict.fromkeys(self.counters, 0)
+        def check(live, digest=calendar.REVIEWED_BOOT_SHA256):
+            calendar.check_persistence_oom(self.accepted, live, boot_sha256=digest)
+        check(zero)
+        for key in zero:
+            with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, 'OOM counters'):
+                check({**zero, key: 1})
+        with self.assertRaisesRegex(RuntimeError, 'OOM counters'):
+            check(self.live)
+        with self.assertRaisesRegex(RuntimeError, 'Unreviewed'):
+            check(zero, '0'*64)
+        self.files[1].write_bytes(b'changed')
+        with self.assertRaisesRegex(RuntimeError, 'evidence'):
+            check(zero)
+        self.assertEqual(self.counters['host_oom_kill'], 19)
+
+    def test_only_the_reviewed_process_can_replace_the_original_pid(self):
+        original = fixtures.target()
+        accepted = {**self.accepted, 'container_after': original}
+        current = {**original, 'pid': 321}
+        digest = hashlib.sha256(f"boot:{current['id']}:321:900:0:state".encode()).hexdigest()
+        with patch.object(calendar, 'REVIEWED_BOOT_SHA256', digest), \
+             patch.object(Path, 'read_text', return_value='boot\n') as boot, \
+             patch.object(calendar.recovery, 'process_identity', return_value=900) as start, \
+             patch.object(calendar, 'parent_metrics', return_value=fixtures.parent()) as parent:
+            self.assertEqual(calendar.verify_maintenance_boot(current, accepted, 'state'), digest)
+            self.assertEqual(original['pid'], 123)
+            for field, value in (('pid', 322), ('id', 'recreated'), ('restarts', 1),
+                                 ('image', 'different'), ('memory', 0)):
+                with self.subTest(field=field), self.assertRaises(RuntimeError):
+                    calendar.verify_maintenance_boot({**current, field: value}, accepted, 'state')
+            with self.assertRaisesRegex(RuntimeError, 'maintenance'):
+                calendar.verify_maintenance_boot(current, accepted, 'changed')
+            for mocked, value in ((boot, 'next-boot'), (start, 901), (parent, {**fixtures.parent(), 'oom_kill': 1})):
+                before = mocked.return_value
+                mocked.return_value = value
+                with self.subTest(value=value), self.assertRaises(RuntimeError):
+                    calendar.verify_maintenance_boot(current, accepted, 'state')
+                mocked.return_value = before
+
     def test_missing_or_changed_evidence_blocks_even_with_the_expected_counts(self):
         for path in self.files:
             original = path.read_bytes()

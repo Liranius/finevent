@@ -41,6 +41,7 @@ class ReleaseBaselineTests(unittest.TestCase):
         self.mock(calendar, 'ROOT', self.root)
         self.mock(calendar, 'DATA', self.root)
         self.mock(calendar, 'BACKUPS', self.root)
+        self.original = baselines.original
         self.mock(baselines, 'original', return_value=(self.accepted, self.basis))
         self.mock(calendar, 'inspect_persistence', return_value=self.current)
         self.mock(calendar, 'parent_metrics', return_value=fixtures.parent())
@@ -242,6 +243,23 @@ class ReleaseBaselineTests(unittest.TestCase):
         self.assertEqual(result['history_samples'], 10081)
         self.assertTrue((self.next/'before.db').is_file())
         observe.assert_not_called()
+
+    def test_pre_maintenance_window_cannot_be_reused_even_if_process_numbers_match(self):
+        origin = self.root/calendar.PERSIST_ID
+        (origin/'state.json').write_text('{}')
+        with patch.object(baselines, 'original', self.original):
+            _, basis = baselines.original()
+            self.assertEqual(basis['boot_sha256'], calendar.REVIEWED_BOOT_SHA256)
+            self.window['basis'] = {key: value for key, value in basis.items() if key != 'boot_sha256'}
+            baselines.publish(self.previous, self.report, self.window)
+            self.review()
+            self.sampling()
+            self.history([int(self.now)+3900-30])
+            result = self.preflight()
+            self.assertEqual(result['renewed_baseline']['source'], 'preflight_observation')
+            fresh = json.loads((self.next/'preflight_baseline'/'report.json').read_bytes())
+            self.assertEqual(fresh['basis'], basis)
+            self.assertGreaterEqual(self.now - 103900.25, 65*60)
 
     def test_legacy_predecessor_collects_once_before_snapshot_and_accepts_overlapping_db_sample(self):
         self.review()
