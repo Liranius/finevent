@@ -111,6 +111,7 @@ type reminderSlot struct {
 	Due     int64
 	Expires int64
 	Body    string
+	Target  time.Time
 }
 
 func reminderSlots(e calendar.Event, p ReminderSettings) []reminderSlot {
@@ -120,10 +121,10 @@ func reminderSlots(e calendar.Event, p ReminderSettings) []reminderSlot {
 	loc, _ := time.LoadLocation("Asia/Shanghai")
 	var slots []reminderSlot
 	seen := map[string]bool{}
-	add := func(anchor string, due time.Time, body string) {
+	add := func(anchor string, due, target time.Time, body string) {
 		key := fmt.Sprintf("%s:%d", anchor, due.Unix())
 		if !seen[key] {
-			slots = append(slots, reminderSlot{anchor, due.Unix(), due.Add(10 * time.Minute).Unix(), body})
+			slots = append(slots, reminderSlot{anchor, due.Unix(), due.Add(10 * time.Minute).Unix(), body, target})
 			seen[key] = true
 		}
 	}
@@ -132,9 +133,11 @@ func reminderSlots(e calendar.Event, p ReminderSettings) []reminderSlot {
 		if err != nil {
 			return nil
 		}
+		target := start.In(loc)
+		body := "计划时间：" + target.Format("2006-01-02 15:04") + "（北京时间）"
 		for _, minutes := range []int{p.EarlyHours * 60, p.LateMinutes} {
 			if minutes > 0 {
-				add("start:"+start.UTC().Format(time.RFC3339), start.Add(-time.Duration(minutes)*time.Minute), "计划时间："+start.In(loc).Format("01月02日 15:04")+"（北京时间）。以最新原文为准。")
+				add("start:"+start.UTC().Format(time.RFC3339), start.Add(-time.Duration(minutes)*time.Minute), target, body)
 			}
 		}
 		for i := range slots {
@@ -162,8 +165,7 @@ func reminderSlots(e calendar.Event, p ReminderSettings) []reminderSlot {
 				if (before == 1 && !p.DatePrevious) || (before == 0 && !p.DateSame) {
 					continue
 				}
-				body := anchor.label + "：" + anchor.day + "。仅提供日期提醒，具体受理时段和限制请核对原文。"
-				add(key+":"+anchor.day, day.AddDate(0, 0, -before).Add(9*time.Hour), body)
+				add(key+":"+anchor.day, day.AddDate(0, 0, -before).Add(9*time.Hour), day, anchor.label+"："+anchor.day)
 			}
 		}
 	}
@@ -351,7 +353,7 @@ func validCalendarDelivery(tx *sql.Tx, d *claimedDelivery, now int64) (bool, err
 	}
 	for _, slot := range reminderSlots(e, p) {
 		if slot.Due <= now && slot.Expires > now && reminderKey(e, slot, d.SubscriptionID) == d.Key {
-			d.Title, d.Body = e.Title, slot.Body
+			d.Title, d.Body = slot.notification(e, now)
 			return true, nil
 		}
 	}
