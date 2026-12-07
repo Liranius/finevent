@@ -165,6 +165,8 @@ settings:
 overrides:
   '@varlet/icon-builder@0.6.1>esbuild': 0.28.2
   rattail>js-cookie: 3.0.8
+  '@varlet/axle>axios': 1.22.0
+  '@varlet/axle>lodash': 4.18.1
 
 patchedDependencies:
   rattail@2.6.1: d1e58f17efec5edec8909f1b2332abc18c493a7be9aa19f2b7fc7f815fe3b331
@@ -281,7 +283,7 @@ importers:
         version: 24.13.6
       '@varlet/unplugin-icon-builder':
         specifier: 0.6.1
-        version: 0.6.1(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(debug@4.4.3(supports-color@10.2.2))(oxfmt@0.67.0)(oxlint@1.82.0)(rollup@3.30.0)(vite@8.4.1(@types/node@24.13.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vue@3.5.43(typescript@6.0.3))
+        version: 0.6.1(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(debug@4.4.3(supports-color@10.2.2))(oxfmt@0.67.0)(oxlint@1.82.0)(rollup@3.30.0)(supports-color@10.2.2)(vite@8.4.1(@types/node@24.13.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vue@3.5.43(typescript@6.0.3))
       '@vitejs/plugin-vue':
         specifier: 6.0.9
         version: 6.0.9(vite@8.4.1(@types/node@24.13.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vue@3.5.43(typescript@6.0.3))
@@ -1762,6 +1764,10 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
+  agent-base@6.0.2:
+    resolution: {integrity: sha512-RZNwNclF7+MS/8bDg70amg32dyeZGZxiDuQmZxKLAlQjr3jGyLx+4Kkk58UO7D2QdgFIQCovuSuZESne6RG6XQ==}
+    engines: {node: '>= 6.0.0'}
+
   agent-base@7.1.4:
     resolution: {integrity: sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==}
     engines: {node: '>= 14'}
@@ -1855,8 +1861,8 @@ packages:
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
 
-  axios@1.7.3:
-    resolution: {integrity: sha512-Ar7ND9pU99eJ9GpoGQKhKf58GpUOgnzuaB7ueNQ5BMi0p+LZ5oaEnfF999fAArcTIBwXTCHAmGcHOZJaWPq9Nw==}
+  axios@1.22.0:
+    resolution: {integrity: sha512-lVasoE0YvI6ep7jo1dAsukB7lV6VO7uqQZv03ylIc4g7Y2Vamnl0Fim+EBPgp24gUPgqbDXRAMvynAW4KK119g==}
 
   balanced-match@1.0.2:
     resolution: {integrity: sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==}
@@ -2535,6 +2541,10 @@ packages:
   http2-client@1.3.5:
     resolution: {integrity: sha512-EC2utToWl4RKfs5zd36Mxq7nzHHBuomZboI0yYL6Y0RmBgT7Sgkq4rQ0ezFTYoIsSs7Tm9SJe+o2FcAg6GBhGA==}
 
+  https-proxy-agent@5.0.1:
+    resolution: {integrity: sha512-dFcAjpTQFgoLMzC2VwU+C/CbS7uRL0lWmxDITmqm7C+7F0Odmj6s9l6alZc6AELXhrnggM2CeWSXHGOdX2YtwA==}
+    engines: {node: '>= 6'}
+
   https-proxy-agent@7.0.6:
     resolution: {integrity: sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==}
     engines: {node: '>= 14'}
@@ -2874,8 +2884,8 @@ packages:
   lodash.truncate@4.4.2:
     resolution: {integrity: sha512-jttmRe7bRse52OsWIMDLaXxWqRAmtIUccAQ3garviCqJjafXOfNMO0yMfNpdD6zbGaTU0P5Nz7e7gAT6cKmJRw==}
 
-  lodash@4.17.21:
-    resolution: {integrity: sha512-v2kDEe57lecTulaDIuNTPy3Ry4gLGJ6Z1O3vE1krgXZNrsQ+LFTGHVxVjcXPs17LhbZVGedAJv8XZ1tvj5FvSg==}
+  lodash@4.18.1:
+    resolution: {integrity: sha512-dMInicTPVE8d1e5otfwmmjlxkZoUpiVLwyeTdUsi/Caj/gfzzblBcCE5sRHV/AsjuCmxWrte2TNGSYuCeCq+0Q==}
 
   lru-cache@11.5.3:
     resolution: {integrity: sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg==}
@@ -3234,9 +3244,6 @@ packages:
 
   proto-list@1.2.4:
     resolution: {integrity: sha512-vtK/94akxsTMhe0/cbfpR+syPuszcuwhqVjJq26CuNDgFGj682oRBXOP5MJpv2r7JtE8MsiepGIqvvOTBwn2vA==}
-
-  proxy-from-env@1.1.0:
-    resolution: {integrity: sha512-D+zkORCbA9f1tdWRK0RaCR3GPv50cMxcrz4X8k5LTSUD1Dkw47mKJEZQNunItRTkWwgtaUSo1RVFRIG9ZXiFYg==}
 
   punycode@2.3.1:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
@@ -3676,8 +3683,8 @@ packages:
   undici-types@8.10.2:
     resolution: {integrity: sha512-7/+aSjzkUoLc92hV22bTW4aGanXf800zbwguhcICs0OAoCF9wDOE4wkopQ+SqfhXZm8mCK8gHpdTs7pZUWzK3w==}
 
-  undici@8.10.2:
-    resolution: {integrity: sha512-/y4/bH9YNU5hi9NIrpOuvGXFcxrj3CMrV+/AYpowAYTpHn8gX/XPFjNy766FPoYY0miQhdW977JFWKGNhBdwyQ==}
+  undici@8.14.1:
+    resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
 
   unicorn-magic@0.4.0:
@@ -5037,34 +5044,36 @@ snapshots:
       '@typescript-eslint/types': 8.70.0
       eslint-visitor-keys: 5.0.1
 
-  '@varlet/axle@0.9.5(debug@4.4.3(supports-color@10.2.2))(vue@3.5.43(typescript@6.0.3))':
+  '@varlet/axle@0.9.5(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(vue@3.5.43(typescript@6.0.3))':
     dependencies:
-      axios: 1.7.3(debug@4.4.3(supports-color@10.2.2))
+      axios: 1.22.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       crypto-js: 4.2.0
-      lodash: 4.17.21
+      lodash: 4.18.1
       minimatch: 9.0.9
       qs: 6.17.1
       rattail: 1.0.0
       vue: 3.5.43(typescript@6.0.3)
     transitivePeerDependencies:
       - debug
+      - supports-color
 
-  '@varlet/axle@1.0.2(debug@4.4.3(supports-color@10.2.2))(vue@3.5.43(typescript@6.0.3))':
+  '@varlet/axle@1.0.2(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(vue@3.5.43(typescript@6.0.3))':
     dependencies:
-      axios: 1.7.3(debug@4.4.3(supports-color@10.2.2))
+      axios: 1.22.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       crypto-js: 4.2.0
-      lodash: 4.17.21
+      lodash: 4.18.1
       qs: 6.17.1
       rattail: 1.8.3
       vue: 3.5.43(typescript@6.0.3)
     transitivePeerDependencies:
       - debug
+      - supports-color
 
-  '@varlet/axle@1.1.1(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(debug@4.4.3(supports-color@10.2.2))(oxfmt@0.67.0)(oxlint@1.82.0)(vue@3.5.43(typescript@6.0.3))':
+  '@varlet/axle@1.1.1(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(debug@4.4.3(supports-color@10.2.2))(oxfmt@0.67.0)(oxlint@1.82.0)(supports-color@10.2.2)(vue@3.5.43(typescript@6.0.3))':
     dependencies:
-      axios: 1.7.3(debug@4.4.3(supports-color@10.2.2))
+      axios: 1.22.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       crypto-js: 4.2.0
-      lodash: 4.17.21
+      lodash: 4.18.1
       qs: 6.17.1
       rattail: 2.6.1(patch_hash=d1e58f17efec5edec8909f1b2332abc18c493a7be9aa19f2b7fc7f815fe3b331)(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(oxfmt@0.67.0)(oxlint@1.82.0)
       vue: 3.5.43(typescript@6.0.3)
@@ -5074,11 +5083,12 @@ snapshots:
       - debug
       - oxfmt
       - oxlint
+      - supports-color
       - vite-plus
 
-  '@varlet/icon-builder@0.6.1(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(debug@4.4.3(supports-color@10.2.2))(oxfmt@0.67.0)(oxlint@1.82.0)(vue@3.5.43(typescript@6.0.3))':
+  '@varlet/icon-builder@0.6.1(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(debug@4.4.3(supports-color@10.2.2))(oxfmt@0.67.0)(oxlint@1.82.0)(supports-color@10.2.2)(vue@3.5.43(typescript@6.0.3))':
     dependencies:
-      '@varlet/axle': 0.9.5(debug@4.4.3(supports-color@10.2.2))(vue@3.5.43(typescript@6.0.3))
+      '@varlet/axle': 0.9.5(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(vue@3.5.43(typescript@6.0.3))
       '@varlet/webfont': 0.0.9(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(oxfmt@0.67.0)(oxlint@1.82.0)
       '@vue/compiler-sfc': 3.5.43
       chokidar: 3.6.0
@@ -5096,6 +5106,7 @@ snapshots:
       - debug
       - oxfmt
       - oxlint
+      - supports-color
       - vite-plus
       - vue
 
@@ -5139,9 +5150,9 @@ snapshots:
       - oxlint
       - vite-plus
 
-  '@varlet/unplugin-icon-builder@0.6.1(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(debug@4.4.3(supports-color@10.2.2))(oxfmt@0.67.0)(oxlint@1.82.0)(rollup@3.30.0)(vite@8.4.1(@types/node@24.13.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vue@3.5.43(typescript@6.0.3))':
+  '@varlet/unplugin-icon-builder@0.6.1(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(debug@4.4.3(supports-color@10.2.2))(oxfmt@0.67.0)(oxlint@1.82.0)(rollup@3.30.0)(supports-color@10.2.2)(vite@8.4.1(@types/node@24.13.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vue@3.5.43(typescript@6.0.3))':
     dependencies:
-      '@varlet/icon-builder': 0.6.1(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(debug@4.4.3(supports-color@10.2.2))(oxfmt@0.67.0)(oxlint@1.82.0)(vue@3.5.43(typescript@6.0.3))
+      '@varlet/icon-builder': 0.6.1(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(debug@4.4.3(supports-color@10.2.2))(oxfmt@0.67.0)(oxlint@1.82.0)(supports-color@10.2.2)(vue@3.5.43(typescript@6.0.3))
       chokidar: 3.6.0
       fast-glob: 3.3.3
       fs-extra: 11.2.0
@@ -5156,6 +5167,7 @@ snapshots:
       - debug
       - oxfmt
       - oxlint
+      - supports-color
       - vite-plus
       - vue
 
@@ -5418,6 +5430,12 @@ snapshots:
 
   acorn@8.18.0: {}
 
+  agent-base@6.0.2(supports-color@10.2.2):
+    dependencies:
+      debug: 4.4.3(supports-color@10.2.2)
+    transitivePeerDependencies:
+      - supports-color
+
   agent-base@7.1.4: {}
 
   ajv@6.15.0:
@@ -5513,13 +5531,14 @@ snapshots:
 
   asynckit@0.4.0: {}
 
-  axios@1.7.3(debug@4.4.3(supports-color@10.2.2)):
+  axios@1.22.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2):
     dependencies:
       follow-redirects: 1.16.3(debug@4.4.3(supports-color@10.2.2))
       form-data: 4.0.6
-      proxy-from-env: 1.1.0
+      https-proxy-agent: 5.0.1(supports-color@10.2.2)
     transitivePeerDependencies:
       - debug
+      - supports-color
 
   balanced-match@1.0.2: {}
 
@@ -6226,6 +6245,13 @@ snapshots:
 
   http2-client@1.3.5: {}
 
+  https-proxy-agent@5.0.1(supports-color@10.2.2):
+    dependencies:
+      agent-base: 6.0.2(supports-color@10.2.2)
+      debug: 4.4.3(supports-color@10.2.2)
+    transitivePeerDependencies:
+      - supports-color
+
   https-proxy-agent@7.0.6(supports-color@10.2.2):
     dependencies:
       agent-base: 7.1.4
@@ -6347,7 +6373,7 @@ snapshots:
       parse5: 8.0.1
       saxes: 6.0.0
       tough-cookie: 6.0.2
-      undici: 8.10.2
+      undici: 8.14.1
       w3c-xmlserializer: 5.0.0
       webidl-conversions: 8.0.1
       whatwg-mimetype: 5.0.0
@@ -6497,7 +6523,7 @@ snapshots:
 
   lodash.truncate@4.4.2: {}
 
-  lodash@4.17.21: {}
+  lodash@4.18.1: {}
 
   lru-cache@11.5.3: {}
 
@@ -6860,8 +6886,6 @@ snapshots:
 
   proto-list@1.2.4: {}
 
-  proxy-from-env@1.1.0: {}
-
   punycode@2.3.1: {}
 
   qified@0.10.1:
@@ -6888,7 +6912,7 @@ snapshots:
   rattail@1.8.3:
     dependencies:
       '@configurajs/vite-plus': 0.2.2
-      '@varlet/axle': 1.0.2(debug@4.4.3(supports-color@10.2.2))(vue@3.5.43(typescript@6.0.3))
+      '@varlet/axle': 1.0.2(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)(vue@3.5.43(typescript@6.0.3))
       js-cookie: 3.0.8
       mitt: 3.0.1
       ruler-factory: 0.0.14
@@ -6896,7 +6920,7 @@ snapshots:
 
   rattail@2.6.1(patch_hash=d1e58f17efec5edec8909f1b2332abc18c493a7be9aa19f2b7fc7f815fe3b331)(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(oxfmt@0.67.0)(oxlint@1.82.0):
     dependencies:
-      '@varlet/axle': 1.1.1(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(debug@4.4.3(supports-color@10.2.2))(oxfmt@0.67.0)(oxlint@1.82.0)(vue@3.5.43(typescript@6.0.3))
+      '@varlet/axle': 1.1.1(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(debug@4.4.3(supports-color@10.2.2))(oxfmt@0.67.0)(oxlint@1.82.0)(supports-color@10.2.2)(vue@3.5.43(typescript@6.0.3))
       '@varlet/release': 2.3.0(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)
       api-farmer: 0.1.6(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.2)(oxfmt@0.67.0)(oxlint@1.82.0)(typescript@6.0.3)
       commander: 13.1.0
@@ -7239,7 +7263,7 @@ snapshots:
       '@xmldom/xmldom': 0.9.12
       argparse: 2.0.1
       cubic2quad: 1.2.1
-      lodash: 4.17.21
+      lodash: 4.18.1
       microbuffer: 1.0.0
       svgpath: 2.6.0
 
@@ -7368,7 +7392,7 @@ snapshots:
 
   undici-types@8.10.2: {}
 
-  undici@8.10.2: {}
+  undici@8.14.1: {}
 
   unicorn-magic@0.4.0: {}
 
