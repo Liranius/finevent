@@ -3,3 +3,9 @@ packages:
 strictPeerDependencies: true
 engineStrict: true
 saveExact: true
+# TODO: Remove as rattail and @varlet/axle adopt patched dependencies.
+overrides:
+  'rattail>js-cookie': '3.0.8'
+  'rattail>uuid': '13.0.1'
+  '@varlet/axle>axios': '1.22.0'
+  '@varlet/axle>lodash': '4.18.1'
