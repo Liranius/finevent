@@ -19,3 +19,4 @@ allowBuilds:
 # TODO: Remove scoped overrides as upstream releases adopt the security fixes.
 overrides:
   '@varlet/icon-builder@0.6.1>esbuild': '0.28.2'
+  'rattail>js-cookie': '3.0.8'
