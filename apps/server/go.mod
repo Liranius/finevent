@@ -1,6 +1,6 @@
 module finevent
 
-go 1.26.3
+go 1.26.11
 
 require (
 	github.com/SherClockHolmes/webpush-go v1.4.0
