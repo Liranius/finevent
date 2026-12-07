@@ -455,6 +455,8 @@ Nginx 重载后，每个 HTTPS 入口最多检查六次，失败间隔一秒；�
 | 浏览器与业务 | Playwright Chromium，已配置                                                       | `pnpm test:e2e` 与 `pnpm test:e2e:pilot` 分别覆盖升级和集成、键盘焦点与触摸。已验证 CI 拒绝独占用例及失败断言                               | 入口、路由、交互或构建变更 |
 | 项目知识     | Basic Memory 0.24.1，已配置                                                       | `pnpm knowledge:doctor`、MCP 读写与隐私回归通过。全库扫描不推进语义复核基点                                                                 | 绑定、检索或知识规则变化   |
 
+本次独立检出通过冻结安装和全量格式检查。实现验收通过 Lint、93 项单测、构建、71 项正式 Chromium 集成测试和 120 项 Varlet 回归。弹层关闭后的返回位置用例额外通过键盘和触摸各 4 次复验。远端已验证[非末尾非法消息](https://github.com/Liranius/finevent/actions/runs/47861031159)、[跳过必需任务](https://github.com/Liranius/finevent/actions/runs/47861888490)和[取消运行](https://github.com/Liranius/finevent/actions/runs/47862219654)均未通过 Quality。
+
 平台已核实依赖图、漏洞告警、秘密扫描和推送保护。维护者收到告警后按受影响清单与运行范围分级处理，修复后复查告警和对应回归。
 
 [工作区例外](pnpm-workspace.yaml) 由项目维护者在依赖升级时或最晚 2027-03-08 复查。保留 rattail 补丁以支持禁用存储的环境，上游修复后无补丁复验登录和外观。两条 TypeScript 6 peer 例外仅限指定生成器版本，上游声明支持后逐条撤销并复验严格冻结安装和构建。
