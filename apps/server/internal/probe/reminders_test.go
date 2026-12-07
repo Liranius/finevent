@@ -232,7 +232,8 @@ func TestClaimRejectsChangesSinceLastReconciliation(t *testing.T) {
 			}
 			d, err := a.claimDelivery(due)
 			if kind == "title" {
-				if err != nil || d == nil || d.Title != e.Title {
+				loc, _ := time.LoadLocation("Asia/Shanghai")
+				if err != nil || d == nil || d.Title != "明天 "+start.In(loc).Format("15:04")+"｜"+e.Title {
 					t.Fatal("stale push content", d, err)
 				}
 				return
@@ -241,6 +242,24 @@ func TestClaimRejectsChangesSinceLastReconciliation(t *testing.T) {
 				t.Fatal("stale reminder claimed", d, err)
 			}
 		})
+	}
+}
+
+func TestReminderRetryUsesRemainingTime(t *testing.T) {
+	now := time.Date(2026, 12, 6, 13, 30, 0, 0, time.UTC)
+	a, e, _ := reminderFixture(t, now)
+	reconcileTest(t, a, now)
+	due := now.Add(48*time.Hour - 30*time.Minute).Unix()
+	d, err := a.claimDelivery(due)
+	if err != nil || d == nil || d.Title != "30分钟后｜"+e.Title || d.Body != "今天 21:30 · 北京时间" {
+		t.Fatal(d, err)
+	}
+	if _, err = a.Store.DB.Exec("UPDATE deliveries SET status='queued',due=? WHERE id=?", due+125, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	retry, err := a.claimDelivery(due + 125)
+	if err != nil || retry == nil || retry.Title != "28分钟后｜"+e.Title || retry.Body != d.Body || retry.Key != d.Key {
+		t.Fatal(retry, err)
 	}
 }
 

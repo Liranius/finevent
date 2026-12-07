@@ -195,8 +195,8 @@ type NewsListEntry struct {
 	Excerpt      string `json:"excerpt"`
 }
 
-func listEntry(n NewsEntry) NewsListEntry {
-	title, body := strings.TrimSpace(n.Title), strings.TrimSpace(n.Content)
+func newsDisplayText(title, body string) (string, string) {
+	title, body = strings.TrimSpace(title), strings.TrimSpace(body)
 	if title == body {
 		body = ""
 		for i, ch := range title {
@@ -213,7 +213,12 @@ func listEntry(n NewsEntry) NewsListEntry {
 			}
 		}
 	}
-	excerpt := []rune(strings.Join(strings.Fields(body), " "))
+	return title, strings.Join(strings.Fields(body), " ")
+}
+
+func listEntry(n NewsEntry) NewsListEntry {
+	title, body := newsDisplayText(n.Title, n.Content)
+	excerpt := []rune(body)
 	n.Content = ""
 	return NewsListEntry{NewsEntry: n, DisplayTitle: title, Excerpt: string(excerpt[:min(240, len(excerpt))])}
 }

@@ -38,16 +38,13 @@ func (a *App) SendDue(ctx context.Context) error {
 	}
 	title, body, topic := "finevent · 送达验证", "测试场景："+scenario+"。点击返回并记录实际显示情况。", fmt.Sprintf("probe-%d", id)
 	if d.Scenario == "calendar" && d.Key != "" {
-		title = "finevent · " + d.Title
-		body = d.Body
-		topic = "cal-" + d.Key[:28]
+		title, body, topic = d.Title, d.Body, "cal-"+d.Key[:28]
 	}
 	if d.Scenario == "ai-pricing" {
 		title, body, topic = "财事 · AI 价格待复核", d.Body, "ai-pricing"
 	}
 	if d.Scenario == "news" {
-		title = "finevent · " + string([]rune(d.Title)[:min(len([]rune(d.Title)), 120)])
-		body, topic = d.Body, "news-"+d.Key[:27]
+		title, body, topic = d.Title, d.Body, "news-"+d.Key[:27]
 	}
 	message, _ := json.Marshal(map[string]any{"id": id, "expires": expires, "title": title, "body": body, "url": notificationURL(d), "receipt_token": receipt})
 	response, e := webpush.SendNotificationWithContext(ctx, message, &sub, &webpush.Options{HTTPClient: a.Client, Subscriber: a.Config.Contact, VAPIDPublicKey: a.Config.VAPIDPublic, VAPIDPrivateKey: a.Config.VAPIDPrivate, TTL: int(expires - now), Urgency: webpush.UrgencyHigh, Topic: topic})

@@ -84,7 +84,7 @@ func TestNewsPushWindowScopeAndNoBackfill(t *testing.T) {
 	}
 	var body string
 	a.Store.DB.QueryRow(`SELECT body FROM news_push_jobs`).Scan(&body)
-	if !strings.Contains(body, "来源发布时间未知") {
+	if body != "华尔街见闻快讯 · 发布时间未知" {
 		t.Fatal(body)
 	}
 	setNewsPush(t, a, p)
@@ -162,7 +162,39 @@ func TestNewsPushCrossSourceAndMaterialRevision(t *testing.T) {
 	if newsPushCount(t, a, "") != 4 {
 		t.Fatal("return to an earlier value is a new material revision")
 	}
+	i.Title += "。"
+	saveNews(t, a.Store, []Item{i}, now+9)
+	newsPushPlan(t, a, now+9)
+	d, err = a.claimDelivery(now + 9)
+	if err != nil || d == nil || d.Title != "【修订】"+i.Title || d.Body != i.Content+"\n华尔街见闻快讯 · 发布时间未知" {
+		t.Fatal("cosmetic edit lost the pending revision or its excerpt", d, err)
+	}
+}
 
+func TestNewsPushClaimAcrossMidnightUsesLatestSourceText(t *testing.T) {
+	a, now, _ := newsPushFixture(t)
+	loc, _ := time.LoadLocation("Asia/Shanghai")
+	date := time.Unix(now, 0).In(loc).AddDate(0, 0, 2)
+	midnight := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, loc)
+	at := midnight.Unix() - 60
+	i := pushNews("midnight")
+	i.PublishedAt = at
+	i.Content = i.Title + "。原说明。"
+	saveNews(t, a.Store, []Item{i}, at)
+	newsPushPlan(t, a, at)
+	// A cosmetic revision may arrive between planning and claiming the notification.
+	i.Content = i.Title + "。补充说明。"
+	saveNews(t, a.Store, []Item{i}, at+30)
+	d, err := a.claimDelivery(at + 90)
+	published := midnight.Add(-time.Minute)
+	want := "补充说明。\n华尔街见闻快讯 · " + notificationDate(published, midnight) + " 23:59"
+	if err != nil || d == nil || d.Title != i.Title || d.Body != want {
+		t.Fatal(d, err)
+	}
+	var body string
+	if err := a.Store.DB.QueryRow("SELECT body FROM news_push_jobs WHERE delivery_id=?", d.ID).Scan(&body); err != nil || body != "华尔街见闻快讯 · "+published.Format("2006-01-02 15:04") {
+		t.Fatal("history must keep an absolute date", body, err)
+	}
 }
 
 func TestNewsPushSimilarTitlesAreSeparateAndIndustryMatches(t *testing.T) {

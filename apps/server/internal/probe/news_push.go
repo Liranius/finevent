@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	topics "finevent/internal/news"
 )
@@ -132,13 +131,7 @@ func readNewsPushItem(db reminderReader, id int64) (newsPushItem, error) {
 	return n, err
 }
 
-func (n newsPushItem) body(reason string) string {
-	stamp := "来源发布时间未知"
-	if n.published > 0 {
-		stamp = "来源发布于 " + time.Unix(n.published, 0).In(time.FixedZone("CST", 8*3600)).Format("01/02 15:04")
-	}
-	return reason + " · " + n.source + " · " + stamp + "。点击核对原文；重要性为规则判断。"
-}
+const newsRevisionReason = "重要修订：关键数字或状态词变化"
 
 func (a *App) PlanNewsPush(now int64) error {
 	tx, err := a.Store.DB.Begin()
@@ -257,7 +250,7 @@ func planNewsItem(tx *sql.Tx, p NewsPushSettings, id, enabledAt, now int64) erro
 	} else if material != newsMaterial(n.title, n.content) && eventMaterial != newsMaterial(n.title, n.content) {
 		eventRevision++
 		changed = true
-		reason = "重要修订：关键数字或状态词变化"
+		reason = newsRevisionReason
 	}
 	if _, err = tx.Exec(`INSERT INTO news_push_links VALUES(?,?,?,?) ON CONFLICT(news_id) DO UPDATE SET version=excluded.version,material=excluded.material`, id, group, n.version, newsMaterial(n.title, n.content)); err != nil {
 		return err
@@ -270,7 +263,7 @@ func planNewsItem(tx *sql.Tx, p NewsPushSettings, id, enabledAt, now int64) erro
 	if !changed {
 		// Preserve a pending alert across a cosmetic edit, with the latest text and version.
 		if linked {
-			_, err = tx.Exec(`UPDATE news_push_jobs SET version=?,title=?,body=? WHERE news_id=? AND delivery_id IN (SELECT id FROM deliveries WHERE status='queued' AND expires>?)`, n.version, n.title, n.body("关注范围内的重要新闻"), id, now)
+			_, err = tx.Exec(`UPDATE news_push_jobs SET version=?,title=?,body=? WHERE news_id=? AND delivery_id IN (SELECT id FROM deliveries WHERE status='queued' AND expires>?)`, n.version, n.title, n.sourceLine(0), id, now)
 		}
 		return err
 	}
@@ -309,7 +302,7 @@ func planNewsItem(tx *sql.Tx, p NewsPushSettings, id, enabledAt, now int64) erro
 		if e != nil {
 			return e
 		}
-		if _, err = tx.Exec(`INSERT INTO news_push_jobs VALUES(?,?,?,?,?,?,?,?,?)`, key, delivery, group, id, n.version, n.title, n.body(reason), now, reason); err != nil {
+		if _, err = tx.Exec(`INSERT INTO news_push_jobs VALUES(?,?,?,?,?,?,?,?,?)`, key, delivery, group, id, n.version, n.title, n.sourceLine(0), now, reason); err != nil {
 			return err
 		}
 	}
@@ -325,7 +318,8 @@ func validNewsDelivery(tx *sql.Tx, d *claimedDelivery, now int64) (bool, error) 
 		return false, nil
 	}
 	var version int
-	err = tx.QueryRow(`SELECT key,COALESCE(news_id,0),version,title,body FROM news_push_jobs WHERE delivery_id=?`, d.ID).Scan(&d.Key, &d.NewsID, &version, &d.Title, &d.Body)
+	var reason string
+	err = tx.QueryRow(`SELECT key,COALESCE(news_id,0),version,reason FROM news_push_jobs WHERE delivery_id=?`, d.ID).Scan(&d.Key, &d.NewsID, &version, &reason)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
@@ -353,11 +347,11 @@ func validNewsDelivery(tx *sql.Tx, d *claimedDelivery, now int64) (bool, error) 
 		if prior != newsMaterial(n.title, n.content) {
 			return false, nil
 		}
-		d.Title = n.title
-		if _, err = tx.Exec(`UPDATE news_push_jobs SET version=?,title=? WHERE delivery_id=?`, n.version, n.title, d.ID); err != nil {
+		if _, err = tx.Exec(`UPDATE news_push_jobs SET version=?,title=?,body=? WHERE delivery_id=?`, n.version, n.title, n.sourceLine(0), d.ID); err != nil {
 			return false, err
 		}
 	}
+	d.Title, d.Body = n.notification(reason == newsRevisionReason, now)
 	if d.Receipt == "" {
 		d.Receipt = token()
 		_, err = tx.Exec(`UPDATE deliveries SET receipt_token=?,receipt_hash=? WHERE id=?`, d.Receipt, digest(d.Receipt), d.ID)
