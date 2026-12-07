@@ -29,6 +29,9 @@ DATA = Path('/srv/example/finevent-data')
 BACKUPS = Path('/srv/example/finevent-backups')
 TREND = Path('/srv/example/trendradar/output')
 PERSIST_ID = 'trendradar-persist-20261030T083232Z-9cf5305a'
+# TODO: Replace this 2026-12-04 boot receipt only after a new maintenance review.
+# Another host boot or TrendRadar process must stop deployment, even on PID reuse.
+REVIEWED_BOOT_SHA256 = 'bb924ff85f3d08050a81630aaed4287d29214ea06d7c9cb96433e0dc913667b6'
 # Frozen evidence for the single reviewed 64 MiB observer death (host counter 19 -> 20).
 REVIEWED_OBSERVER_OOM = {
     'persistence_id': 'trendradar-persist-20261030T083232Z-9cf5305a',
@@ -151,7 +154,19 @@ def validate_report(report, now):
     return finished
 
 
-def check_persistence_oom(accepted, live):
+def verify_maintenance_boot(current, accepted, state_sha256):
+    boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    ticks = recovery.process_identity(current['pid'])
+    identity = f"{boot}:{current['id']}:{current['pid']}:{ticks}:{current['restarts']}:{state_sha256}"
+    digest = hashlib.sha256(identity.encode()).hexdigest()
+    require(accepted['id'] == PERSIST_ID and digest == REVIEWED_BOOT_SHA256,
+            'Host boot, TrendRadar process or persistence state differs from the reviewed maintenance')
+    # Only the PID changed in the original container. Keep the normal restart and limit checks.
+    validate_target(current, {**accepted['container_after'], 'pid': current['pid']}, parent_metrics())
+    return digest
+
+
+def check_persistence_oom(accepted, live, *, boot_sha256=None):
     counters = accepted['resources']['baseline_counters']
     review = REVIEWED_OBSERVER_OOM
     if accepted['id'] == review['persistence_id']:
@@ -159,9 +174,12 @@ def check_persistence_oom(accepted, live):
                                (review['operation_id'], review['report_sha256'])):
             path = BACKUPS/run_id/'report.json'
             require(path.is_file() and recovery.sha(path) == digest, 'Reviewed observer OOM evidence missing or changed')
-        # Apply the one historical increment to the frozen counters on every check.
-        # Never accumulate an allowance or move the baseline to the current sample.
-        counters = {**counters, 'host_oom_kill': counters['host_oom_kill'] + 1}
+        if boot_sha256 is None:
+            # The reviewed observer death belongs only to the original boot.
+            counters = {**counters, 'host_oom_kill': counters['host_oom_kill'] + 1}
+        else:
+            require(boot_sha256 == REVIEWED_BOOT_SHA256, 'Unreviewed OOM counter reset')
+            counters = {'host_oom_kill': 0, 'finevent_oom_kill': 0, 'trend_oom_kill': 0}
     require(all(live[key] == counters[key] for key in ('host_oom_kill', 'finevent_oom_kill', 'trend_oom_kill')),
             'OOM counters changed or reset after the accepted report')
 
@@ -169,14 +187,15 @@ def check_persistence_oom(accepted, live):
 def inspect_persistence(accepted):
     """Read current invariants without installing, backing up or changing services."""
     evidence = BACKUPS/PERSIST_ID
-    state = json.loads((evidence/'state.json').read_text())
+    raw_state = (evidence/'state.json').read_bytes()
+    state = json.loads(raw_state)
     # Read only the managed file identities from the accepted operation; never reapply it.
     files = state.get('files', [])
     require(files and all(Path(record['path']).is_file()
                          and recovery.sha(Path(record['path'])) == record['after'] for record in files),
             'Persisted Compose, slice or sysctl files changed after acceptance')
     current = target()
-    validate_target(current, accepted['container_after'], parent_metrics())
+    boot_sha256 = verify_maintenance_boot(current, accepted, hashlib.sha256(raw_state).hexdigest())
     require(recovery.sha(PATCH) == PATCH_SHA
             and recovery.sha(Path(f"/proc/{current['pid']}/root/app/trendradar/ai/client.py")) == PATCH_SHA,
             'The reviewed lazy-import patch changed')
@@ -196,9 +215,9 @@ def inspect_persistence(accepted):
     pid = service_pid()
     require(Path(f'/proc/{pid}/exe').samefile(previous/'finevent'), 'Running binary differs from the active release')
     baseline = sample(current, pid)
-    check_persistence_oom(accepted, baseline)
+    check_persistence_oom(accepted, baseline, boot_sha256=boot_sha256)
     require(baseline['available'] >= 128*MIB, 'Less than 128 MiB current host headroom')
-    return {'previous_release': str(previous), 'baseline': baseline, 'container': current,
+    return {'previous_release': str(previous), 'baseline': baseline, 'container': current, 'boot_sha256': boot_sha256,
             'config_sha256': recovery.sha(DATA/'config.json'), 'finevent_pid': pid}
 
 

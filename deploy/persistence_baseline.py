@@ -133,7 +133,8 @@ def original():
     # Verify historical acceptance at its own timestamp, not as fresh evidence today.
     calendar.validate_report(report, datetime.fromisoformat(report['finished_at']).timestamp())
     return report, {'id': calendar.PERSIST_ID, 'report_sha256': calendar.recovery.sha(directory/'report.json'),
-                    'state_sha256': calendar.recovery.sha(directory/'state.json')}
+                    'state_sha256': calendar.recovery.sha(directory/'state.json'),
+                    'boot_sha256': calendar.REVIEWED_BOOT_SHA256}
 
 
 def validate_current(report, current):
