@@ -4502,8 +4502,10 @@ for (const mobile of [false, true]) {
       await expect(panel).toContainText('确认时的信贷清单');
       await page.keyboard.press('Escape');
       await expect(evidence).toBeFocused();
+      await expect(panel).toBeHidden();
       const article = row.getByRole('link', { name: '报道 31' });
-      await article.scrollIntoViewIfNeeded();
+      // 弹层退场时遮罩仍可能拦截点击。等链接可点后再记录返回位置，避免重试滚动改变基准。
+      await article.click({ trial: true });
       const top = await article.evaluate((el) => el.getBoundingClientRect().top);
       const entry = await historyEntry(page);
       await article.click();
