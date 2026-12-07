@@ -75,7 +75,7 @@ sources:
   - docs/export-policy.md
 ```
 
-路径相对仓库根目录，指向精确文件。通过 MCP 写笔记时可传 `metadata.sources`。既有 README、AGENTS.md、DESIGN.md 仍在原处维护，笔记只保留必要背景和指针。
+路径相对仓库根目录，指向精确文件。通过 MCP 的 `write_note` 写决策时，使用顶层 `note_type: decision`，并在 `metadata` 中传入 `status` 和 `sources`。只填 `metadata.type` 会生成普通笔记，未批准提议可能混入现行检索。写后读回并核对类型、状态和来源。既有 README、AGENTS.md、DESIGN.md 仍在原处维护，笔记只保留必要背景和指针。
 
 两个只读辅助命令不调用模型，也不依赖 Basic Memory 运行时；需要已安装项目开发依赖：
 
