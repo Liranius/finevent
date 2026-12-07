@@ -21,7 +21,7 @@ pnpm knowledge:doctor
 
 在 Codex 中打开或重新开始本仓库的会话，信任项目配置，并在 `/hooks` 中审查和信任仓库的 SessionStart、PreCompact 命令。核对 `basic-memory` MCP 可用且收到 Basic Memory 启动上下文。当前已经开始的会话不会自动重新加载新增配置。子目录启动也受支持。
 
-TODO: 本次已验证真实 MCP、SessionStart 和 PreCompact 命令，仍需在新会话中确认客户端已信任并实际加载项目配置；取得这部分客户端验证后删除本项。
+2026-12-08 在项目会话中收到 SessionStart 上下文，使用项目 MCP 检索并读回既有笔记。客户端的 PreCompact 自动触发仍需在实际压缩时单独核对。
 
 ## worktree 绑定
 
@@ -82,16 +82,26 @@ sources:
 ```sh
 pnpm knowledge:check
 pnpm knowledge:check --since <任务开始或合并前的提交SHA>
+pnpm knowledge:check --all
 pnpm knowledge:find 超时 重试 --limit 5
+pnpm knowledge:find 超时 重试 --scope history
 ```
 
-`check` 默认检查当前暂存、未暂存和未跟踪变化；指定 `--since` 后再加入该提交到 HEAD 的差异。重命名包含旧、新路径，来源文件已不存在时也会提示。`candidates` 是需要判断的笔记，`unlinked` 是未建立来源关联的笔记；schema、历史 checkpoint 和已废止决策不作为当前知识维护对象。命令不会改写笔记、批准提议或记录“已审查”状态。
+`check` 默认检查暂存、未暂存和未跟踪变化，包含笔记自身的修改、重命名前后路径和缺失来源。`--since` 再加入给定提交到 HEAD 的差异。`--all` 与 `--since` 互斥，跳过 Git 差异筛选，列出全部非历史笔记。关联了仓库来源的进入 `candidates`，包括只依赖外部依据在内的无关联笔记进入 `unlinked`。schema 不参与检查，历史快照和已废止决策不进入维护候选。
 
-`find` 在当前仓库的知识 Markdown 中做 Unicode 字面包含匹配，多个参数按任一词命中，不解析全文检索的布尔语法。仅返回标题、标识、状态、来源和短摘录；选中候选后再用 MCP 或读取对应文件获取正文。它是有限检索回退，不能替代语义检索。
+`find` 按任一词做 Unicode 字面匹配。默认 `--scope current` 只查现行候选，`pending` 查未批准的决策和需核实的冲突项，`history` 查历史快照及废止项，`all` 按上述顺序分组，再按匹配分排序。MCP 结果需另行核实状态。读取短摘录后再核对原文和来源。
 
-两者默认每组返回 10 项，可用 `--limit`（1–50）和 `--offset` 分页，输出包含总数和下一页位置。未解析的笔记、非法来源或超过 256 KiB 的文件会进入 `warnings`，并使 `complete=false`。含本机路径、机器或会话字段、聊天链接的笔记也会报告警告，单测核对仓库中的笔记。没有候选也不代表所有知识都已核实：检查只覆盖指定变化范围与已记录的来源关系。
+获批的新决策通过正文关系 `- supersedes [[旧决策标题或 permalink]]` 指向已标为 `superseded` 的旧决策。用历史检索结果的 `replacedBy` 逐跳追溯。缺少后继、目标歧义、重复 permalink、多后继、状态冲突和循环均提示核对。提议不能替代现行决策。
+
+两者默认每组返回 10 项，用 `--limit`（1–50）和 `--offset` 分页，按各组 `nextOffset` 读完。解析错误、非法来源、超过 256 KiB 的文件、隐私信息和关系异常会进入 `warnings`。`complete=true` 仅表示扫描未报告告警。两个命令都不写笔记或推进复核基点。
 
 知识文件沿用现有格式检查、Git diff 和 PR 审查。当前规则变化时维护现行笔记或建立替代关系，checkpoint 保留当时状态；文档合并不等于方案批准。
+
+## 专项复核记录
+
+项目维护者按季度或在外部依据变化、发现遗漏时依照 [专项复核与清理](../.agents/skills/project-knowledge/SKILL.md#专项复核与清理) 执行。每次实际复核在这里按主题记录日期、上次基点、核实到的提交、依据和判断、修订与复验结果、未提交差异、遗留项及下次复查条件。
+
+首次或基点失效时从全库盘点开始。只推进已核实范围的基点，未读完、有未解告警或证据不足的范围保留原基点。当前尚未建立全库语义复核基点。
 
 ## 接入方式与版本
 

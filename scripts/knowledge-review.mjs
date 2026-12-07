@@ -8,6 +8,8 @@ import { validateNote } from './knowledge-privacy.mjs';
 const knowledgeDirectory = 'docs/knowledge';
 const snapshots = new Set(['coding_session', 'codex_session']);
 const retired = new Set(['superseded', 'rejected', 'archived']);
+const decisionStates = new Set(['open', 'accepted', 'superseded', 'rejected']);
+const scopes = ['current', 'pending', 'history'];
 const normalize = (text) => text.normalize('NFKC').toLowerCase();
 const scalar = (value) => (typeof value === 'string' ? value : '');
 
@@ -117,12 +119,125 @@ function readNotes(root) {
       warnings.push({ path, message: error.message });
     }
   }
+  reviewLifecycle(notes, warnings);
   return { notes, warnings };
+}
+
+// The project convention uses a Basic Memory relation, not a YAML status transition.
+function replacements(body) {
+  const targets = new Set();
+  let fence = '';
+  for (const line of body.split(/\r?\n/)) {
+    const marker = /^\s*(```+|~~~+)/.exec(line)?.[1];
+    if (fence) {
+      if (marker?.startsWith(fence) && line.trim() === marker) fence = '';
+      continue;
+    }
+    if (marker) {
+      fence = marker;
+      continue;
+    }
+    const match = /^\s*[-*]\s+supersedes\s+\[\[([^\]]+)\]\]/i.exec(line);
+    if (match) targets.add(match[1].split('|')[0].trim());
+    else if (/^\s*[-*]\s+supersedes\b/i.test(line)) targets.add('');
+  }
+  return [...targets];
+}
+
+function reviewLifecycle(notes, warnings) {
+  const identifiers = new Map();
+  const permalinks = new Map();
+  const previous = new Map();
+  const warn = (note, code, message) => {
+    warnings.push({ path: note.path, code, message });
+    if (note.scope === 'current') note.scope = 'pending';
+  };
+  for (const note of notes) {
+    note.scope = note.historical ? 'history' : 'current';
+    note.replacedBy = [];
+    if (note.type === 'decision') {
+      if (!decisionStates.has(note.status))
+        warn(
+          note,
+          'invalid-status',
+          'Expected decision status open, accepted, superseded or rejected',
+        );
+      if (note.status === 'open') note.scope = 'pending';
+    }
+    for (const key of new Set([note.title, note.permalink].filter(Boolean).map(normalize))) {
+      if (!identifiers.has(key)) identifiers.set(key, []);
+      identifiers.get(key).push(note);
+    }
+    if (!note.permalink) continue;
+    const key = normalize(note.permalink);
+    if (!permalinks.has(key)) permalinks.set(key, []);
+    permalinks.get(key).push(note);
+  }
+  for (const group of permalinks.values()) {
+    if (group.length > 1)
+      for (const note of group) warn(note, 'duplicate-permalink', 'Permalink is not unique');
+  }
+
+  const decisions = notes.filter((note) => note.type === 'decision');
+  for (const note of decisions) {
+    const targets = replacements(note.body);
+    if (!targets.length) continue;
+    if (targets.length > 1) {
+      warn(note, 'multiple-targets', 'Expected one prior decision per supersedes relation set');
+      continue;
+    }
+    const matches = identifiers.get(normalize(targets[0])) ?? [];
+    if (matches.length !== 1 || matches[0].type !== 'decision') {
+      warn(
+        note,
+        'invalid-target',
+        'Missing, ambiguous or non-decision supersedes target: ' + targets[0].slice(0, 120),
+      );
+      continue;
+    }
+    const prior = matches[0];
+    previous.set(note, prior);
+    if (!['accepted', 'superseded'].includes(note.status)) {
+      warn(note, 'unapproved-replacement', 'Only an approved decision can supersede another');
+      continue;
+    }
+    prior.replacedBy.push(note.path);
+    if (prior.status !== 'superseded') {
+      warn(prior, 'status-conflict', 'Replacement exists but prior status is not superseded');
+      warn(note, 'status-conflict', 'Check prior decision status: ' + prior.path);
+    }
+  }
+
+  for (const [successor, prior] of previous) {
+    if (prior.replacedBy.length > 1 && prior.replacedBy.includes(successor.path))
+      warn(successor, 'multiple-successors', 'Another decision also supersedes ' + prior.path);
+  }
+  const visited = new Set();
+  for (const note of decisions) {
+    if (note.status === 'superseded' && !note.replacedBy.length)
+      warn(note, 'missing-successor', 'No approved successor points to this superseded decision');
+    if (note.replacedBy.length > 1)
+      warn(note, 'multiple-successors', 'Multiple successors require scope review');
+    const chain = new Set();
+    let cursor = note;
+    while (cursor && !visited.has(cursor)) {
+      visited.add(cursor);
+      chain.add(cursor);
+      cursor = previous.get(cursor);
+    }
+    if (chain.has(cursor)) warn(cursor, 'cycle', 'Cycle in supersedes relations');
+  }
 }
 
 function metadata(note) {
   const { body: _body, ...fields } = note;
-  return { ...fields, sources: fields.sources.slice(0, 8), sourceCount: fields.sources.length };
+  return {
+    ...fields,
+    replacedBy: fields.replacedBy.slice(0, 8),
+    replacementCount: fields.replacedBy.length,
+    sources: fields.sources.slice(0, 8),
+    sourceCount: fields.sources.length,
+  };
 }
 
 function page(items, limit, offset) {
@@ -172,11 +287,19 @@ function changesSince(root, base) {
   return { paths: [...changed].sort(), renames };
 }
 
-export function checkKnowledge(cwd, { since = 'HEAD', limit = 10, offset = 0 } = {}) {
+export function checkKnowledge(cwd, { since, all = false, limit = 10, offset = 0 } = {}) {
   bounds(limit, offset);
+  if (all && since !== undefined) throw new Error('Choose --all or --since, not both');
   const root = rootOf(cwd);
-  const base = git(root, ['rev-parse', '--verify', '--end-of-options', `${since}^{commit}`]).trim();
-  const changes = changesSince(root, base);
+  const base = all
+    ? null
+    : git(root, [
+        'rev-parse',
+        '--verify',
+        '--end-of-options',
+        `${since ?? 'HEAD'}^{commit}`,
+      ]).trim();
+  const changes = all ? { paths: [], renames: [] } : changesSince(root, base);
   const changed = new Set(changes.paths);
   const { notes, warnings } = readNotes(root);
   const candidates = [],
@@ -188,7 +311,7 @@ export function checkKnowledge(cwd, { since = 'HEAD', limit = 10, offset = 0 } =
     }
     const changedSources = note.sources.filter((path) => changed.has(path));
     const missingSources = note.sources.filter((path) => !existsSync(join(root, path)));
-    if (changedSources.length || missingSources.length)
+    if (all || changedSources.length || missingSources.length || changed.has(note.path))
       candidates.push({
         ...metadata(note),
         changedSources: changedSources.slice(0, 20),
@@ -200,8 +323,9 @@ export function checkKnowledge(cwd, { since = 'HEAD', limit = 10, offset = 0 } =
   return {
     root,
     base,
-    scope:
-      'base..HEAD plus staged, unstaged and untracked changes; missing source paths are also reported',
+    scope: all
+      ? 'All non-historical notes, split between candidates and unlinked; no Git diff'
+      : 'base..HEAD plus staged, unstaged and untracked changes; missing source paths are also reported',
     advisory:
       'Candidates require semantic review. No notes or review markers were written. Zero candidates does not prove all knowledge is current.',
     changedFiles: page(changes.paths, limit, offset),
@@ -214,8 +338,10 @@ export function checkKnowledge(cwd, { since = 'HEAD', limit = 10, offset = 0 } =
   };
 }
 
-export function findKnowledge(cwd, terms, { limit = 10, offset = 0 } = {}) {
+export function findKnowledge(cwd, terms, { scope = 'current', limit = 10, offset = 0 } = {}) {
   bounds(limit, offset);
+  if (scope !== 'all' && !scopes.includes(scope))
+    throw new Error('scope must be current, pending, history or all');
   const queries = [...new Set(terms.map((term) => normalize(term.trim())).filter(Boolean))];
   if (!queries.length || queries.length > 8 || queries.some((term) => term.length > 100))
     throw new Error('Supply 1..8 literal terms, each at most 100 characters');
@@ -223,6 +349,7 @@ export function findKnowledge(cwd, terms, { limit = 10, offset = 0 } = {}) {
     { notes, warnings } = readNotes(root);
   const matches = [];
   for (const note of notes) {
+    if (scope !== 'all' && note.scope !== scope) continue;
     const title = normalize(note.title),
       permalink = normalize(note.permalink),
       body = normalize(note.body);
@@ -247,13 +374,14 @@ export function findKnowledge(cwd, terms, { limit = 10, offset = 0 } = {}) {
   }
   matches.sort(
     (a, b) =>
+      scopes.indexOf(a.scope) - scopes.indexOf(b.scope) ||
       b.score - a.score ||
-      Number(a.historical) - Number(b.historical) ||
       a.path.localeCompare(b.path),
   );
   return {
     root,
     terms: queries,
+    scope,
     mode: 'literal substring; any term; repository files only, no semantic expansion',
     matches: page(matches, limit, offset),
     complete: warnings.length === 0,
@@ -267,18 +395,21 @@ export function main(args = process.argv.slice(2), cwd = process.cwd()) {
     allowPositionals: true,
     options: {
       since: { type: 'string' },
+      all: { type: 'boolean' },
+      scope: { type: 'string' },
       limit: { type: 'string', default: '10' },
       offset: { type: 'string', default: '0' },
     },
   });
   const [command, ...terms] = positionals;
-  if (command === 'staged' && terms.length === 0) return checkStagedNotes(cwd);
+  if (command === 'staged' && args.length === 1) return checkStagedNotes(cwd);
   const options = { limit: Number(values.limit), offset: Number(values.offset) };
-  if (command === 'check' && terms.length === 0)
-    return checkKnowledge(cwd, { ...options, since: values.since ?? 'HEAD' });
-  if (command === 'find' && values.since === undefined) return findKnowledge(cwd, terms, options);
+  if (command === 'check' && terms.length === 0 && values.scope === undefined)
+    return checkKnowledge(cwd, { ...options, since: values.since, all: values.all });
+  if (command === 'find' && values.since === undefined && !values.all)
+    return findKnowledge(cwd, terms, { ...options, scope: values.scope });
   throw new Error(
-    'Usage: knowledge-review.mjs staged | check [--since <commit>] [--limit 10] [--offset 0] | find <literal terms...> [--limit 10] [--offset 0]',
+    'Usage: knowledge-review.mjs staged | check [--all | --since <commit>] | find <literal terms...> [--scope current|pending|history|all] (both accept --limit 10 --offset 0)',
   );
 }
 

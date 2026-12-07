@@ -22,14 +22,18 @@ type Note = {
   title: string;
   path: string;
   status: string;
+  scope: string;
+  replacedBy: string[];
   historical: boolean;
   excerpt: string;
   missingSources: string[];
 };
-type Options = { since?: string; limit?: number; offset?: number };
+type Options = { since?: string; all?: boolean; scope?: string; limit?: number; offset?: number };
 const script = fileURLToPath(new URL('../scripts/knowledge-review.mjs', import.meta.url));
 function invoke(root: string, command: string, terms: string[], options: Options) {
-  const args = Object.entries(options).flatMap(([key, value]) => [`--${key}`, String(value)]);
+  const args = Object.entries(options).flatMap(([key, value]) =>
+    value === true ? [`--${key}`] : [`--${key}`, String(value)],
+  );
   return JSON.parse(
     execFileSync(process.execPath, [script, command, ...terms, ...args], {
       cwd: root,
@@ -43,7 +47,7 @@ function checkKnowledge(root: string, options: Options = {}) {
     candidates: Page<Note>;
     renames: Page<{ from: string; to: string }>;
     unlinked: Page<Note>;
-    warnings: Page<{ message: string }>;
+    warnings: Page<{ code?: string; message: string }>;
     complete: boolean;
     historicalSkipped: number;
   };
@@ -93,6 +97,13 @@ function commit(root: string) {
   git(root, ['add', '.']);
   git(root, ['commit', '-m', 'Fixture state']);
   return git(root, ['rev-parse', 'HEAD']);
+}
+function decision(root: string, name: string, status: string, body: string, id = name) {
+  put(
+    root,
+    `docs/knowledge/${name}.md`,
+    `---\ntitle: ${name}\ntype: decision\nstatus: ${status}\npermalink: rules/${id}\n---\n${body}\n`,
+  );
 }
 function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'knowledge-review-')));
@@ -151,6 +162,40 @@ describe('knowledge impact checks', () => {
     expect(checkKnowledge(root).candidates.total).toBe(0);
     expect(checkKnowledge(root, { since: baseline }).candidates.items[0]?.title).toBe('等待');
     expect(() => checkKnowledge(root, { since: 'missing-ref' })).toThrow(/rev-parse/);
+  });
+
+  it('includes unchanged and external-only notes in a paged, read-only full review', () => {
+    const root = fixture();
+    note(root, '内部', ['src/等待 policy.mjs']);
+    note(root, '供应商', ['src/等待 policy.mjs'], '', 'See https://example.org/policy');
+    decision(root, '仅外部', 'accepted', 'See https://example.org/policy');
+    decision(root, '被否决', 'rejected', 'Past proposal');
+    commit(root);
+    expect(checkKnowledge(root).candidates.total).toBe(0);
+    const first = checkKnowledge(root, { all: true, limit: 1 });
+    const next = checkKnowledge(root, { all: true, limit: 1, offset: 1 });
+    expect(first.candidates.total).toBe(2);
+    expect(first.candidates.nextOffset).toBe(1);
+    expect(next.candidates.items[0]?.path).not.toBe(first.candidates.items[0]?.path);
+    expect(first.unlinked.items[0]?.title).toBe('仅外部');
+    expect(first.historicalSkipped).toBe(1);
+    expect(first.complete).toBe(true);
+    expect(git(root, ['status', '--porcelain'])).toBe('');
+    expect(() => checkKnowledge(root, { all: true, since: 'HEAD' })).toThrow(/Choose/);
+  });
+
+  it('recovers a missed source change across commits and includes note-only edits', () => {
+    const root = fixture();
+    note(root, '策略', ['src/等待 policy.mjs']);
+    const baseline = commit(root);
+    put(root, 'src/等待 policy.mjs', 'new');
+    commit(root);
+    put(root, 'src/unrelated.mjs', 'other');
+    commit(root);
+    expect(checkKnowledge(root, { since: 'HEAD~1' }).candidates.total).toBe(0);
+    expect(checkKnowledge(root, { since: baseline }).candidates.items[0]?.title).toBe('策略');
+    note(root, '策略', ['src/等待 policy.mjs'], '', 'Changed observation');
+    expect(checkKnowledge(root).candidates.total).toBe(1);
   });
 
   it('reports both old and new source paths on rename', () => {
@@ -371,11 +416,88 @@ describe('bounded local retrieval fallback', () => {
       '---\ntitle: 未批准提议\ntype: decision\nstatus: open\n---\n建议增加自动重试，尚未批准。',
     );
     put(root, 'ignored/unrelated.md', '超时 重试');
-    const result = findKnowledge(join(root, 'src'), ['超时', '重试']);
+    const result = findKnowledge(join(root, 'src'), ['超时', '重试'], { scope: 'all' });
     expect(result.matches.total).toBe(2);
     expect(result.matches.items.find((entry) => entry.title === '未批准提议')?.status).toBe('open');
     expect(result.matches.items.every((entry) => entry.excerpt.length <= 180)).toBe(true);
     expect(result.root).toBe(root);
+  });
+
+  it('keeps exact old titles and proposals out of default results and traces successive decisions', () => {
+    const root = fixture();
+    decision(root, '超时', 'superseded', '30 秒');
+    decision(root, '中间版', 'superseded', '- supersedes [[超时]]');
+    decision(root, '当前规则', 'accepted', '超时 45 秒，零重试\n- supersedes [[rules/中间版]]');
+    decision(root, '超时提议', 'open', '60 秒');
+    commit(root);
+    const current = findKnowledge(root, ['超时']);
+    expect(current.matches.items.map((n) => n.title)).toEqual(['当前规则']);
+    expect(current.warnings.total).toBe(0);
+    expect(findKnowledge(root, ['超时'], { scope: 'pending' }).matches.items[0]?.title).toBe(
+      '超时提议',
+    );
+    const history = findKnowledge(root, ['超时'], { scope: 'history' });
+    expect(history.matches.items[0]?.replacedBy).toEqual(['docs/knowledge/中间版.md']);
+    const all = findKnowledge(root, ['超时'], { scope: 'all', limit: 2 });
+    expect(all.matches.items.map((n) => n.scope)).toEqual(['current', 'pending']);
+    expect(() => findKnowledge(root, ['超时'], { scope: 'latest' })).toThrow(/scope must/);
+    expect(git(root, ['status', '--porcelain'])).toBe('');
+  });
+
+  it('reports malformed or ambiguous lifecycles without applying an unapproved proposal', () => {
+    const root = fixture();
+    decision(root, '原规则', 'accepted', '继续适用');
+    decision(root, '提议', 'open', '- supersedes [[原规则]]');
+    decision(root, '旧版', 'superseded', '缺少后继');
+    decision(root, '断链', 'accepted', '- supersedes [[不存在]]');
+    decision(root, '循环甲', 'superseded', '- supersedes [[循环乙]]');
+    decision(root, '循环乙', 'superseded', '- supersedes [[循环甲]]');
+    decision(root, '未知状态', 'archived', '旧记录');
+    decision(root, '甲', 'accepted', '重复', 'id');
+    decision(root, '乙', 'accepted', '重复', 'ID');
+    decision(root, '歧义', 'accepted', '- supersedes [[rules/id]]');
+    const result = checkKnowledge(root, { all: true, limit: 50 });
+    expect(result.complete).toBe(false);
+    expect(result.warnings.items.map((w) => w.code).sort()).toEqual([
+      'cycle',
+      'duplicate-permalink',
+      'duplicate-permalink',
+      'invalid-status',
+      'invalid-target',
+      'invalid-target',
+      'missing-successor',
+      'unapproved-replacement',
+    ]);
+    expect(findKnowledge(root, ['继续适用']).matches.items[0]?.replacedBy).toEqual([]);
+    expect(findKnowledge(root, ['断链', '重复', '未知状态']).matches.total).toBe(0);
+  });
+
+  it('flags conflicting accepted states and ignores example relations and non-decision statuses', () => {
+    const root = fixture();
+    decision(root, '旧', 'accepted', '旧规则');
+    decision(root, '新', 'accepted', '- supersedes [[旧]]');
+    decision(root, '示例', 'accepted', '~~~md\n- supersedes [[不存在]]\n~~~');
+    put(root, 'docs/knowledge/task.md', '---\ntype: task\nstatus: active\n---\nWork');
+    const result = checkKnowledge(root, { all: true });
+    expect(result.warnings.items.map((w) => w.code)).toEqual([
+      'status-conflict',
+      'status-conflict',
+    ]);
+    expect(findKnowledge(root, ['旧规则']).matches.total).toBe(0);
+    expect(findKnowledge(root, ['示例']).matches.total).toBe(1);
+  });
+
+  it('keeps competing successors pending until the ambiguous link is resolved', () => {
+    const root = fixture();
+    decision(root, '旧版', 'superseded', '原规则');
+    decision(root, '甲', 'accepted', '新版 A\n- supersedes [[旧版]]');
+    decision(root, '乙', 'accepted', '新版 B\n- supersedes [[旧版]]');
+    expect(findKnowledge(root, ['新版']).matches.total).toBe(0);
+    expect(findKnowledge(root, ['新版'], { scope: 'pending' }).matches.total).toBe(2);
+    decision(root, '乙', 'rejected', '新版 B');
+    const resolved = findKnowledge(root, ['新版']);
+    expect(resolved.matches.items.map((n) => n.title)).toEqual(['甲']);
+    expect(resolved.warnings.total).toBe(0);
   });
 
   it('paginates metadata without returning full note bodies', () => {
@@ -401,7 +523,8 @@ describe('bounded local retrieval fallback', () => {
       '---\ntitle: Snapshot\ntype: coding_session\npermalink: test/checkpoint\n---\nOriginal state',
     );
     const before = readFileSync(join(root, 'docs/knowledge/snapshot.md'), 'utf8');
-    const result = findKnowledge(root, ['test/checkpoint']);
+    expect(findKnowledge(root, ['test/checkpoint']).matches.total).toBe(0);
+    const result = findKnowledge(root, ['test/checkpoint'], { scope: 'history' });
     expect(result.matches.items[0]?.historical).toBe(true);
     expect(readFileSync(join(root, 'docs/knowledge/snapshot.md'), 'utf8')).toBe(before);
   });
