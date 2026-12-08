@@ -177,14 +177,21 @@ test('事件关联：核对、双向详情、筛选保留、解除与窄屏键�
   await add.click();
   await expect(picker.getByRole('searchbox')).toBeVisible();
   await picker.getByLabel('事件开始范围', { exact: true }).fill('2026-11-01');
-  await picker.getByLabel('事件结束范围', { exact: true }).fill('2026-11-10');
+  const endDate = picker.getByLabel('事件结束范围', { exact: true });
+  await endDate.fill('2026-11-10');
   await expect.poll(() => state.searches.at(-1)?.get('to')).toBe('2026-11-10');
-  await picker.getByLabel('事件结束范围', { exact: true }).fill('2026-11-31');
+  const validSearchCount = state.searches.length;
+  await endDate.fill('2026-11-31');
   await expect(picker.getByRole('alert')).toContainText('YYYY-MM-DD');
-  await picker.getByLabel('选择事件结束范围').fill('2026-10-31');
-  await expect(picker.getByRole('alert')).toContainText('结束日期');
+  const endPicker = picker.getByLabel('选择事件结束范围');
+  await endPicker.fill('2026-10-31');
+  // 旧客户端监听 change。WebKit 将日期控件作为文本输入时，失焦才会提交。
+  await endPicker.blur();
+  await expect(endDate).toHaveValue('2026-10-31');
+  await expect(picker.getByRole('alert')).toContainText('结束日期应在开始日期当天或之后');
+  expect(state.searches).toHaveLength(validSearchCount);
   expect(state.searches.at(-1)?.get('to')).toBe('2026-11-10');
-  await picker.getByLabel('事件结束范围', { exact: true }).fill('2026-11-10');
+  await endDate.fill('2026-11-10');
   await picker.getByLabel('事件标题或基金代码').fill('无匹配');
   await picker.getByRole('searchbox').press('Enter');
   await expect(picker.getByText('此范围没有匹配事件，请调整日期或关键词。')).toBeVisible();
