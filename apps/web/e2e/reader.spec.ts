@@ -677,10 +677,14 @@ for (const [title, controls] of [
       const tabs = page.getByRole('tablist', { name: '日历视图' });
       const first = tabs.getByRole('tab', { name: '事件' });
       const second = tabs.getByRole('tab', { name: '月历' });
-      if (!mobile) {
-        await second.press('ArrowLeft');
-        await expect(first).toBeFocused();
-      }
+      const selectEventList = {
+        keyboard: async () => {
+          await second.press('ArrowLeft');
+          await expect(first).toBeFocused();
+        },
+        touch: () => expect(first).toHaveAttribute('aria-selected', 'true'),
+      }[mode];
+      await selectEventList();
       await expect(list.getByRole('heading')).toHaveText(['2026-11-29', '2026-11-28']);
       const headings = await list
         .getByRole('heading')
@@ -694,11 +698,16 @@ for (const [title, controls] of [
             return { left: text.left - row.left, right: row.right - text.right };
           }),
         );
-      if (!mobile) expect(headings[0].left).toBeCloseTo(headings[1].left, 0);
-      for (const date of headings) {
-        if (mobile) expect(date.left).toBeCloseTo(date.right, 0);
-        else expect(date.left).toBeLessThan(date.right);
-      }
+      const checkDates = {
+        keyboard: () => {
+          expect(headings[0].left).toBeCloseTo(headings[1].left, 0);
+          for (const date of headings) expect(date.left).toBeLessThan(date.right);
+        },
+        touch: () => {
+          for (const date of headings) expect(date.left).toBeCloseTo(date.right, 0);
+        },
+      }[mode];
+      checkDates();
       const today = list.getByRole('region', { name: '2026-11-28 事件' });
       await expect(today.locator('a strong')).toHaveText(['晚间发布', '上午发布', '仅日期的事件']);
       const importantEvent = /重要\s*晚间发布/;
@@ -732,33 +741,43 @@ for (const [title, controls] of [
       await expect(close).toBeVisible();
       await close.click();
 
-      const changeView = async (from: number, to: number) => {
-        const pane = from > to ? list : month;
+      const changeView = async (
+        pane: Locator,
+        current: Locator,
+        target: Locator,
+        from: number,
+        to: number,
+      ) => {
         await expect(pane).toBeInViewport({ ratio: 0.99 });
         const bounds = (await pane.boundingBox())!;
         const y = bounds.y + Math.min(140, bounds.height / 2);
-        if (!mobile) {
-          await page.mouse.move(left.x + left.width, y);
-          await page.mouse.wheel(0, 60);
-          await expect(from > to ? first : second).toHaveAttribute('aria-selected', 'true');
-          await page.mouse.wheel(from - to, 2);
-          await expect(from > to ? first : second).toHaveAttribute('aria-selected', 'true');
-          await (from > to ? second : first).click();
-          return;
-        }
-        const cdp = await page.context().newCDPSession(page);
-        await cdp.send('Input.dispatchTouchEvent', {
-          type: 'touchStart',
-          touchPoints: [{ x: from, y }],
-        });
-        for (let i = 1; i <= 8; i++)
-          await cdp.send('Input.dispatchTouchEvent', {
-            type: 'touchMove',
-            touchPoints: [{ x: from + ((to - from) * i) / 8, y }],
-          });
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        const switchTab = {
+          keyboard: async () => {
+            await page.mouse.move(left.x + left.width, y);
+            await page.mouse.wheel(0, 60);
+            await expect(current).toHaveAttribute('aria-selected', 'true');
+            await page.mouse.wheel(from - to, 2);
+            await expect(current).toHaveAttribute('aria-selected', 'true');
+            await target.click();
+          },
+          touch: async () => {
+            const cdp = await page.context().newCDPSession(page);
+            await cdp.send('Input.dispatchTouchEvent', {
+              type: 'touchStart',
+              touchPoints: [{ x: from, y }],
+            });
+            for (let i = 1; i <= 8; i++)
+              await cdp.send('Input.dispatchTouchEvent', {
+                type: 'touchMove',
+                touchPoints: [{ x: from + ((to - from) * i) / 8, y }],
+              });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await cdp.detach();
+          },
+        }[mode];
+        await switchTab();
       };
-      await changeView(330, 55);
+      await changeView(list, first, second, 330, 55);
       await expect(second).toHaveAttribute('aria-selected', 'true');
       await page.getByRole('button', { name: '今天', exact: true }).click();
       await expect(month.getByRole('group', { name: '月历选日' })).toBeInViewport({ ratio: 0.99 });
@@ -815,30 +834,39 @@ for (const [title, controls] of [
       await expect(dayEditor).toBeHidden();
       await expect(dayMore).toBeFocused();
       await expect(busyDay).toHaveAttribute('aria-pressed', 'true');
-      if (mobile) {
-        await dayRow.tap();
-        const toolbarEdit = page.getByRole('banner').getByRole('button', { name: '编辑事件' });
-        await expect(toolbarEdit.locator(pencil)).toBeVisible();
-        await toolbarEdit.tap();
-        await expect(dayEditor.getByRole('textbox', { name: '事件名称' })).toHaveValue('上午发布');
-        await page.goBack();
-        await expect(toolbarEdit).toBeFocused();
-        await page.goBack();
-        await expect(dayRow).toBeFocused();
-      }
-      await changeView(55, 330);
+      const returnToList = {
+        keyboard: () => changeView(month, second, first, 55, 330),
+        touch: async () => {
+          await dayRow.tap();
+          const toolbarEdit = page.getByRole('banner').getByRole('button', { name: '编辑事件' });
+          await expect(toolbarEdit.locator(pencil)).toBeVisible();
+          await toolbarEdit.tap();
+          await expect(dayEditor.getByRole('textbox', { name: '事件名称' })).toHaveValue(
+            '上午发布',
+          );
+          await page.goBack();
+          await expect(toolbarEdit).toBeFocused();
+          await page.goBack();
+          await expect(dayRow).toBeFocused();
+          await changeView(month, second, first, 55, 330);
+        },
+      }[mode];
+      await returnToList();
       await expect(first).toHaveAttribute('aria-selected', 'true');
       await expect(list.getByRole('button', { name: '更多操作 · 官方公告' })).toHaveCount(0);
       const more = list.getByRole('button', { name: '更多操作 · 上午发布' });
       await activate(more);
       const edit = page.getByRole('menuitem', { name: '编辑' });
       await expect(edit.locator(pencil)).toBeVisible();
-      if (mobile) await edit.tap();
-      else {
-        await page.keyboard.press('ArrowDown');
-        await expect(edit).toBeFocused();
-        await page.keyboard.press('Enter');
-      }
+      const editFromMenu = {
+        keyboard: async () => {
+          await page.keyboard.press('ArrowDown');
+          await expect(edit).toBeFocused();
+          await page.keyboard.press('Enter');
+        },
+        touch: () => edit.tap(),
+      }[mode];
+      await editFromMenu();
       const editor = page.getByRole('dialog', { name: '编辑事件' });
       const title = editor.getByRole('textbox', { name: '事件名称' });
       await expect(title).toHaveValue('上午发布');
@@ -1325,8 +1353,11 @@ for (const [title, controls] of [
           page.getByRole('main').getByText(label, { exact: true }).filter({ visible: true }),
         ).toHaveCount(1);
         const breadcrumb = page.getByRole('navigation', { name: '面包屑' });
-        if (mobile) await expect(breadcrumb).toBeHidden();
-        else await expect(breadcrumb.getByRole('heading', { name: label })).toBeVisible();
+        const checkBreadcrumb = {
+          keyboard: () => expect(breadcrumb.getByRole('heading', { name: label })).toBeVisible(),
+          touch: () => expect(breadcrumb).toBeHidden(),
+        }[mode];
+        await checkBreadcrumb();
         await expect(page.getByRole('alert')).toContainText('暂时无法读取记录');
         await page.getByRole('button', { name: '重试' }).press('Enter');
         await expect(
@@ -2134,24 +2165,28 @@ for (const [title, controls] of [
           );
         }),
       ).toBe(true);
-      if (mobile) {
-        await row.scrollIntoViewIfNeeded();
-        const rect = (await row.boundingBox())!;
-        const touch = await page.context().newCDPSession(page);
-        await touch.send('Input.dispatchTouchEvent', {
-          type: 'touchStart',
-          touchPoints: [{ x: rect.x + 2, y: rect.y + rect.height / 2 }],
-        });
-        await expect(row).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-        await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
-        await touch.detach();
-        await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-        await expect(row).toHaveAttribute('aria-expanded', 'false');
-      } else {
-        await page.getByRole('button', { name: '刷新状态' }).focus();
-        await page.keyboard.press('Tab');
-        await expect(row).toBeFocused();
-      }
+      const checkRowFeedback = {
+        keyboard: async () => {
+          await page.getByRole('button', { name: '刷新状态' }).focus();
+          await page.keyboard.press('Tab');
+          await expect(row).toBeFocused();
+        },
+        touch: async () => {
+          await row.scrollIntoViewIfNeeded();
+          const rect = (await row.boundingBox())!;
+          const touch = await page.context().newCDPSession(page);
+          await touch.send('Input.dispatchTouchEvent', {
+            type: 'touchStart',
+            touchPoints: [{ x: rect.x + 2, y: rect.y + rect.height / 2 }],
+          });
+          await expect(row).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+          await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+          await touch.detach();
+          await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+          await expect(row).toHaveAttribute('aria-expanded', 'false');
+        },
+      }[mode];
+      await checkRowFeedback();
       await activate(row);
       await expect(page.getByRole('term').filter({ hasText: '失败后首次成功' })).toBeVisible();
       const second = page.getByRole('button', { name: /^V2EX/ });
@@ -2377,11 +2412,14 @@ for (const [title, controls] of [
         'textContent',
         '[GLOBAL_FILTER]\n广告\n\n[WORD_GROUPS]\n央行\n降息\n\n+芯片\n出口\n产能',
       );
-      if (mobile) await help.tap();
-      else {
-        await help.press('Space');
-        await expect(help).toBeFocused();
-      }
+      const collapseHelp = {
+        keyboard: async () => {
+          await help.press('Space');
+          await expect(help).toBeFocused();
+        },
+        touch: () => help.tap(),
+      }[mode];
+      await collapseHelp();
       await expect(help).toHaveAttribute('aria-expanded', 'false');
       await expect(words).toHaveValue('利率\n银行');
       settings.keyword_revision = 'd'.repeat(64);
@@ -2840,23 +2878,26 @@ for (const [title, controls] of [
       await page.getByRole('link', { name: /报道 30\b/ }).scrollIntoViewIfNeeded();
       await row.scrollIntoViewIfNeeded();
       const top = await row.evaluate((el) => el.getBoundingClientRect().top);
-      if (mobile) await activate(nav.getByRole('button', { name: '设置' }));
-      else {
-        await account.press('Enter');
-        await expect(page.getByRole('menu', { name: '账户' })).toBeVisible();
-        await expect(
-          page.getByRole('menuitem', { name: '设置' }).locator('i[aria-hidden="true"]'),
-        ).toBeVisible();
-        const logoutItem = page.getByRole('menuitem', { name: '退出登录' });
-        await expect(logoutItem.locator('i[aria-hidden="true"]')).toBeVisible();
-        await expect(logoutItem).toHaveCSS('color', await paletteColor(page, 'light', 'danger'));
-        await page.keyboard.press('/');
-        await expect(page).toHaveURL(/\/news$/);
-        await page.keyboard.press('ArrowDown');
-        await page.keyboard.press('Escape');
-        await expect(account).toBeFocused();
-        await menuItem('设置');
-      }
+      const openSettings = {
+        keyboard: async () => {
+          await account.press('Enter');
+          await expect(page.getByRole('menu', { name: '账户' })).toBeVisible();
+          await expect(
+            page.getByRole('menuitem', { name: '设置' }).locator('i[aria-hidden="true"]'),
+          ).toBeVisible();
+          const logoutItem = page.getByRole('menuitem', { name: '退出登录' });
+          await expect(logoutItem.locator('i[aria-hidden="true"]')).toBeVisible();
+          await expect(logoutItem).toHaveCSS('color', await paletteColor(page, 'light', 'danger'));
+          await page.keyboard.press('/');
+          await expect(page).toHaveURL(/\/news$/);
+          await page.keyboard.press('ArrowDown');
+          await page.keyboard.press('Escape');
+          await expect(account).toBeFocused();
+          await menuItem('设置');
+        },
+        touch: () => nav.getByRole('button', { name: '设置' }).tap(),
+      }[mode];
+      await openSettings();
       const devices = page.getByRole('link', { name: '通知设备管理' });
       await page.route('**/api/v1/status', (r) =>
         r.fulfill({ json: { devices: [], vapid_public_key: '' } }),
@@ -2868,13 +2909,17 @@ for (const [title, controls] of [
       const entry = page.getByRole('link', { name: '阅读与外观' });
       await expect(entry).toBeInViewport();
       const indexHeading = page.getByRole('heading', { level: 1, name: '设置', exact: true });
-      if (mobile) {
-        await expect(indexHeading).toBeHidden();
-        await expect(nav.getByRole('button', { name: '设置' })).toHaveAttribute(
-          'aria-current',
-          'page',
-        );
-      } else await expect(indexHeading).toBeVisible();
+      const checkSettingsTitle = {
+        keyboard: () => expect(indexHeading).toBeVisible(),
+        touch: async () => {
+          await expect(indexHeading).toBeHidden();
+          await expect(nav.getByRole('button', { name: '设置' })).toHaveAttribute(
+            'aria-current',
+            'page',
+          );
+        },
+      }[mode];
+      await checkSettingsTitle();
       const readingCard = page
         .getByRole('region', { name: '阅读', exact: true })
         .locator('.var-card__floater');
@@ -2883,30 +2928,34 @@ for (const [title, controls] of [
         await paletteColor(page, 'light', 'surface-container-highest'),
       );
       const entryTop = await entry.evaluate((el) => el.getBoundingClientRect().top);
-      if (mobile) {
-        const logout = page.getByRole('button', { name: '退出登录' });
-        const title = entry.getByText('阅读与外观', { exact: true });
-        const logoutTitle = logout.getByText('退出登录', { exact: true });
-        const [readingText, exitText] = await Promise.all([
-          title.boundingBox(),
-          logoutTitle.boundingBox(),
-        ]);
-        expect(exitText!.x).toBeCloseTo(readingText!.x);
-        await expect(logoutTitle).toHaveCSS(
-          'font-size',
-          await title.evaluate((el) => getComputedStyle(el).fontSize),
-        );
-        await expect(title).toHaveCSS('font-weight', '700');
-        await expect(logoutTitle).toHaveCSS('font-weight', '700');
-        const card = (await readingCard.boundingBox())!;
-        await page.touchscreen.tap(card.x + card.width - 4, card.y + card.height / 2);
-      } else await activate(entry);
+      const openAppearance = {
+        keyboard: () => entry.press('Enter'),
+        touch: async () => {
+          const logout = page.getByRole('button', { name: '退出登录' });
+          const title = entry.getByText('阅读与外观', { exact: true });
+          const logoutTitle = logout.getByText('退出登录', { exact: true });
+          const [readingText, exitText] = await Promise.all([
+            title.boundingBox(),
+            logoutTitle.boundingBox(),
+          ]);
+          expect(exitText!.x).toBeCloseTo(readingText!.x);
+          await expect(logoutTitle).toHaveCSS(
+            'font-size',
+            await title.evaluate((el) => getComputedStyle(el).fontSize),
+          );
+          await expect(title).toHaveCSS('font-weight', '700');
+          await expect(logoutTitle).toHaveCSS('font-weight', '700');
+          const card = (await readingCard.boundingBox())!;
+          await page.touchscreen.tap(card.x + card.width - 4, card.y + card.height / 2);
+        },
+      }[mode];
+      await openAppearance();
       await expect(page).toHaveURL(/\/settings\/appearance$/);
       await expect(page.getByRole('heading', { level: 1, name: '阅读与外观' })).toBeFocused();
       await expect(
         page.getByRole('main').getByText('阅读与外观', { exact: true }).filter({ visible: true }),
       ).toHaveCount(1);
-      if (mobile) await expect(nav).toBeHidden();
+      await expect(nav).toBeVisible({ visible: !mobile });
       const sample = page.getByRole('figure', { name: '正文预览' }).getByRole('paragraph');
       await expect(sample).toHaveCSS('font-size', '15px');
       await expect(page.getByRole('radio', { name: '跟随系统' })).toBeChecked();
@@ -2917,32 +2966,36 @@ for (const [title, controls] of [
       await expect(html).toHaveCSS('color-scheme', 'light');
       const slider = page.getByRole('slider', { name: '字号' });
       await expect(slider).toHaveAttribute('aria-valuetext', '标准');
-      if (mobile) {
-        const track = (await slider.locator('..').boundingBox())!;
-        expect(track.height).toBeGreaterThanOrEqual(44);
-        await page.touchscreen.tap(track.x + (track.width * 2) / 3, track.y + track.height / 2);
-        const fontButton = page.getByRole('radio', { name: '宋体' });
-        const bounds = (await fontButton.boundingBox())!;
-        expect(bounds.width).toBeGreaterThanOrEqual(44);
-        expect(bounds.height).toBeLessThan(36);
-        await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y - 6);
-      } else {
-        await page.keyboard.press('Tab');
-        await expect(page.getByRole('radio', { name: '夜间' })).toBeFocused();
-        await page.keyboard.press('Tab');
-        await expect(slider).toBeFocused();
-        await slider.press('Home');
-        await expect(sample).toHaveCSS('font-size', '14px');
-        const thumb = (await slider.boundingBox())!;
-        const track = (await slider.locator('..').boundingBox())!;
-        await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
-        await page.mouse.down();
-        await page.mouse.move(track.x + track.width, track.y + track.height / 2, { steps: 6 });
-        await expect(sample).toHaveCSS('font-size', '22px');
-        await page.mouse.up();
-        await slider.press('ArrowLeft');
-        await activate(page.getByRole('radio', { name: '宋体' }));
-      }
+      const adjustTypography = {
+        keyboard: async () => {
+          await page.keyboard.press('Tab');
+          await expect(page.getByRole('radio', { name: '夜间' })).toBeFocused();
+          await page.keyboard.press('Tab');
+          await expect(slider).toBeFocused();
+          await slider.press('Home');
+          await expect(sample).toHaveCSS('font-size', '14px');
+          const thumb = (await slider.boundingBox())!;
+          const track = (await slider.locator('..').boundingBox())!;
+          await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(track.x + track.width, track.y + track.height / 2, { steps: 6 });
+          await expect(sample).toHaveCSS('font-size', '22px');
+          await page.mouse.up();
+          await slider.press('ArrowLeft');
+          await activate(page.getByRole('radio', { name: '宋体' }));
+        },
+        touch: async () => {
+          const track = (await slider.locator('..').boundingBox())!;
+          expect(track.height).toBeGreaterThanOrEqual(44);
+          await page.touchscreen.tap(track.x + (track.width * 2) / 3, track.y + track.height / 2);
+          const fontButton = page.getByRole('radio', { name: '宋体' });
+          const bounds = (await fontButton.boundingBox())!;
+          expect(bounds.width).toBeGreaterThanOrEqual(44);
+          expect(bounds.height).toBeLessThan(36);
+          await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y - 6);
+        },
+      }[mode];
+      await adjustTypography();
       await expect(slider).toHaveAttribute('aria-valuenow', '2');
       await expect(slider).toHaveAttribute('aria-valuetext', '大');
       await expect(sample).toHaveCSS('font-family', /serif$/);
@@ -2965,17 +3018,21 @@ for (const [title, controls] of [
       await expect(entry).toBeFocused();
       const darkCard = await paletteColor(page, 'dark', 'surface-container-highest');
       await expect(readingCard).toHaveCSS('background-color', darkCard);
-      if (mobile) {
-        const accountCard = page.getByRole('region', { name: '账户' });
-        await expect(accountCard.locator('.var-card__floater')).toHaveCSS(
-          'background-color',
-          darkCard,
-        );
-        await expect(accountCard.getByRole('button', { name: '退出登录' })).toHaveCSS(
-          'color',
-          await paletteColor(page, 'dark', 'danger'),
-        );
-      }
+      const checkCards = {
+        keyboard: () => expect(account).toBeVisible(),
+        touch: async () => {
+          const accountCard = page.getByRole('region', { name: '账户' });
+          await expect(accountCard.locator('.var-card__floater')).toHaveCSS(
+            'background-color',
+            darkCard,
+          );
+          await expect(accountCard.getByRole('button', { name: '退出登录' })).toHaveCSS(
+            'color',
+            await paletteColor(page, 'dark', 'danger'),
+          );
+        },
+      }[mode];
+      await checkCards();
       await activate(nav.getByRole(navRole, { name: '报道', exact: true }));
       await expect
         .poll(() => row.evaluate((el) => el.getBoundingClientRect().top))
@@ -2994,18 +3051,22 @@ for (const [title, controls] of [
         (r) => r.fulfill({ status: 503, json: { error: '暂时不可用' } }),
         { times: 1 },
       );
-      if (mobile) {
-        await page.goBack();
-        await activate(nav.getByRole('button', { name: '设置' }));
-        await activate(page.getByRole('button', { name: '退出登录' }));
-      } else {
-        await account.press('Enter');
-        await expect(page.getByRole('menu', { name: '账户' })).toBeVisible();
-        await page.keyboard.press('j');
-        await expect(page).toHaveURL(/\/news\/41$/);
-        await page.keyboard.press('Escape');
-        await menuItem('退出登录');
-      }
+      const signOut = {
+        keyboard: async () => {
+          await account.press('Enter');
+          await expect(page.getByRole('menu', { name: '账户' })).toBeVisible();
+          await page.keyboard.press('j');
+          await expect(page).toHaveURL(/\/news\/41$/);
+          await page.keyboard.press('Escape');
+          await menuItem('退出登录');
+        },
+        touch: async () => {
+          await page.goBack();
+          await activate(nav.getByRole('button', { name: '设置' }));
+          await activate(page.getByRole('button', { name: '退出登录' }));
+        },
+      }[mode];
+      await signOut();
       await expect(page.getByText('退出失败：暂时不可用')).toBeVisible();
       const retryLogout = {
         keyboard: () => menuItem('退出登录'),
@@ -3112,7 +3173,11 @@ for (const [title, controls] of [
       await activate(retry);
       const heading = page.getByRole('heading', { name: event.title });
       await expect(heading).toBeVisible();
-      if (!mobile) await expect(heading).toBeFocused();
+      const checkHeading = {
+        keyboard: () => expect(heading).toBeFocused(),
+        touch: () => expect(heading).toBeInViewport(),
+      }[mode];
+      await checkHeading();
     });
 
     test('基金草稿退出后可找回，对照原文确认后定位到开放首日', async ({ page }) => {
@@ -3290,12 +3355,16 @@ for (const [title, controls] of [
       const edit = (mobile ? page.getByRole('banner') : article).getByRole('button', {
         name: '编辑事件',
       });
-      if (!mobile) {
-        const header = (await article.locator('header').first().boundingBox())!;
-        const button = (await edit.boundingBox())!;
-        expect(button.y).toBeCloseTo(header.y, 0);
-        expect(button.x + button.width).toBeCloseTo(header.x + header.width, 0);
-      }
+      const checkEditPosition = {
+        keyboard: async () => {
+          const header = (await article.locator('header').first().boundingBox())!;
+          const button = (await edit.boundingBox())!;
+          expect(button.y).toBeCloseTo(header.y, 0);
+          expect(button.x + button.width).toBeCloseTo(header.x + header.width, 0);
+        },
+        touch: () => expect(edit).toBeInViewport(),
+      }[mode];
+      await checkEditPosition();
       await Promise.all([popupMoved(page, '编辑事件'), activate(edit)]);
       const editor = page.getByRole('dialog', { name: '编辑事件' });
       history.push({ ...history[0], version: 2, conditions: '盘点地点变更' });
@@ -3344,18 +3413,25 @@ for (const [title, controls] of [
       await expect(row).toContainText(mobile ? '11月20日发布' : '11月20日 23:59 发布');
       const sameDay = page.getByRole('link', { name: /^报道 2\b/ });
       const unknown = page.getByRole('link', { name: /^报道 3\b/ });
-      if (mobile) {
-        await expect(sameDay).not.toContainText('发布');
-        await expect(unknown).not.toContainText('发布');
-      } else {
-        await expect(sameDay).toContainText('00:01 发布');
-        await expect(unknown).toContainText('发布时间未知');
-      }
+      const checkPublishTimes = {
+        keyboard: async () => {
+          await expect(sameDay).toContainText('00:01 发布');
+          await expect(unknown).toContainText('发布时间未知');
+        },
+        touch: async () => {
+          await expect(sameDay).not.toContainText('发布');
+          await expect(unknown).not.toContainText('发布');
+        },
+      }[mode];
+      await checkPublishTimes();
       await page.goto('./news/results?order=published');
       await expect(row).toContainText('23:59 发布');
       await expect(unknown).toContainText('发布时间未知');
-      if (mobile) await expect(row).not.toContainText(/首次记录|11月20日发布/);
-      else await expect(row).toContainText('11月21日 00:01 首次记录');
+      const checkFirstSeen = {
+        keyboard: () => expect(row).toContainText('11月21日 00:01 首次记录'),
+        touch: () => expect(row).not.toContainText(/首次记录|11月20日发布/),
+      }[mode];
+      await checkFirstSeen();
       await expect(page.getByRole('heading', { name: '发布时间未知' })).toBeVisible();
     });
 
@@ -3411,16 +3487,18 @@ for (const [title, controls] of [
       await expect(rows.nth(2)).toContainText('分类处理中');
       await expect(rows.getByText('重要', { exact: true })).toHaveCount(1);
       const listedIndustries = first.getByText('行业 - 银行、科技', { exact: true });
-      if (mobile) await expect(listedIndustries).toBeHidden();
-      else await expect(listedIndustries).toBeVisible();
+      await expect(listedIndustries).toBeVisible({ visible: !mobile });
       await expect(first).not.toContainText('能源');
-      if (mobile) await badge.tap();
-      else {
-        await first.focus();
-        await page.keyboard.press('Tab');
-        await expect(rows.nth(1)).toBeFocused();
-        await first.press('Enter');
-      }
+      const openReport = {
+        keyboard: async () => {
+          await first.focus();
+          await page.keyboard.press('Tab');
+          await expect(rows.nth(1)).toBeFocused();
+          await first.press('Enter');
+        },
+        touch: () => badge.tap(),
+      }[mode];
+      await openReport();
       const heading = page.getByRole('article').locator(':scope > header');
       await expect(heading.getByText('货币政策 - 宏观经济', { exact: true })).toBeVisible();
       const details = heading.getByRole('link', { name: '查看详情' });
@@ -3523,10 +3601,14 @@ for (const [title, controls] of [
       );
       await expect(article.getByText('2026-11-21 00:01 首次记录')).toBeVisible();
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-      if (mobile) {
-        await expect(toggle).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)');
-        await toggle.tap();
-      } else await toggle.press('Space');
+      const openDetails = {
+        keyboard: () => toggle.press('Space'),
+        touch: async () => {
+          await expect(toggle).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)');
+          await toggle.tap();
+        },
+      }[mode];
+      await openDetails();
       await expect
         .poll(() => record.evaluate((el) => el.contains(document.activeElement)))
         .toBe(true);
@@ -3564,9 +3646,13 @@ for (const [title, controls] of [
         name: '当时的来源原文',
         exact: true,
       });
-      if (mobile)
-        await expect(archivedSource).toHaveAttribute('href', 'https://example.org/first-version');
-      else await expect(archivedSource).toHaveCount(0);
+      const checkArchivedSource = {
+        keyboard: () => expect(archivedSource).toHaveCount(0),
+        touch: async () => {
+          await expect(archivedSource).toHaveAttribute('href', 'https://example.org/first-version');
+        },
+      }[mode];
+      await checkArchivedSource();
       await Promise.all([
         popupMoved(page, '历史修订'),
         mobile ? page.touchscreen.tap(4, 4) : page.keyboard.press('Escape'),
@@ -4194,8 +4280,13 @@ for (const [title, controls] of [
       });
       await expect(view).toHaveAttribute('aria-selected', 'true');
       const picker = page.getByRole('group', { name: '月历选日' });
-      if (!mobile)
-        await expect(picker.getByRole('button').first()).toHaveAccessibleName(/^2026-11-01/);
+      const checkInitialCalendar = {
+        keyboard: async () => {
+          await expect(picker.getByRole('button').first()).toHaveAccessibleName(/^2026-11-01/);
+        },
+        touch: () => expect(page.getByRole('tabpanel', { name: '事件' })).toBeVisible(),
+      }[mode];
+      await checkInitialCalendar();
       const trigger = page.getByRole('button', { name: /^选择月份，/ });
       await expect(trigger).toHaveText('2026-11');
       await Promise.all([popupMoved(page, '选择月份'), trigger.click()]);
@@ -4206,12 +4297,16 @@ for (const [title, controls] of [
       await monthDialog.getByRole('button', { name: /^(10月|十月|Oct)$/i }).click();
       await expect(trigger).toHaveText('2026-10');
       await expect(trigger).toBeFocused();
-      if (mobile) await page.getByRole('tab', { name: '月历' }).click();
       const firstDay = picker.getByRole('button', { name: /^2026-10-01，/ });
-      if (mobile) {
-        await firstDay.tap();
-        await expect(firstDay).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)');
-      } else await firstDay.click();
+      const selectFirstDay = {
+        keyboard: () => firstDay.click(),
+        touch: async () => {
+          await page.getByRole('tab', { name: '月历' }).click();
+          await firstDay.tap();
+          await expect(firstDay).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)');
+        },
+      }[mode];
+      await selectFirstDay();
       const gridY = (await picker.boundingBox())!.y;
       await expect(
         page
@@ -4221,17 +4316,20 @@ for (const [title, controls] of [
       await page.getByRole('link', { name: /同日公告 9\b/ }).scrollIntoViewIfNeeded();
       expect((await picker.boundingBox())!.y).toBeCloseTo(gridY, 0);
       await expect(firstDay).toBeInViewport();
-      if (mobile) await view.click();
-      if (!mobile) {
-        const busyDay = picker.getByRole('button', { name: '2026-10-23，3 个事件' });
-        await expect(picker.getByRole('button').first()).toHaveAccessibleName(/^2026-09-27/);
-        await expect(busyDay).toContainText('货币政策窗口');
-        await expect(busyDay).toContainText('+1');
-        await busyDay.press('Enter');
-        const cancelled = page.getByRole('link', { name: /货币政策窗口/ });
-        await expect(cancelled).toContainText('已取消');
-        await expect(cancelled).toContainText('2026-10-22 至 2026-10-23');
-      }
+      const showEvents = {
+        keyboard: async () => {
+          const busyDay = picker.getByRole('button', { name: '2026-10-23，3 个事件' });
+          await expect(picker.getByRole('button').first()).toHaveAccessibleName(/^2026-09-27/);
+          await expect(busyDay).toContainText('货币政策窗口');
+          await expect(busyDay).toContainText('+1');
+          await busyDay.press('Enter');
+          const cancelled = page.getByRole('link', { name: /货币政策窗口/ });
+          await expect(cancelled).toContainText('已取消');
+          await expect(cancelled).toContainText('2026-10-22 至 2026-10-23');
+        },
+        touch: () => view.click(),
+      }[mode];
+      await showEvents();
       const all = page.getByRole('button', { name: '全部', exact: true });
       const other = page.getByRole('button', { name: '其他事件', exact: true });
       const macro = page.getByRole('button', { name: '宏观经济', exact: true });
@@ -4250,17 +4348,21 @@ for (const [title, controls] of [
       await expect(view).toHaveAttribute('aria-selected', 'true');
       await expect(other).toHaveAttribute('aria-pressed', 'true');
       await expect(macro).toHaveAttribute('aria-pressed', 'false');
-      if (!mobile) {
-        const filteredDate = picker.getByRole('button', { name: '2026-10-23，1 个事件' });
-        await expect(filteredDate).toHaveText(/信贷资料核对/);
-        await filteredDate.press('ArrowLeft');
-        await expect(picker.getByRole('button', { name: /^2026-10-22，/ })).toBeFocused();
-        await expect(
-          page.getByRole('region', { name: '2026-10-22 事件' }).getByRole('heading'),
-        ).toHaveCount(0);
-        await page.keyboard.press('ArrowRight');
-        await expect(filteredDate).toBeFocused();
-      }
+      const checkFilteredCalendar = {
+        keyboard: async () => {
+          const filteredDate = picker.getByRole('button', { name: '2026-10-23，1 个事件' });
+          await expect(filteredDate).toHaveText(/信贷资料核对/);
+          await filteredDate.press('ArrowLeft');
+          await expect(picker.getByRole('button', { name: /^2026-10-22，/ })).toBeFocused();
+          await expect(
+            page.getByRole('region', { name: '2026-10-22 事件' }).getByRole('heading'),
+          ).toHaveCount(0);
+          await page.keyboard.press('ArrowRight');
+          await expect(filteredDate).toBeFocused();
+        },
+        touch: () => expect(page.getByRole('tabpanel', { name: '事件' })).toBeVisible(),
+      }[mode];
+      await checkFilteredCalendar();
       await expect(page.getByRole('link', { name: /经济数据发布/ })).toHaveCount(0);
       const row = page.getByRole('link', { name: /信贷资料核对/ });
       await row.scrollIntoViewIfNeeded();
@@ -4306,17 +4408,22 @@ for (const [title, controls] of [
       await page.reload();
       await expect(row).toBeFocused();
       await page.getByRole('button', { name: '今天', exact: true }).click();
-      if (mobile) {
-        await expect(view).toHaveAttribute('aria-selected', 'true');
-        await expect(
-          page.getByRole('tabpanel', { name: '事件' }).getByText('（空）'),
-        ).toBeVisible();
-        await expect(page.getByRole('heading', { name: /2026-11-26/ })).toHaveCount(0);
-      } else
-        await expect(picker.getByRole('button', { name: /^2026-11-26，/ })).toHaveAttribute(
-          'aria-pressed',
-          'true',
-        );
+      const checkToday = {
+        keyboard: async () => {
+          await expect(picker.getByRole('button', { name: /^2026-11-26，/ })).toHaveAttribute(
+            'aria-pressed',
+            'true',
+          );
+        },
+        touch: async () => {
+          await expect(view).toHaveAttribute('aria-selected', 'true');
+          await expect(
+            page.getByRole('tabpanel', { name: '事件' }).getByText('（空）'),
+          ).toBeVisible();
+          await expect(page.getByRole('heading', { name: /2026-11-26/ })).toHaveCount(0);
+        },
+      }[mode];
+      await checkToday();
       await all.click();
       await expect(macro).toHaveAttribute('aria-pressed', 'true');
     });
@@ -4424,11 +4531,20 @@ for (const [title, controls] of [
       await expect(row).toBeFocused();
       await expect(row).toContainText(nextDay);
       await expect(row).toBeInViewport();
-      if (!mobile)
-        await expect(page.getByRole('button', { name: nextDay + '，1 个事件' })).toHaveAttribute(
-          'aria-pressed',
-          'true',
-        );
+      const checkRescheduledDate = {
+        keyboard: async () => {
+          await expect(page.getByRole('button', { name: nextDay + '，1 个事件' })).toHaveAttribute(
+            'aria-pressed',
+            'true',
+          );
+        },
+        touch: () =>
+          expect(page.getByRole('tab', { name: '事件', exact: true })).toHaveAttribute(
+            'aria-selected',
+            'true',
+          ),
+      }[mode];
+      await checkRescheduledDate();
       listFails = true;
       await page.clock.fastForward(31000);
       await expect(page.getByRole('alert')).toContainText('已保留上次读取的事件');
@@ -4448,14 +4564,18 @@ for (const [title, controls] of [
       await page.clock.fastForward(31000);
       await expect(notice).toContainText('事件已取消');
       await expect(category).toHaveText('已改期');
-      if (mobile) {
-        await close.tap();
-        await expect(page.locator('.report-times').first()).toContainText(nextDay);
-      } else {
-        await refresh.press('Enter');
-        await expect(category).toHaveText('已取消');
-        await expect(page.locator('.report-times').first()).toContainText('第 7 版');
-      }
+      const handleCancellation = {
+        keyboard: async () => {
+          await refresh.press('Enter');
+          await expect(category).toHaveText('已取消');
+          await expect(page.locator('.report-times').first()).toContainText('第 7 版');
+        },
+        touch: async () => {
+          await close.tap();
+          await expect(page.locator('.report-times').first()).toContainText(nextDay);
+        },
+      }[mode];
+      await handleCancellation();
       await page.goBack();
       await expect(row).toBeFocused();
       await expect(row).toContainText('已取消');
@@ -4516,19 +4636,23 @@ for (const [title, controls] of [
       await expect(history.getByRole('heading', { name: '第 1 版 · 信贷核对事件' })).toBeVisible();
       await Promise.all([popupMoved(page, '历史修订'), controls.dismiss(page)]);
       await expect(revisions).toBeFocused();
-      if (mobile) {
-        const bar = page.getByRole('banner');
-        await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-        await expect(bar).toContainText('事件');
-        await expect(bar.getByRole('button', { name: '搜索报道' })).toHaveCount(0);
-        await bar.getByRole('button', { name: '编辑事件' }).tap();
-        const editor = page.getByRole('dialog', { name: '编辑事件' });
-        await expect(editor).toBeVisible();
-        await page.goBack();
-        await expect(editor).toBeHidden();
-        await expect(bar.getByRole('button', { name: '编辑事件' })).toBeFocused();
-      }
-      await page.getByRole('button', { name: '加载更早关联' }).click();
+      const loadEarlierLinks = {
+        keyboard: () => page.getByRole('button', { name: '加载更早关联' }).click(),
+        touch: async () => {
+          const bar = page.getByRole('banner');
+          await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+          await expect(bar).toContainText('事件');
+          await expect(bar.getByRole('button', { name: '搜索报道' })).toHaveCount(0);
+          await bar.getByRole('button', { name: '编辑事件' }).tap();
+          const editor = page.getByRole('dialog', { name: '编辑事件' });
+          await expect(editor).toBeVisible();
+          await page.goBack();
+          await expect(editor).toBeHidden();
+          await expect(bar.getByRole('button', { name: '编辑事件' })).toBeFocused();
+          await page.getByRole('button', { name: '加载更早关联' }).click();
+        },
+      }[mode];
+      await loadEarlierLinks();
       const row = page
         .getByRole('listitem')
         .filter({ has: page.getByRole('link', { name: '报道 31' }) });
@@ -4613,25 +4737,29 @@ for (const [title, controls] of [
         await read(id);
       }
       await read(240);
-      if (mobile) {
-        const pager = page.getByRole('navigation', { name: '报道换篇' });
-        const [bar, left, right] = await Promise.all([
-          pager.boundingBox(),
-          previous.boundingBox(),
-          next.boundingBox(),
-        ]);
-        expect(bar!.width).toBe(page.viewportSize()!.width);
-        expect(bar!.y + bar!.height).toBeCloseTo(page.viewportSize()!.height, 0);
-        expect(left!.x).toBe(bar!.x);
-        expect(left!.width).toBeCloseTo(bar!.width / 2, 0);
-        expect(right!.x).toBeCloseTo(bar!.x + bar!.width / 2, 0);
-        expect(right!.width).toBeCloseTo(bar!.width / 2, 0);
-        expect(left!.height).toBeGreaterThanOrEqual(44);
-        await page.touchscreen.tap(bar!.x + bar!.width - 2, right!.y + 2);
-        await read(ids[21]);
-        await page.touchscreen.tap(bar!.x + 2, left!.y + 2);
-        await read(240);
-      }
+      const checkPager = {
+        keyboard: () => expect(next).toBeEnabled(),
+        touch: async () => {
+          const pager = page.getByRole('navigation', { name: '报道换篇' });
+          const [bar, left, right] = await Promise.all([
+            pager.boundingBox(),
+            previous.boundingBox(),
+            next.boundingBox(),
+          ]);
+          expect(bar!.width).toBe(page.viewportSize()!.width);
+          expect(bar!.y + bar!.height).toBeCloseTo(page.viewportSize()!.height, 0);
+          expect(left!.x).toBe(bar!.x);
+          expect(left!.width).toBeCloseTo(bar!.width / 2, 0);
+          expect(right!.x).toBeCloseTo(bar!.x + bar!.width / 2, 0);
+          expect(right!.width).toBeCloseTo(bar!.width / 2, 0);
+          expect(left!.height).toBeGreaterThanOrEqual(44);
+          await page.touchscreen.tap(bar!.x + bar!.width - 2, right!.y + 2);
+          await read(ids[21]);
+          await page.touchscreen.tap(bar!.x + 2, left!.y + 2);
+          await read(240);
+        },
+      }[mode];
+      await checkPager();
       for (const id of ids.slice(21)) await turn('next', id);
       await page.reload();
       await read(ids[29]);
@@ -4644,20 +4772,28 @@ for (const [title, controls] of [
       await turn('next', 186);
       await expect(next).toBeDisabled();
       await turn('previous', 47);
-      if (!mobile) await expect(page.getByRole('heading', { name: '报道 47' })).toBeFocused();
+      const checkHeading = {
+        keyboard: () => expect(page.getByRole('heading', { name: '报道 47' })).toBeFocused(),
+        touch: () => expect(page.getByRole('heading', { name: '报道 47' })).toBeVisible(),
+      }[mode];
+      await checkHeading();
+      expect(nextQueries).toHaveLength(2);
+      const expectedFilters = {
+        keyboard: { q: '能源', source: 'wallstreetcn', order: 'discovered_asc' },
+        touch: { importance: '3' },
+      }[mode];
       for (const params of nextQueries) {
         expect(params.get('cursor')).toBe('cursor-at-entry');
-        if (mobile) expect(params.get('importance')).toBe('3');
-        else {
-          expect(params.get('q')).toBe('能源');
-          expect(params.get('source')).toBe('wallstreetcn');
-          expect(params.get('order')).toBe('discovered_asc');
-        }
+        for (const [name, value] of Object.entries(expectedFilters))
+          expect(params.get(name)).toBe(value);
       }
-      expect(nextQueries).toHaveLength(2);
       await page.goBack();
       await expect(page).toHaveURL(source);
-      if (mobile) await expect(important).toHaveAttribute('aria-selected', 'true');
+      const checkSource = {
+        keyboard: () => expect(page.getByRole('main', { name: '搜索结果' })).toBeVisible(),
+        touch: () => expect(important).toHaveAttribute('aria-selected', 'true'),
+      }[mode];
+      await checkSource();
       await expect(row.getByText('刚读到这里')).toHaveCount(0);
       await expect(row).toBeFocused();
       await expect.poll(top).toBeCloseTo(before, 0);
@@ -4714,18 +4850,20 @@ for (const [title, controls] of [
       await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect(importantRow).toBeFocused();
       await expect.poll(() => top(importantRow)).toBeCloseTo(importantTop, 0);
-      if (!mobile) {
-        await page.route(
-          '**/api/v1/news?cursor=second',
-          (route) => route.fulfill({ status: 503, json: { error: '恢复第二页失败' } }),
-          { times: 1 },
-        );
-      }
-      await activate(all);
-      if (!mobile) {
-        await expect(page.getByRole('alert')).toContainText('恢复第二页失败');
-        await page.getByRole('button', { name: '重试' }).press('Enter');
-      }
+      const restoreAll = {
+        keyboard: async () => {
+          await page.route(
+            '**/api/v1/news?cursor=second',
+            (route) => route.fulfill({ status: 503, json: { error: '恢复第二页失败' } }),
+            { times: 1 },
+          );
+          await activate(all);
+          await expect(page.getByRole('alert')).toContainText('恢复第二页失败');
+          await page.getByRole('button', { name: '重试' }).press('Enter');
+        },
+        touch: () => all.tap(),
+      }[mode];
+      await restoreAll();
       await expect(rows).toHaveCount(60);
       await expect.poll(() => top(allRow)).toBeCloseTo(allTop, 0);
       await expect(page.getByText('刚读到这里')).toHaveCount(0);
@@ -4747,10 +4885,14 @@ for (const [title, controls] of [
       await expect(page).toHaveURL(/\/finevent\/news$/);
       await expect(page.getByText(/^\d+\s*篇$/)).toHaveCount(0);
       await expect(page.getByRole('button', { name: '阅读外观' })).toBeHidden();
-      if (!mobile) {
-        await page.getByRole('button', { name: '刷新报道' }).press('Enter');
-        await expect.poll(requests).toBe(2);
-      }
+      const checkInitialLoad = {
+        keyboard: async () => {
+          await page.getByRole('button', { name: '刷新报道' }).press('Enter');
+          await expect.poll(requests).toBe(2);
+        },
+        touch: () => expect.poll(requests).toBe(1),
+      }[mode];
+      await checkInitialLoad();
       await rows.last().scrollIntoViewIfNeeded();
       await expect(page.getByRole('alert')).toContainText('续载失败');
       await page.getByRole('button', { name: '重试' }).click();
@@ -4764,8 +4906,11 @@ for (const [title, controls] of [
       const title = page.getByRole('heading', { name: '报道 41' });
       await expect(page.getByText(report(41).content)).toBeVisible();
       await expect(page).toHaveURL(/\/finevent\/news\/41$/);
-      if (mobile) await expect(title).not.toBeFocused();
-      else await expect(title).toBeFocused();
+      const checkHeading = {
+        keyboard: () => expect(title).toBeFocused(),
+        touch: () => expect(title).not.toBeFocused(),
+      }[mode];
+      await checkHeading();
       await page.goBack();
       await expect(page).toHaveURL(/\/finevent\/news$/);
       await expect(selected).toBeFocused();
@@ -4797,12 +4942,15 @@ for (const [title, controls] of [
         (el) => getComputedStyle(el, '::placeholder').color,
       );
       await expect(entry).not.toBeFocused();
-      if (mobile) await entry.tap();
-      else {
-        await entry.focus();
-        await expect(page).toHaveURL(/\/news$/);
-        await entry.press('Enter');
-      }
+      const enterSearch = {
+        keyboard: async () => {
+          await entry.focus();
+          await expect(page).toHaveURL(/\/news$/);
+          await entry.press('Enter');
+        },
+        touch: () => entry.tap(),
+      }[mode];
+      await enterSearch();
       await expect(page).toHaveURL(/\/news\/search$/);
       const form = page.getByRole('search');
       const field = page.getByRole('textbox', { name: '搜索报道标题或正文' });
@@ -4834,7 +4982,11 @@ for (const [title, controls] of [
       expect((await resultField.boundingBox())!.y).toBeCloseTo(inputTop, 0);
       await page.goBack();
       await expect(field).toHaveValue('利率');
-      if (mobile) await expect(field).not.toBeFocused();
+      const checkRestoredField = {
+        keyboard: () => expect(field).toBeVisible(),
+        touch: () => expect(field).not.toBeFocused(),
+      }[mode];
+      await checkRestoredField();
       await page.goBack();
       await expect(page).toHaveURL(/\/news$/);
       await expect(important).toHaveAttribute('aria-selected', 'true');
@@ -4848,13 +5000,16 @@ for (const [title, controls] of [
           .getByRole('button', { name: '利率', exact: true }),
       ).toBeVisible();
       const back = form.getByRole('button', { name: '返回报道列表' });
-      if (mobile) await back.tap();
-      else {
-        await expect(back).toHaveCount(0);
-        await field.press('Escape');
-        await expect(page.getByRole('list', { name: '最近搜索' })).toBeHidden();
-        await field.press('Escape');
-      }
+      const exitSearch = {
+        keyboard: async () => {
+          await expect(back).toHaveCount(0);
+          await field.press('Escape');
+          await expect(page.getByRole('list', { name: '最近搜索' })).toBeHidden();
+          await field.press('Escape');
+        },
+        touch: () => back.tap(),
+      }[mode];
+      await exitSearch();
       await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect(entry).toBeFocused();
     });
@@ -4918,14 +5073,17 @@ for (const [title, controls] of [
       );
       await activate(source);
       const option = page.getByRole('button', { name: '华尔街见闻快讯', exact: true });
-      if (mobile) await option.tap();
-      else {
-        await expect(option).toBeVisible();
-        await page.keyboard.press('ArrowDown');
-        await page.keyboard.press('ArrowDown');
-        await expect(option).toBeFocused();
-        await page.keyboard.press('Enter');
-      }
+      const chooseSource = {
+        keyboard: async () => {
+          await expect(option).toBeVisible();
+          await page.keyboard.press('ArrowDown');
+          await page.keyboard.press('ArrowDown');
+          await expect(option).toBeFocused();
+          await page.keyboard.press('Enter');
+        },
+        touch: () => option.tap(),
+      }[mode];
+      await chooseSource();
       await expect(source).toHaveAccessibleName('来源，华尔街见闻快讯');
       const dates = page.getByRole('textbox', { name: '首次记录日期范围' });
       await dates.fill('2026-11-19 至 2026-11-21');
@@ -4968,13 +5126,17 @@ for (const [title, controls] of [
           .getByRole('list', { name: '最近搜索' })
           .getByRole('button', { name: '报道', exact: true }),
       ).toBeVisible();
-      if (!mobile) {
-        await keyword.press('Escape');
-        await expect(page.getByRole('list', { name: '最近搜索' })).toBeHidden();
-        await keyword.press('Escape');
-      } else {
-        await page.getByRole('button', { name: '返回报道列表' }).tap();
-      }
+      const exitSearch = {
+        keyboard: async () => {
+          await keyword.press('Escape');
+          await expect(page.getByRole('list', { name: '最近搜索' })).toBeHidden();
+          await keyword.press('Escape');
+        },
+        touch: async () => {
+          await page.getByRole('button', { name: '返回报道列表' }).tap();
+        },
+      }[mode];
+      await exitSearch();
       await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect.poll(() => top(sourceRow)).toBeCloseTo(sourceTop, 0);
       await expect(search).toBeFocused();
