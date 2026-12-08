@@ -313,7 +313,10 @@ onUnmounted(() => {
               <strong>{{ eventOrigin(detail.event) }}</strong>
               <span v-if="eventSource" class="report-origin"
                 ><span aria-hidden="true">/</span>
-                <ReportSourceLink :href="eventSource">{{ sourceLabel }}</ReportSourceLink>
+                <!-- WebKit 的默认 Tab 顺序会跳过未显式设置 tabindex 的原文和发布机构链接。 -->
+                <ReportSourceLink :href="eventSource" tabindex="0">{{
+                  sourceLabel
+                }}</ReportSourceLink>
               </span>
             </div>
             <div class="report-times">
