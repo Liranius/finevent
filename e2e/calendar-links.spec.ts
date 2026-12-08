@@ -175,7 +175,9 @@ test('事件关联：核对、双向详情、筛选保留、解除与窄屏键�
   await expect(picker).toBeHidden();
   await expect(page).toHaveURL(/news\/501$/);
   await add.click();
+  // 弹层入场结束后会聚焦搜索框，过早填写日期会把输入送到搜索框。
   await expect(picker.getByRole('searchbox')).toBeVisible();
+  await expect(picker.getByRole('searchbox')).toBeFocused();
   await picker.getByLabel('事件开始范围', { exact: true }).fill('2026-11-01');
   const endDate = picker.getByLabel('事件结束范围', { exact: true });
   await endDate.fill('2026-11-10');
