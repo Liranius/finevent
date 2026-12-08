@@ -46,6 +46,7 @@ const originalTime = computed(() => {
       v-if="authority"
       type="primary"
       :href="authority"
+      tabindex="0"
       target="_blank"
       rel="noopener noreferrer"
     >
