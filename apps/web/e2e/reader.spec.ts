@@ -1301,9 +1301,32 @@ for (const [title, controls] of [
       viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 900 },
       hasTouch: mobile,
     });
-    for (const reports of [true, false]) {
-      const label = reports ? '报道通知记录' : '事件提醒记录';
-
+    const histories = [
+      {
+        kind: 'reports',
+        label: '报道通知记录',
+        api: '**/api/v1/news-push',
+        empty: '尚无报道通知。',
+        detail: '报道 3',
+        firstLinkCount: 0,
+        record: (i: number) => ({
+          news_id: i ? 3 : null,
+          reason: '规则重要',
+          version: 2,
+          created: 1795000000,
+        }),
+      },
+      {
+        kind: 'reminders',
+        label: '事件提醒记录',
+        api: '**/api/v1/reminders',
+        empty: '还没有事件提醒记录。',
+        detail: '公布数据',
+        firstLinkCount: 1,
+        record: (_i: number, eventId: string) => ({ event_id: eventId, scheduled_at: 1795000000 }),
+      },
+    ] as const;
+    for (const { kind, label, api, empty, detail, record, firstLinkCount } of histories) {
       test(label + '可重试、刷新并从详情回到原记录', async ({ page }) => {
         await feed(page, false);
         const event = {
@@ -1320,7 +1343,6 @@ for (const [title, controls] of [
         await page.route('**/api/v1/calendar/' + event.id + '/news-links?**', (r) =>
           r.fulfill({ json: { items: [], next: 0 } }),
         );
-        const api = '**/api/v1/' + (reports ? 'news-push' : 'reminders');
         let hasHistory = false;
         const records = Array.from({ length: 18 }, (_, i) => ({
           id: i + 1,
@@ -1332,9 +1354,7 @@ for (const [title, controls] of [
           received_at: 1795000002,
           clicked_at: 1795000003,
           error: '',
-          ...(reports
-            ? { news_id: i ? 3 : null, reason: '规则重要', version: 2, created: 1795000000 }
-            : { event_id: event.id, scheduled_at: 1795000000 }),
+          ...record(i, event.id),
         }));
         await page.route(api, (r) => r.fulfill({ json: { history: hasHistory ? records : [] } }));
         await page.route(
@@ -1360,9 +1380,7 @@ for (const [title, controls] of [
         await checkBreadcrumb();
         await expect(page.getByRole('alert')).toContainText('暂时无法读取记录');
         await page.getByRole('button', { name: '重试' }).press('Enter');
-        await expect(
-          page.getByText(reports ? '尚无报道通知。' : '还没有事件提醒记录。'),
-        ).toBeVisible();
+        await expect(page.getByText(empty)).toBeVisible();
         hasHistory = true;
         const refresh = page.getByRole('button', { name: '刷新' + label });
         await refresh.click();
@@ -1385,10 +1403,12 @@ for (const [title, controls] of [
         );
         expect(dividers).toEqual([...Array(records.length - 1).fill('aligned'), 'none']);
         await expect(row).toContainText('设备回执');
-        if (reports) {
-          await expect(page.getByText('原报道已按保留期清理', { exact: false })).toBeVisible();
-          await expect(page.getByRole('link', { name: '第 1 条记录', exact: true })).toHaveCount(0);
-        }
+        await expect(page.getByText('原报道已按保留期清理', { exact: false })).toBeVisible({
+          visible: kind === 'reports',
+        });
+        await expect(page.getByRole('link', { name: '第 1 条记录', exact: true })).toHaveCount(
+          firstLinkCount,
+        );
         await page.route(api, (r) => r.fulfill({ status: 503, json: { error: '刷新暂时失败' } }), {
           times: 1,
         });
@@ -1398,15 +1418,20 @@ for (const [title, controls] of [
         await link.scrollIntoViewIfNeeded();
         const top = (await link.boundingBox())!.y;
         await activate(link);
-        await expect(
-          page.getByRole('heading', { name: reports ? '报道 3' : event.title, exact: true }),
-        ).toBeVisible();
-        if (!reports)
-          await page.route(api, (r) => r.fulfill({ status: 503, json: { error: '读取超时' } }), {
-            times: 1,
-          });
-        await controls.back(page, '返回' + label);
-        if (!reports) await page.getByRole('button', { name: '重试' }).press('Enter');
+        await expect(page.getByRole('heading', { name: detail, exact: true })).toBeVisible();
+        const backToHistory = () => controls.back(page, '返回' + label);
+        const returnToHistory = {
+          reports: backToHistory,
+          reminders: async () => {
+            await page.route(api, (r) => r.fulfill({ status: 503, json: { error: '读取超时' } }), {
+              times: 1,
+            });
+            await backToHistory();
+            await expect(page.getByRole('alert')).toContainText('读取超时');
+            await page.getByRole('button', { name: '重试' }).press('Enter');
+          },
+        }[kind];
+        await returnToHistory();
         await expect(link).toBeFocused();
         await expect.poll(async () => (await link.boundingBox())?.y).toBeCloseTo(top, 0);
         await page.getByRole(navRole, { name: '返回设置' }).click();
@@ -6000,9 +6025,10 @@ test.describe('手机列表手势', () => {
       });
     });
 
-    async function checkSlide(side: 'left' | 'right', entering: boolean) {
-      if (entering) await row.scrollIntoViewIfNeeded();
-      else await toTop();
+    const slideIn = { entering: true, start: () => row.scrollIntoViewIfNeeded() };
+    const slideOut = { entering: false, start: toTop };
+    async function measureSlide({ entering, start }: typeof slideIn) {
+      await start();
       await expect(search).toHaveCount(entering ? 1 : 0);
       await expect
         .poll(() =>
@@ -6037,28 +6063,32 @@ test.describe('手机列表手势', () => {
         };
       }, entering);
       expect(path.hitsStart).toBe(false);
-      if (side === 'right') {
-        expect(path.offscreen).toBeGreaterThanOrEqual(page.viewportSize()!.width);
-        expect(path.middle).toBeLessThan(path.offscreen);
-        expect(path.middle).toBeGreaterThan(path.docked);
-      } else {
-        expect(path.offscreen + path.width).toBeLessThanOrEqual(0);
-        expect(path.middle).toBeGreaterThan(path.offscreen);
-        expect(path.middle).toBeLessThan(path.docked);
-      }
+      return path;
+    }
+    async function checkRight(slide: typeof slideIn) {
+      const path = await measureSlide(slide);
+      expect(path.offscreen).toBeGreaterThanOrEqual(page.viewportSize()!.width);
+      expect(path.middle).toBeLessThan(path.offscreen);
+      expect(path.middle).toBeGreaterThan(path.docked);
+    }
+    async function checkLeft(slide: typeof slideIn) {
+      const path = await measureSlide(slide);
+      expect(path.offscreen + path.width).toBeLessThanOrEqual(0);
+      expect(path.middle).toBeGreaterThan(path.offscreen);
+      expect(path.middle).toBeLessThan(path.docked);
     }
 
-    await checkSlide('right', true);
-    await checkSlide('right', false);
-    await checkSlide('right', true);
+    await checkRight(slideIn);
+    await checkRight(slideOut);
+    await checkRight(slideIn);
     const box = (await search.boundingBox())!;
     await drag(page, box.x + box.width / 2, 100, box.y + box.height / 2);
     await expect
       .poll(() => search.evaluate((el) => el.getBoundingClientRect().left))
       .toBeCloseTo(page.viewportSize()!.width - box.x - box.width, 0);
-    await checkSlide('left', false);
-    await checkSlide('left', true);
-    await checkSlide('left', false);
+    await checkLeft(slideOut);
+    await checkLeft(slideIn);
+    await checkLeft(slideOut);
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await row.scrollIntoViewIfNeeded();
