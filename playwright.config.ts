@@ -32,6 +32,8 @@ export default defineConfig({
   },
   projects: browsers.map(({ name, port, device }) => ({
     name,
+    // Android emulation and CDP touch input are covered by the Chromium project.
+    grepInvert: name === 'chromium' ? undefined : /(?:^|\s)@chromium-android(?:\s|$)/,
     use: { ...device, baseURL: `http://127.0.0.1:${port}/finevent/` },
   })),
   webServer: browsers.map(({ port }) => ({

@@ -91,6 +91,8 @@ pnpm exec playwright install chromium firefox webkit
 pnpm test:e2e:all
 ```
 
+标有 `@chromium-android` 的[报道手势用例](e2e/news.spec.ts)使用 Android 移动视口和原生触摸输入，仅由 [Chromium 项目](playwright.config.ts)运行。
+
 浏览器测试入口先构建前端，再为 Chromium、Firefox、WebKit 分别启动端口 4173、4174、4175 的独立 Go 服务及数据库，避免跨浏览器残留数据。每个浏览器内的测试共享该服务，保留单 worker 和默认无头运行；需要可见浏览器时传入 `--headed`。接口替身测试阻止 Service Worker，真实离线测试单独启用。截图按测试和浏览器分别保存在 `test-results/` 子目录中。
 
 离线用例另起专用服务，在停止源站后验证真实缓存回退；WebKit 离线模拟器的已知限制及恢复条件见 [测试旁的 TODO](e2e/workspace.spec.ts)。
