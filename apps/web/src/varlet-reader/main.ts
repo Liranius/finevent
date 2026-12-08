@@ -53,6 +53,7 @@ import './reader.css';
 
 const router = createAppRouter(createWebHistory(import.meta.env.BASE_URL));
 const app = createApp(App).use(router);
-void router.isReady().then(() => app.mount('#app'));
+// Finish evaluating the entry before rendering, without waiting for lazy route modules.
+queueMicrotask(() => app.mount('#app'));
 
 void registerWorker();

@@ -146,7 +146,12 @@ async function session() {
   sessionFailed.value = false;
   error.value = '';
   try {
-    signedIn.value = (await api<{ authenticated: boolean }>('session')).authenticated;
+    // Show the loading state while the initial route and session resolve together.
+    const [current] = await Promise.all([
+      api<{ authenticated: boolean }>('session'),
+      router.isReady(),
+    ]);
+    signedIn.value = current.authenticated;
   } catch {
     sessionFailed.value = true;
     error.value = '暂时无法连接，请检查网络后重试。';
