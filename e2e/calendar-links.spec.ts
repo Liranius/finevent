@@ -3,7 +3,7 @@ import { expect, type Page, type TestInfo, type Locator } from '@playwright/test
 import type { CalendarLink } from '../apps/web/src/calendar-links.js';
 import type { CalendarEvent } from '../apps/web/src/calendar.js';
 import type { NewsEntry } from '../apps/web/src/news.js';
-import { test } from './previous-client.js';
+import { test, trackPanelFocus } from './previous-client.js';
 import { returnFromDetail } from './reader-devices.js';
 
 // Browser fixtures exercise interaction; Go tests cover actual transactions and persistence.
@@ -220,9 +220,16 @@ test('事件关联：核对、双向详情、筛选保留、解除与窄屏键�
   await page.goBack();
   await panel.screenshot({ path: testInfo.outputPath('calendar-links-desktop.png') });
   const metadata = page.getByRole('link', { name: '查看详情' });
+  const metadataFocusRestored = await trackPanelFocus(metadata);
   await metadata.click();
   await expect(page.getByRole('heading', { name: '规则依据' })).toBeVisible();
   await page.goBack();
+  await expect(picker).toBeHidden();
+  await expect.poll(metadataFocusRestored).toBe(true);
+  await metadata.press('Enter');
+  await expect(page.getByRole('heading', { name: '规则依据' })).toBeVisible();
+  await page.goBack();
+  await expect(picker).toBeHidden();
   await expect(metadata).toBeFocused();
   const linkedEvent = panel.getByRole('link', { name: state.event.title });
   await linkedEvent.evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -434,6 +441,7 @@ test.describe('触屏事件', () => {
       return route.fulfill({ json: { items: events, more: true } });
     });
     const add = page.getByRole('button', { name: '关联已有事件' });
+    const addFocusRestored = await trackPanelFocus(add);
     await add.tap();
     const sheet = page.locator('.reader-link-sheet:visible');
     const input = sheet.getByLabel('事件标题或基金代码');
@@ -468,6 +476,13 @@ test.describe('触屏事件', () => {
     );
     expect(searches).toBe(1);
     await page.goBack();
+    await expect(sheet).toBeHidden();
+    await expect(page).toHaveURL(/news\/501$/);
+    await expect.poll(addFocusRestored).toBe(true);
+    await add.press('Enter');
+    await expect(input).toBeFocused();
+    await page.goBack();
+    await expect(sheet).toBeHidden();
     await expect(add).toBeFocused();
     await expect(page).toHaveURL(/news\/501$/);
   });
