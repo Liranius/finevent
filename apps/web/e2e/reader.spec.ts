@@ -321,10 +321,36 @@ test('手机设置详情按标题实际遮挡比例显示顶栏页名，滚回�
   await expect(bar).toHaveCSS('opacity', '0');
 });
 
-for (const [title, mobile] of [
-  ['桌面事件日历', false],
-  ['手机事件日历', true],
+const tap = (target: Locator) => target.tap();
+const keyboardControls = {
+  mode: 'keyboard',
+  mobile: false,
+  navRole: 'link',
+  activate: (target: Locator) => target.press('Enter'),
+  toggle: (target: Locator) => target.press('Space'),
+  point: (target: Locator) => target.click(),
+  toggleSwitch: (target: Locator) => target.locator('[tabindex="0"]').press('Space'),
+  dismiss: (page: Page) => page.keyboard.press('Escape'),
+  back: (page: Page) => page.goBack(),
+} as const;
+const touchControls = {
+  mode: 'touch',
+  mobile: true,
+  navRole: 'button',
+  activate: tap,
+  toggle: tap,
+  point: tap,
+  toggleSwitch: tap,
+  dismiss: (page: Page) => page.goBack(),
+  back: (page: Page, name: string) => page.getByRole('button', { name }).tap(),
+} as const;
+
+for (const [title, controls] of [
+  ['桌面事件日历', keyboardControls],
+  ['手机事件日历', touchControls],
 ] as const) {
+  const { mobile, activate, mode } = controls;
+
   test.describe(title, () => {
     test.use({
       viewport: mobile ? { width: 393, height: 852 } : { width: 1366, height: 900 },
@@ -346,8 +372,7 @@ for (const [title, mobile] of [
       });
       async function selectPrecision(label: string) {
         const radio = editor.getByRole('radio', { name: label });
-        if (mobile) await radio.tap();
-        else await radio.press('Space');
+        await controls.toggle(radio);
         await expect(radio).toBeChecked();
       }
 
@@ -445,7 +470,7 @@ for (const [title, mobile] of [
       await expect(section.getByRole('status').filter({ hasText: '自动提醒已暂停' })).toBeVisible();
       await expect(section.getByRole('alert')).toHaveCount(0);
       await expect(restore).toHaveCount(0);
-      await (mobile ? follow.tap() : follow.press('Enter'));
+      await activate(follow);
       await expect(section).toContainText('已单独关注');
       await page.goto('./news');
       await page.goBack();
@@ -454,7 +479,7 @@ for (const [title, mobile] of [
       enabled = true;
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await expect(section).toContainText('没有可用的接收设备');
-      await (mobile ? unfollow.tap() : unfollow.press('Enter'));
+      await activate(unfollow);
       await expect(section).toContainText('已单独取消关注');
       inherited = true;
       devices = 1;
@@ -504,16 +529,18 @@ for (const [title, mobile] of [
       const confirm = dialog.getByRole('button', { name: '确认删除' });
       async function open(theme: 'light' | 'dark' = 'light') {
         await page.emulateMedia({ colorScheme: theme });
-        await (mobile ? more.tap() : more.press('Enter'));
+        await activate(more);
         const remove = page.getByRole('menuitem', { name: '删除' });
         await expect(remove).toHaveCSS('color', await paletteColor(page, theme, 'danger'));
-        await (mobile ? remove.tap() : remove.press('Enter'));
+        await activate(remove);
         await expect(dialog).toContainText('重复录入');
         await expect(cancel).toBeFocused();
       }
       await open();
-      if (mobile) await page.goBack();
-      else await cancel.press('Escape');
+      const cancelRemoval = { keyboard: () => cancel.press('Escape'), touch: () => page.goBack() }[
+        mode
+      ];
+      await cancelRemoval();
       await expect(more).toBeFocused();
       expect(attempts).toBe(0);
       await open('dark');
@@ -522,7 +549,7 @@ for (const [title, mobile] of [
       await cancel.click();
       await expect(more).toBeFocused();
       await open();
-      await (mobile ? confirm.tap() : confirm.press('Enter'));
+      await activate(confirm);
       await expect(more).toHaveCount(0);
       await expect(page.getByRole('tab', { selected: true })).toBeFocused();
       expect(attempts).toBe(2);
@@ -803,8 +830,7 @@ for (const [title, mobile] of [
       await expect(first).toHaveAttribute('aria-selected', 'true');
       await expect(list.getByRole('button', { name: '更多操作 · 官方公告' })).toHaveCount(0);
       const more = list.getByRole('button', { name: '更多操作 · 上午发布' });
-      if (mobile) await more.tap();
-      else await more.press('Enter');
+      await activate(more);
       const edit = page.getByRole('menuitem', { name: '编辑' });
       await expect(edit.locator(pencil)).toBeVisible();
       if (mobile) await edit.tap();
@@ -872,8 +898,7 @@ for (const [title, mobile] of [
         );
         await expect(december.getByText('跨月公告')).toHaveCSS('color', primary);
       }
-      if (mobile) await december.tap();
-      else await december.click();
+      await controls.point(december);
       await expect(december).toHaveAttribute('aria-pressed', 'true');
       await expect(december).toHaveCSS(
         'outline',
@@ -1237,10 +1262,12 @@ function popupMoved(page: Page, title: string) {
   }, title);
 }
 
-for (const [title, mobile] of [
-  ['键盘', false],
-  ['触摸', true],
+for (const [title, controls] of [
+  ['键盘', keyboardControls],
+  ['触摸', touchControls],
 ] as const) {
+  const { mobile, activate, mode, navRole } = controls;
+
   test.describe(title, () => {
     test.use({
       viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 900 },
@@ -1291,8 +1318,7 @@ for (const [title, mobile] of [
         const entry = page
           .getByRole('region', { name: '通知与提醒' })
           .getByRole('link', { name: label });
-        if (mobile) await entry.tap();
-        else await entry.press('Enter');
+        await activate(entry);
         const heading = page.getByRole('heading', { name: label, level: 1 });
         await expect(heading).toBeFocused();
         await expect(
@@ -1340,8 +1366,7 @@ for (const [title, mobile] of [
         await expect(link).toBeAttached();
         await link.scrollIntoViewIfNeeded();
         const top = (await link.boundingBox())!.y;
-        if (mobile) await link.tap();
-        else await link.press('Enter');
+        await activate(link);
         await expect(
           page.getByRole('heading', { name: reports ? '报道 3' : event.title, exact: true }),
         ).toBeVisible();
@@ -1349,12 +1374,11 @@ for (const [title, mobile] of [
           await page.route(api, (r) => r.fulfill({ status: 503, json: { error: '读取超时' } }), {
             times: 1,
           });
-        if (mobile) await page.getByRole('button', { name: '返回' + label }).tap();
-        else await page.goBack();
+        await controls.back(page, '返回' + label);
         if (!reports) await page.getByRole('button', { name: '重试' }).press('Enter');
         await expect(link).toBeFocused();
         await expect.poll(async () => (await link.boundingBox())?.y).toBeCloseTo(top, 0);
-        await page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }).click();
+        await page.getByRole(navRole, { name: '返回设置' }).click();
         await expect(entry).toBeFocused();
       });
     }
@@ -1407,7 +1431,6 @@ for (const [title, mobile] of [
         (r) => r.fulfill({ status: 503, json: { error: '暂时无法保存观察' } }),
         { times: 1 },
       );
-      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
       const select = async (label: string, value: string) => {
         await activate(page.getByRole('button', { name: new RegExp('^' + label + '，') }));
         await activate(page.getByRole('button', { name: value, exact: true }));
@@ -1425,7 +1448,7 @@ for (const [title, mobile] of [
       const form = page.getByRole('region', { name: '发送测试提醒' });
       const fields = form.locator('.var-field-decorator__controller');
       await expect(fields).toHaveCount(3);
-      const theme = mobile ? 'dark' : 'light';
+      const theme = ({ keyboard: 'light', touch: 'dark' } as const)[mode];
       await page.emulateMedia({ colorScheme: theme });
       const fill = await paletteColor(page, theme, 'surface-container-highest');
       for (const field of await fields.all())
@@ -1437,7 +1460,7 @@ for (const [title, mobile] of [
       const devices = page.getByRole('link', { name: '通知设备管理' });
       await activate(devices);
       await expect(page.getByRole('heading', { name: '已连接设备' })).toBeVisible();
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回开发者功能' }));
+      await activate(page.getByRole(navRole, { name: '返回开发者功能' }));
       await expect(devices).toBeFocused();
       await expect(page.getByRole('button', { name: '测试场景，断网后恢复' })).toBeVisible();
       await activate(send);
@@ -1458,8 +1481,11 @@ for (const [title, mobile] of [
       await activate(observe);
       await expect(row).toContainText('实际显示 · 未看到通知');
       const source = page.getByRole('tab', { name: '采集时效' });
-      if (mobile) await source.tap();
-      else await page.getByRole('tab', { name: '通知送达' }).press('ArrowRight');
+      const openCollection = {
+        keyboard: () => page.getByRole('tab', { name: '通知送达' }).press('ArrowRight'),
+        touch: () => source.tap(),
+      }[mode];
+      await openCollection();
       await expect(source).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByRole('region', { name: '近七天入库时效' })).toContainText(
         '48 秒 / 121 秒',
@@ -1467,10 +1493,13 @@ for (const [title, mobile] of [
       await expect(page.getByText('样例来源读取超时')).toBeVisible();
       const channels = page.getByRole('link', { name: '采集通道状态' });
       await activate(channels);
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回开发者功能' }));
+      await activate(page.getByRole(navRole, { name: '返回开发者功能' }));
       await expect(channels).toBeFocused();
-      if (mobile) await page.getByRole('tab', { name: '资源共存' }).tap();
-      else await source.press('End');
+      const openResources = {
+        keyboard: () => source.press('End'),
+        touch: () => page.getByRole('tab', { name: '资源共存' }).tap(),
+      }[mode];
+      await openResources();
       await expect(page.getByRole('region', { name: '最近资源采样' })).toContainText('40.0 MiB');
       await page.reload();
       await expect(page.getByRole('tab', { name: '资源共存' })).toHaveAttribute(
@@ -1479,7 +1508,7 @@ for (const [title, mobile] of [
       );
       await page.goBack();
       await expect(source).toHaveAttribute('aria-selected', 'true');
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await activate(page.getByRole(navRole, { name: '返回设置' }));
       await expect(entry).toBeFocused();
       sample.devices[0].active = 0;
       sample.devices[1].active = 0;
@@ -1529,7 +1558,6 @@ for (const [title, mobile] of [
       await page.route(detail, (r) => r.fulfill({ status: 503, json: { error: '详情读取失败' } }), {
         times: 1,
       });
-      const activate = (control: Locator) => (mobile ? control.tap() : control.press('Enter'));
       await page.goto('./settings');
       const entry = page.getByRole('link', { name: 'AI 解读记录' });
       await activate(entry);
@@ -1554,8 +1582,7 @@ for (const [title, mobile] of [
       await expect(box.locator('mark')).toHaveText('有效样本增至 120 份');
       await expect(box.getByText(/此段保存在模型输入中/)).toBeVisible();
       await expect(box.getByText(/输入已按长度截取/)).toBeVisible();
-      if (mobile) await page.goBack();
-      else await page.keyboard.press('Escape');
+      await controls.dismiss(page);
       await expect(cite).toBeFocused();
       const fees = box.getByRole('button', { name: '调用与费用记录' });
       await activate(fees);
@@ -1564,7 +1591,7 @@ for (const [title, mobile] of [
       await expect(fees).toBeFocused();
       await activate(box.getByRole('button', { name: '关闭', exact: true }));
       await expect(row).toBeFocused();
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await activate(page.getByRole(navRole, { name: '返回设置' }));
       await expect(entry).toBeFocused();
       empty = true;
       await page.goto(url + '/?record=' + historyJob.id + '&panel=ai-sources&item=1.1');
@@ -1580,7 +1607,6 @@ for (const [title, mobile] of [
 
     test('AI 价格复核保留过期信息，支持续期、编辑和设备提醒', async ({ page }) => {
       await feed(page);
-      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
       const pricing = {
         state: 'expired',
         peak: {
@@ -1691,16 +1717,17 @@ for (const [title, mobile] of [
       await expect(input).toHaveValue('9');
       await activate(prices.getByRole('button', { name: '放弃草稿并载入新价格' }));
       await expect(input).toHaveValue('3.125');
-      if (mobile) await activate(prices.getByRole('button', { name: '取消' }));
-      else await input.press('Escape');
+      const cancelPrice = {
+        keyboard: () => input.press('Escape'),
+        touch: () => prices.getByRole('button', { name: '取消' }).tap(),
+      }[mode];
+      await cancelPrice();
       await expect(edit).toBeFocused();
-      const check = page.getByText('测试手机', { exact: true });
-      if (mobile) await check.tap();
-      else
-        await page
-          .getByRole('region', { name: '价格复核提醒' })
-          .getByRole('checkbox')
-          .press('Space');
+      const reminder = {
+        keyboard: page.getByRole('region', { name: '价格复核提醒' }).getByRole('checkbox'),
+        touch: page.getByText('测试手机', { exact: true }),
+      }[mode];
+      await controls.toggle(reminder);
       await expect.poll(() => device.selected).toBe(1);
       pricing.state = 'due';
       await page.reload();
@@ -1754,12 +1781,10 @@ for (const [title, mobile] of [
       });
       await page.goto('./settings');
       const entry = page.getByRole('link', { name: 'AI 设置与预算' });
-      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
       await activate(entry);
       const main = page.getByRole('switch', { name: '启用 AI 解读' });
       const auto = page.getByRole('switch', { name: '自动解读新的重要报道' });
-      const toggle = (el: Locator) =>
-        mobile ? el.tap() : el.locator('[tabindex="0"]').press('Space');
+      const toggle = controls.toggleSwitch;
       const budget = page.getByRole('region', { name: '本月预算' });
       await expect(budget).toContainText('本月可用 ¥27.5000');
       await expect(budget).toContainText('模型调用暂缓至');
@@ -1802,7 +1827,7 @@ for (const [title, mobile] of [
       await expect(page.getByText(/服务端密钥或价格配置未就绪/)).toBeVisible();
       await toggle(main);
       await expect(main).toBeDisabled();
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await activate(page.getByRole(navRole, { name: '返回设置' }));
       await expect(entry).toBeFocused();
       expect(data.settings).toEqual({ enabled: false, automatic: true });
       await page.goto('./ai/');
@@ -1903,7 +1928,6 @@ for (const [title, mobile] of [
           },
         });
       });
-      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
       await page.goto('./settings');
       const entry = page.getByRole('link', { name: '日历官方来源' });
       await activate(entry);
@@ -1945,8 +1969,7 @@ for (const [title, mobile] of [
       await expect(source).toHaveAttribute('aria-expanded', 'true');
       await selectFile();
       await expect(heading).toBeFocused();
-      if (mobile) await page.goBack();
-      else await page.keyboard.press('Escape');
+      await controls.dismiss(page);
       await expect(upload).toBeFocused();
       await expect(popup).toBeHidden();
       await selectFile();
@@ -1980,14 +2003,14 @@ for (const [title, mobile] of [
       expect(posts).toEqual(['', '', '', 'first', '', 'second', '']);
       await page.reload();
       await expect(source).toBeVisible();
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await activate(page.getByRole(navRole, { name: '返回设置' }));
       await expect(entry).toBeFocused();
       await page.goto('./calendar');
       const link = page.getByRole('link', { name: '查看官方来源与核对时间' });
       await expect(link).toHaveCSS('text-decoration-line', 'none');
       await activate(link);
       await expect(page).toHaveURL(/settings\/calendar-sources$/);
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回财经日历' }));
+      await activate(page.getByRole(navRole, { name: '返回财经日历' }));
       await expect(link).toBeFocused();
     });
 
@@ -2083,7 +2106,6 @@ for (const [title, mobile] of [
           },
         });
       });
-      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
       await page.goto('./settings');
       const entry = page.getByRole('link', { name: '采集通道状态', exact: true });
       await activate(entry);
@@ -2133,7 +2155,7 @@ for (const [title, mobile] of [
       await activate(row);
       await expect(page.getByRole('term').filter({ hasText: '失败后首次成功' })).toBeVisible();
       const second = page.getByRole('button', { name: /^V2EX/ });
-      const toggleSecond = () => (mobile ? second.tap() : second.press('Space'));
+      const toggleSecond = () => controls.toggle(second);
       await toggleSecond();
       await expect(second).toHaveAttribute('aria-expanded', 'true');
       await expect(row).toHaveAttribute('aria-expanded', 'true');
@@ -2194,7 +2216,7 @@ for (const [title, mobile] of [
       await activate(page.getByRole('button', { name: '全部来源', exact: true }));
       await expect(history.getByText('当前保留范围内未见该筛选的异常记录。')).toBeVisible();
       expect(queries.at(-1)?.get('source')).toBe('');
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回采集通道状态' }));
+      await activate(page.getByRole(navRole, { name: '返回采集通道状态' }));
       await expect(sourceHistory).toBeFocused();
       await expect
         .poll(async () =>
@@ -2205,14 +2227,14 @@ for (const [title, mobile] of [
         )
         .toBeLessThanOrEqual(1);
       await expect(row).toHaveAttribute('aria-expanded', 'true');
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await activate(page.getByRole(navRole, { name: '返回设置' }));
       await expect(entry).toBeFocused();
       const historyEntry = page.getByRole('link', { name: '故障与恢复记录', exact: true });
       await activate(historyEntry);
       await expect(filter).toHaveAccessibleName('故障来源，全部来源');
       await page.reload();
       await expect(history.getByText('当前保留范围内未见该筛选的异常记录。')).toBeVisible();
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await activate(page.getByRole(navRole, { name: '返回设置' }));
       await expect(historyEntry).toBeFocused();
     });
 
@@ -2252,7 +2274,6 @@ for (const [title, mobile] of [
       await page.goto('./settings/trendradar');
       const words = page.getByRole('textbox', { name: '关键词规则' });
       await words.fill('+芯片\n出口');
-      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
       await activate(page.getByRole('button', { name: 'AI 检查关键词' }));
       await expect(page.getByText(/发送给 DeepSeek/)).toBeVisible();
       expect(calls).toEqual([]);
@@ -2318,7 +2339,6 @@ for (const [title, mobile] of [
         (r) => r.fulfill({ status: 503, json: { error: '配置暂时不可用。' } }),
         { times: 1 },
       );
-      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
       await page.goto('./settings');
       const entry = page
         .getByRole('region', { name: '来源状态' })
@@ -2384,7 +2404,7 @@ for (const [title, mobile] of [
       await expect(words).toHaveValue('另一处已保存的词');
       await page.reload();
       await expect(words).toHaveValue('另一处已保存的词');
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await activate(page.getByRole(navRole, { name: '返回设置' }));
       await expect(entry).toBeFocused();
     });
 
@@ -2446,13 +2466,11 @@ for (const [title, mobile] of [
         (r) => r.fulfill({ status: 503, json: { error: '保存超时' } }),
         { times: 1 },
       );
-      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
       await page.goto('./settings');
       const entry = page.getByRole('link', { name: '日历提醒设置', exact: true });
       await activate(entry);
       const master = page.getByRole('switch', { name: '开启日历自动提醒' });
-      const toggle = () =>
-        mobile ? master.tap() : master.locator('[tabindex="0"]').press('Space');
+      const toggle = () => controls.toggleSwitch(master);
       const records = page.getByRole('link', { name: '事件提醒记录' });
       await expect(records).toBeVisible();
       await expect(page.getByRole('region', { name: '关注范围' })).toHaveCount(0);
@@ -2482,7 +2500,7 @@ for (const [title, mobile] of [
         .getByRole('link', { name: '通知设备管理' });
       await activate(manager);
       await expect(page.getByText('尚未连接任何设备。')).toBeVisible();
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回日历提醒设置' }));
+      await activate(page.getByRole(navRole, { name: '返回日历提醒设置' }));
       await expect(manager).toBeFocused();
       await expect(codes).toHaveValue('123');
       await activate(page.getByRole('checkbox', { name: '演示平板' }));
@@ -2516,25 +2534,24 @@ for (const [title, mobile] of [
         .getByRole('region', { name: '单独调整关注的事件' })
         .getByRole('link', { name: event.title });
       await activate(watch);
-      if (mobile) await page.getByRole('button', { name: '返回日历提醒设置' }).tap();
-      else await page.goBack();
+      await controls.back(page, '返回日历提醒设置');
       await expect(watch).toBeFocused();
       await activate(records);
       await expect(page.getByText('还没有事件提醒记录。')).toBeVisible();
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回日历提醒设置' }));
+      await activate(page.getByRole(navRole, { name: '返回日历提醒设置' }));
       await expect(records).toBeFocused();
       await page.reload();
       await expect(codes).toHaveValue('123456、000001');
       await early.fill('');
       await toggle();
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await activate(page.getByRole(navRole, { name: '返回设置' }));
       await expect(entry).toBeFocused();
       expect(settings).toMatchObject({ enabled: false, early_hours: 0 });
       await page.goto('./calendar/events/' + event.id);
       const preferences = page.getByRole('link', { name: '日历提醒设置', exact: true });
       await activate(preferences);
       await expect(records).toBeVisible();
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回事件详情' }));
+      await activate(page.getByRole(navRole, { name: '返回事件详情' }));
       await expect(preferences).toBeFocused();
     });
 
@@ -2577,7 +2594,6 @@ for (const [title, mobile] of [
         settings = next;
         return r.fulfill({ json: settings });
       });
-      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
       await page.goto('./settings');
       const entry = page.getByRole('link', { name: '报道关注与推送', exact: true });
       await activate(entry);
@@ -2593,11 +2609,14 @@ for (const [title, mobile] of [
         .getByRole('link', { name: '报道通知记录' });
       await expect(records).toBeVisible();
       await expect(records.locator('i, svg')).toHaveCount(0);
-      if (mobile) await toggle.tap();
-      else {
-        await toggle.locator('[tabindex="0"]').focus();
-        await page.keyboard.press('Space');
-      }
+      const enablePush = {
+        keyboard: async () => {
+          await toggle.locator('[tabindex="0"]').focus();
+          await page.keyboard.press('Space');
+        },
+        touch: () => toggle.tap(),
+      }[mode];
+      await enablePush();
       await expect(toggle).toBeChecked();
       const category = page.getByRole('checkbox', { name: '宏观' });
       const industry = page.getByRole('checkbox', { name: '银行' });
@@ -2641,11 +2660,10 @@ for (const [title, mobile] of [
       await expect(industry).toBeChecked();
       await activate(page.getByRole('button', { name: '推送规则', exact: true }));
       await expect(page.getByText(/只处理近 30 分钟/)).toBeVisible();
-      if (mobile) await toggle.tap();
-      else await toggle.locator('[tabindex="0"]').press('Space');
+      await controls.toggleSwitch(toggle);
       await expect(page.locator('footer.push-footer')).toHaveCount(0);
       await expect(records).toBeVisible();
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await activate(page.getByRole(navRole, { name: '返回设置' }));
       await expect(entry).toBeFocused();
       expect(settings.enabled).toBe(false);
     });
@@ -2747,7 +2765,6 @@ for (const [title, mobile] of [
         return r.fulfill({ json: { ok: true } });
       });
       await page.goto('./news/push');
-      const activate = (el: Locator) => (mobile ? el.tap() : el.press('Enter'));
       const category = page.getByRole('checkbox', { name: '宏观' });
       await page.getByRole('switch').locator('[tabindex="0"]').press('Space');
       await activate(category);
@@ -2782,7 +2799,7 @@ for (const [title, mobile] of [
       const resume = page.getByRole('button', { name: '重新启用验收手机' });
       await expect(stop).toBeVisible();
       expect(labels).toEqual(['验收手机']);
-      const back = page.getByRole(mobile ? 'button' : 'link', { name: '返回报道关注与推送' });
+      const back = page.getByRole(navRole, { name: '返回报道关注与推送' });
       await activate(back);
       const device = page.getByRole('checkbox', { name: '验收手机' });
       await expect(manager).toBeFocused();
@@ -2809,7 +2826,6 @@ for (const [title, mobile] of [
     test('设置目录返回原入口，阅读与外观在刷新和实际正文中生效', async ({ page }) => {
       await feed(page, false);
       const nav = page.getByRole('navigation', { name: '主导航' });
-      const activate = (target: Locator) => (mobile ? target.tap() : target.press('Enter'));
       const account = page.getByRole('button', { name: '账户菜单' });
       async function menuItem(label: string) {
         await account.press('Enter');
@@ -2847,7 +2863,7 @@ for (const [title, mobile] of [
       );
       await activate(devices);
       await expect(page.getByRole('heading', { level: 1, name: '通知设备管理' })).toBeFocused();
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await activate(page.getByRole(navRole, { name: '返回设置' }));
       await expect(devices).toBeFocused();
       const entry = page.getByRole('link', { name: '阅读与外观' });
       await expect(entry).toBeInViewport();
@@ -2939,7 +2955,7 @@ for (const [title, mobile] of [
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
         page.viewportSize()!.width,
       );
-      await activate(page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }));
+      await activate(page.getByRole(navRole, { name: '返回设置' }));
       await expect(entry).toBeFocused();
       expect(await entry.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(entryTop, 0);
       await activate(entry);
@@ -2960,7 +2976,7 @@ for (const [title, mobile] of [
           await paletteColor(page, 'dark', 'danger'),
         );
       }
-      await activate(nav.getByRole(mobile ? 'button' : 'link', { name: '报道', exact: true }));
+      await activate(nav.getByRole(navRole, { name: '报道', exact: true }));
       await expect
         .poll(() => row.evaluate((el) => el.getBoundingClientRect().top))
         .toBeCloseTo(top, 0);
@@ -2991,8 +3007,11 @@ for (const [title, mobile] of [
         await menuItem('退出登录');
       }
       await expect(page.getByText('退出失败：暂时不可用')).toBeVisible();
-      if (mobile) await activate(page.getByRole('button', { name: '退出登录' }));
-      else await menuItem('退出登录');
+      const retryLogout = {
+        keyboard: () => menuItem('退出登录'),
+        touch: () => page.getByRole('button', { name: '退出登录' }).tap(),
+      }[mode];
+      await retryLogout();
       await expect(page.getByRole('textbox', { name: '访问密码' })).toBeVisible();
       await expect(html).toHaveCSS('color-scheme', 'dark');
     });
@@ -3016,9 +3035,9 @@ for (const [title, mobile] of [
       await page.getByRole('textbox', { name: '访问密码' }).fill('test-reader');
       await page.getByRole('button', { name: '登录' }).click();
       const dark = page.getByRole('radio', { name: '夜间' });
-      await (mobile ? dark.tap() : dark.click());
+      await controls.point(dark);
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-      await page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }).click();
+      await page.getByRole(navRole, { name: '返回设置' }).click();
       await page.getByRole('link', { name: '阅读与外观' }).click();
       await expect(dark).toBeChecked();
       expect(errors).toEqual([]);
@@ -3032,7 +3051,7 @@ for (const [title, mobile] of [
       await page.getByRole('button', { name: '登录' }).click();
       await expect(page.getByRole('radio', { name: '跟随系统' })).toBeChecked();
       const length = await page.evaluate(() => history.length);
-      await page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }).click();
+      await page.getByRole(navRole, { name: '返回设置' }).click();
       await expect(page).toHaveURL(/\/settings$/);
       expect(await page.evaluate(() => history.length)).toBe(length);
     });
@@ -3056,10 +3075,10 @@ for (const [title, mobile] of [
       await row(45).scrollIntoViewIfNeeded();
       await row(50).scrollIntoViewIfNeeded();
       const importantTop = await top(50);
-      await nav.getByRole(mobile ? 'button' : 'link', { name: '财经日历' }).click();
+      await nav.getByRole(navRole, { name: '财经日历' }).click();
       await expect(page.getByRole('main', { name: '财经日历' })).toBeVisible();
       await page.reload();
-      await nav.getByRole(mobile ? 'button' : 'link', { name: '报道', exact: true }).click();
+      await nav.getByRole(navRole, { name: '报道', exact: true }).click();
       await expect(important).toHaveAttribute('aria-selected', 'true');
       await expect.poll(() => top(50)).toBeCloseTo(importantTop, 0);
       await all.click();
@@ -3090,8 +3109,7 @@ for (const [title, mobile] of [
       const error = page.getByRole('alert');
       await expect(error).toHaveText('暂时无法读取事件，请重试。');
       const retry = error.getByRole('button', { name: '重试' });
-      if (mobile) await retry.tap();
-      else await retry.press('Enter');
+      await activate(retry);
       const heading = page.getByRole('heading', { name: event.title });
       await expect(heading).toBeVisible();
       if (!mobile) await expect(heading).toBeFocused();
@@ -3148,7 +3166,7 @@ for (const [title, mobile] of [
       const enter = async () => {
         await add.click();
         const menu = page.getByRole('menuitem', { name: '基金公告', exact: true });
-        await (mobile ? menu.tap() : menu.press('Enter'));
+        await activate(menu);
       };
       await enter();
       const entry = page.getByRole('dialog', { name: '基金公告录入' });
@@ -3170,8 +3188,11 @@ for (const [title, mobile] of [
       await page.goBack();
       await page.reload();
       expect(event).toBeUndefined();
-      if (mobile) await page.goto('./calendar?panel=fund-entry');
-      else await enter();
+      const resumeDraft = {
+        keyboard: enter,
+        touch: () => page.goto('./calendar?panel=fund-entry'),
+      }[mode];
+      await resumeDraft();
       await saved.click();
       await expect(review.getByRole('region', { name: '公告原文' })).toContainText(text);
       await expect(review.getByRole('link', { name: '打开原文链接' })).toHaveAttribute(
@@ -3182,7 +3203,7 @@ for (const [title, mobile] of [
       await expect(review.getByRole('textbox', { name: '结束日期' })).toHaveValue('2026-12-04');
       await review.getByRole('textbox', { name: '事件名称' }).fill('青禾开放赎回');
       const ack = review.getByRole('checkbox');
-      await (mobile ? ack.tap() : ack.press('Space'));
+      await controls.toggle(ack);
       await confirm.click();
       await expect(page).toHaveURL(/\/calendar$/);
       await expect(
@@ -3249,10 +3270,7 @@ for (const [title, mobile] of [
       const add = page.getByRole('button', { name: '添加事件' });
       await add.click();
       const manual = page.getByRole('menuitem', { name: '补录事件', exact: true });
-      await Promise.all([
-        popupMoved(page, '补录事件'),
-        mobile ? manual.tap() : manual.press('Enter'),
-      ]);
+      await Promise.all([popupMoved(page, '补录事件'), activate(manual)]);
       const create = page.getByRole('dialog', { name: '补录事件' });
       await create.getByRole('button', { name: '保存事件' }).click();
       await expect(create.getByRole('textbox', { name: '事件名称' })).toBeFocused();
@@ -3278,7 +3296,7 @@ for (const [title, mobile] of [
         expect(button.y).toBeCloseTo(header.y, 0);
         expect(button.x + button.width).toBeCloseTo(header.x + header.width, 0);
       }
-      await Promise.all([popupMoved(page, '编辑事件'), mobile ? edit.tap() : edit.press('Enter')]);
+      await Promise.all([popupMoved(page, '编辑事件'), activate(edit)]);
       const editor = page.getByRole('dialog', { name: '编辑事件' });
       history.push({ ...history[0], version: 2, conditions: '盘点地点变更' });
       await editor.getByRole('textbox', { name: '备注与成立条件' }).fill('本地草稿');
@@ -3407,10 +3425,7 @@ for (const [title, mobile] of [
       await expect(heading.getByText('货币政策 - 宏观经济', { exact: true })).toBeVisible();
       const details = heading.getByRole('link', { name: '查看详情' });
       await page.emulateMedia({ reducedMotion: 'no-preference' });
-      await Promise.all([
-        popupMoved(page, '收录记录'),
-        mobile ? details.tap() : details.press('Enter'),
-      ]);
+      await Promise.all([popupMoved(page, '收录记录'), activate(details)]);
       const record = page.getByRole('dialog', { name: '收录记录' });
       await expect(record.getByText('行业：银行、科技、能源', { exact: true })).toBeVisible();
       await Promise.all([popupMoved(page, '收录记录'), page.goBack()]);
@@ -3426,7 +3441,7 @@ for (const [title, mobile] of [
       await feed(page, false);
       const peer = {
         ...report(2),
-        url: mobile ? '/invalid' : '',
+        url: { keyboard: '', touch: '/invalid' }[mode],
         content: '',
         published_at: 0,
         first_seen: 0,
@@ -3522,8 +3537,7 @@ for (const [title, mobile] of [
       await expect(record.getByText('上游首次记录', { exact: true })).toBeVisible();
       await expect(record.getByText('上游最近记录', { exact: true })).toBeVisible();
       const timeHelp = record.getByRole('button', { name: '时间记录说明' });
-      if (mobile) await timeHelp.tap();
-      else await timeHelp.press('Enter');
+      await activate(timeHelp);
       await expect(record.getByRole('tooltip')).toContainText(
         '来源发布时间未知时，不以采集时刻替代',
       );
@@ -3531,8 +3545,7 @@ for (const [title, mobile] of [
       await expect(record.getByRole('tooltip')).toBeHidden();
       await expect(record.getByText('货币政策：命中“降准”')).toBeVisible();
       const rulesHelp = record.getByRole('button', { name: '规则依据说明' });
-      if (mobile) await rulesHelp.tap();
-      else await rulesHelp.press('Space');
+      await controls.toggle(rulesHelp);
       await expect(record.getByRole('tooltip')).toContainText('规则版本 rules-v1');
       await rulesHelp.press('Escape');
       await expect(record).toBeVisible();
@@ -3560,8 +3573,11 @@ for (const [title, mobile] of [
       ]);
       await expect(version).toBeFocused();
       const related = record.getByRole('link', { name: peer.title });
-      if (mobile) await related.getByText(/相似标题 · 待核对/).tap();
-      else await related.press('Enter');
+      const openRelated = {
+        keyboard: () => related.press('Enter'),
+        touch: () => related.getByText(/相似标题 · 待核对/).tap(),
+      }[mode];
+      await openRelated();
       await expect(article.getByText('来源未提供正文，仅保留标题。')).toBeVisible();
       await expect(article.getByText('发布时间未知')).toBeVisible();
       await expect(article.getByText('首次记录时间未知')).toBeVisible();
@@ -3574,8 +3590,7 @@ for (const [title, mobile] of [
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       await page.goBack();
       await expect(related).toBeFocused();
-      if (mobile) await page.goBack();
-      else await page.keyboard.press('Escape');
+      await controls.dismiss(page);
       await expect(record).toBeHidden();
       await expect(toggle).toBeFocused();
     });
@@ -3632,8 +3647,7 @@ for (const [title, mobile] of [
       await page.goBack();
       await expect(fees).toBeFocused();
       const retry = alert.getByRole('button', { name: '重试解读' });
-      if (mobile) await retry.tap();
-      else await retry.press('Enter');
+      await activate(retry);
       await expect(alert).toContainText('正在解读');
       await expect(area.getByRole('button')).toHaveCount(0);
       expect(requests).toEqual([{ retry: true }]);
@@ -3728,14 +3742,12 @@ for (const [title, mobile] of [
       await expect(open).toHaveCount(0);
       expect(requests).toEqual([]);
       const request = area.getByRole('button', { name: '请求解读' });
-      if (mobile) await request.tap();
-      else await request.press('Space');
+      await controls.toggle(request);
       await expect(area.getByRole('button', { name: '正在安排…' })).toBeDisabled();
       submitted.resolve();
       const facts = area.getByRole('heading', { name: /事实摘要/ });
       await expect(facts).toBeVisible();
-      if (mobile) await open.tap();
-      else await open.press('Space');
+      await controls.toggle(open);
       await expect(open).toHaveAttribute('aria-expanded', 'false');
       await expect(facts).toBeHidden();
       await open.press('Enter');
@@ -3770,7 +3782,9 @@ for (const [title, mobile] of [
       await page.goBack();
       await expect(citation).toBeFocused();
       const external = area.getByRole('button', { name: '查看引用 2' }).first();
-      if (mobile) await page.setViewportSize({ width: 640, height: 320 });
+      await page.setViewportSize(
+        { keyboard: page.viewportSize()!, touch: { width: 640, height: 320 } }[mode],
+      );
       await external.scrollIntoViewIfNeeded();
       const externalTop = await external.evaluate((el) => el.getBoundingClientRect().top);
       await external.click();
@@ -3844,8 +3858,7 @@ for (const [title, mobile] of [
       const submittedAgain = page.waitForResponse(
         (r) => r.request().method() === 'POST' && r.url().endsWith('/news/1/analysis'),
       );
-      if (mobile) await latest.tap();
-      else await latest.press('Enter');
+      await activate(latest);
       await submittedAgain;
       expect(requests).toEqual([{ retry: false }, { retry: false }]);
     });
@@ -3950,7 +3963,7 @@ for (const [title, mobile] of [
       const dialog = page.getByRole('dialog');
       await expect(area.getByRole('status', { name: '尚无关联事件' })).toHaveText('（空）');
       await page.emulateMedia({ reducedMotion: 'no-preference' });
-      await Promise.all([popupMoved(page, '查找事件'), mobile ? add.tap() : add.press('Enter')]);
+      await Promise.all([popupMoved(page, '查找事件'), activate(add)]);
       const query = dialog.getByRole('textbox', { name: '事件标题或基金代码' });
       await query.fill('信贷');
       await expect(dialog.locator('header')).toHaveCount(0);
@@ -4117,7 +4130,7 @@ for (const [title, mobile] of [
         start: '2026-10-23',
         end: '2026-10-23',
         precision: 'date',
-        status: mobile ? 'rescheduled' : 'confirmed',
+        status: { keyboard: 'confirmed', touch: 'rescheduled' }[mode],
         version: 1,
         evidence: '核对资料',
       };
@@ -4173,9 +4186,8 @@ for (const [title, mobile] of [
       );
       await page.goto('./news');
       const nav = page.getByRole('navigation', { name: '主导航' });
-      const calendar = nav.getByRole(mobile ? 'button' : 'link', { name: '财经日历' });
-      if (mobile) await calendar.tap();
-      else await calendar.press('Enter');
+      const calendar = nav.getByRole(navRole, { name: '财经日历' });
+      await activate(calendar);
       const view = page.getByRole('tab', {
         name: mobile ? '事件' : '月历',
         exact: true,
@@ -4187,10 +4199,7 @@ for (const [title, mobile] of [
       const trigger = page.getByRole('button', { name: /^选择月份，/ });
       await expect(trigger).toHaveText('2026-11');
       await Promise.all([popupMoved(page, '选择月份'), trigger.click()]);
-      await Promise.all([
-        popupMoved(page, '选择月份'),
-        mobile ? page.goBack() : page.keyboard.press('Escape'),
-      ]);
+      await Promise.all([popupMoved(page, '选择月份'), controls.dismiss(page)]);
       await expect(trigger).toBeFocused();
       await trigger.click();
       const monthDialog = page.getByRole('dialog', { name: '选择月份' });
@@ -4234,7 +4243,7 @@ for (const [title, mobile] of [
       await macro.click();
       await expect(page.getByRole('link', { name: /经济数据发布/ })).toBeVisible();
       await macro.click();
-      await nav.getByRole(mobile ? 'button' : 'link', { name: '报道', exact: true }).click();
+      await nav.getByRole(navRole, { name: '报道', exact: true }).click();
       await expect(page).toHaveURL(/\/news$/);
       await calendar.click();
       await expect(trigger).toHaveText('2026-10');
@@ -4256,11 +4265,14 @@ for (const [title, mobile] of [
       const row = page.getByRole('link', { name: /信贷资料核对/ });
       await row.scrollIntoViewIfNeeded();
       const top = (await row.boundingBox())!.y;
-      if (mobile) await nav.getByRole('button', { name: '设置' }).tap();
-      else {
-        await page.getByRole('button', { name: '账户菜单' }).click();
-        await page.getByRole('menuitem', { name: '设置' }).click();
-      }
+      const openSettings = {
+        keyboard: async () => {
+          await page.getByRole('button', { name: '账户菜单' }).click();
+          await page.getByRole('menuitem', { name: '设置' }).click();
+        },
+        touch: () => nav.getByRole('button', { name: '设置' }).tap(),
+      }[mode];
+      await openSettings();
       await page.getByRole('link', { name: '阅读与外观' }).click();
       await page.getByRole('slider', { name: '字号' }).press('End');
       const readingSize = await page
@@ -4268,13 +4280,12 @@ for (const [title, mobile] of [
         .getByRole('paragraph')
         .evaluate((el) => getComputedStyle(el).fontSize);
       await page.reload();
-      await page.getByRole(mobile ? 'button' : 'link', { name: '返回设置' }).click();
+      await page.getByRole(navRole, { name: '返回设置' }).click();
       await calendar.click();
       await expect(trigger).toHaveText('2026-10');
       await expect(other).toHaveAttribute('aria-pressed', 'true');
       await expect.poll(async () => (await row.boundingBox())?.y).toBeCloseTo(top, 0);
-      if (mobile) await row.tap();
-      else await row.press('Enter');
+      await activate(row);
       const detail = page.getByRole('main', { name: '事件详情' });
       await expect(detail.getByRole('heading', { name: event.title })).toBeVisible();
       await expect(detail.locator('.report-copy')).toHaveCSS('font-size', readingSize);
@@ -4285,8 +4296,7 @@ for (const [title, mobile] of [
       await expect(page.getByText(report(1).content)).toBeVisible();
       await page.goBack();
       await expect(detail.getByRole('link', { name: '报道 1', exact: true })).toBeFocused();
-      if (mobile) await page.getByRole('button', { name: '返回财经日历' }).tap();
-      else await page.goBack();
+      await controls.back(page, '返回财经日历');
       await expect(row).toBeFocused();
       await expect(row).not.toContainText('刚读到这里');
       await expect(view).toHaveAttribute('aria-selected', 'true');
@@ -4355,12 +4365,16 @@ for (const [title, mobile] of [
       await page.getByRole('tab', { name: '事件', exact: true }).click();
       const todayGroup = page.getByRole('region', { name: '2026-11-27 事件' });
       await expect(todayGroup).toHaveCount(0);
-      if (!mobile) {
-        await page.getByRole('tab', { name: '月历' }).click();
-        await page.getByRole('button', { name: '2026-11-28，1 个事件' }).click();
-      }
       const row = page.getByRole('link', { name: /资料发布会/ });
-      await row.click();
+      const openEvent = {
+        keyboard: async () => {
+          await page.getByRole('tab', { name: '月历' }).click();
+          await page.getByRole('button', { name: '2026-11-28，1 个事件' }).click();
+          await row.click();
+        },
+        touch: () => row.click(),
+      }[mode];
+      await openEvent();
       const category = page.locator('.report-heading .report-category');
       await expect(category).toHaveText('已确认');
       detailFails = true;
@@ -4378,8 +4392,7 @@ for (const [title, mobile] of [
       Object.assign(event, { version: 2 });
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await expect(notice).toContainText('事件有新版本');
-      if (mobile) await close.tap();
-      else await close.press('Space');
+      await controls.toggle(close);
       await expect(notice).toHaveCount(0);
       await expect(page.getByRole('heading', { name: '资料发布会' })).toBeFocused();
       await Promise.all([
@@ -4388,7 +4401,10 @@ for (const [title, mobile] of [
       ]);
       await expect(notice).toHaveCount(0);
       await expect(page.locator('.report-times').first()).toContainText('第 1 版');
-      const nextDay = mobile ? '2026-11-29' : '2026-12-12';
+      const { nextDay, lastDay } = {
+        keyboard: { nextDay: '2026-12-12', lastDay: '2026-12-13' },
+        touch: { nextDay: '2026-11-29', lastDay: '2026-11-30' },
+      }[mode];
       Object.assign(event, { start: nextDay, end: nextDay, status: 'rescheduled', version: 3 });
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await expect(notice).toContainText('已改期至 ' + nextDay);
@@ -4399,8 +4415,7 @@ for (const [title, mobile] of [
       await expect(notice).toContainText('已保留当前版本');
       detailFails = false;
       Object.assign(event, { version: 4 });
-      if (mobile) await refresh.tap();
-      else await refresh.press('Enter');
+      await activate(refresh);
       await expect(notice).toHaveCount(0);
       await expect(category).toHaveText('已改期');
       await expect(page.locator('.report-times').first()).toContainText(nextDay);
@@ -4426,7 +4441,6 @@ for (const [title, mobile] of [
       await expect(row).toBeFocused();
       await row.click();
       await expect(category).toHaveText('已改期');
-      const lastDay = mobile ? '2026-11-30' : '2026-12-13';
       Object.assign(event, { start: lastDay, end: lastDay, version: 6 });
       await page.clock.fastForward(31000);
       await expect(notice).toContainText('已改期至 ' + lastDay);
@@ -4498,15 +4512,9 @@ for (const [title, mobile] of [
       await expect(first).toContainText(note);
       const revisions = page.getByRole('button', { name: '历史修订' });
       const history = page.getByRole('dialog', { name: '历史修订' });
-      await Promise.all([
-        popupMoved(page, '历史修订'),
-        mobile ? revisions.tap() : revisions.press('Enter'),
-      ]);
+      await Promise.all([popupMoved(page, '历史修订'), activate(revisions)]);
       await expect(history.getByRole('heading', { name: '第 1 版 · 信贷核对事件' })).toBeVisible();
-      await Promise.all([
-        popupMoved(page, '历史修订'),
-        mobile ? page.goBack() : page.keyboard.press('Escape'),
-      ]);
+      await Promise.all([popupMoved(page, '历史修订'), controls.dismiss(page)]);
       await expect(revisions).toBeFocused();
       if (mobile) {
         const bar = page.getByRole('banner');
@@ -4561,9 +4569,6 @@ for (const [title, mobile] of [
       const ids = Array.from({ length: 30 }, (_, i) => 300 - i * 3);
       const continuation = [47, 186];
       const nextQueries: URLSearchParams[] = [];
-      const origin = mobile
-        ? './news'
-        : './news/results?q=能源&source=wallstreetcn&order=discovered_asc';
       await page.route(/\/api\/v1\/news\?/, (route) => {
         const params = new URL(route.request().url()).searchParams;
         if (!params.has('q') && params.get('importance') !== '3') return route.fallback();
@@ -4575,25 +4580,36 @@ for (const [title, mobile] of [
         }
         return route.fulfill({ json: { items: ids.map(report), next: 'cursor-at-entry' } });
       });
-      await page.goto(origin);
       const important = page.getByRole('tab', { name: '重要', exact: true });
-      if (mobile) await important.tap();
+      const openSource = {
+        keyboard: () => page.goto('./news/results?q=能源&source=wallstreetcn&order=discovered_asc'),
+        touch: async () => {
+          await page.goto('./news');
+          await important.tap();
+        },
+      }[mode];
+      await openSource();
       const source = page.url();
       const row = page.getByRole('link', { name: /^报道 240\b/ });
       await row.scrollIntoViewIfNeeded();
       const top = () => row.evaluate((el) => el.getBoundingClientRect().top);
       const before = await top();
-      if (mobile) await row.tap();
-      else await row.press('Enter');
+      await activate(row);
       const previous = page.getByRole('button', { name: '上一篇' });
       const next = page.getByRole('button', { name: '下一篇' });
       const read = async (id: number) => {
         await expect(page).toHaveURL(new RegExp('/news/' + id + '$'));
         await expect(page.getByText(report(id).content)).toBeVisible();
       };
-      async function turn(forward: boolean, id: number) {
-        if (mobile) await (forward ? next : previous).tap();
-        else await page.keyboard.press(forward ? 'j' : 'k');
+      const turnPage = {
+        keyboard: {
+          next: () => page.keyboard.press('j'),
+          previous: () => page.keyboard.press('k'),
+        },
+        touch: { next: () => next.tap(), previous: () => previous.tap() },
+      }[mode];
+      async function turn(direction: 'next' | 'previous', id: number) {
+        await turnPage[direction]();
         await read(id);
       }
       await read(240);
@@ -4616,7 +4632,7 @@ for (const [title, mobile] of [
         await page.touchscreen.tap(bar!.x + 2, left!.y + 2);
         await read(240);
       }
-      for (const id of ids.slice(21)) await turn(true, id);
+      for (const id of ids.slice(21)) await turn('next', id);
       await page.reload();
       await read(ids[29]);
       await next.click();
@@ -4624,10 +4640,10 @@ for (const [title, mobile] of [
         page.getByRole('navigation', { name: '报道换篇' }).getByRole('alert'),
       ).toContainText('重试');
       await read(ids[29]);
-      await turn(true, 47);
-      await turn(true, 186);
+      await turn('next', 47);
+      await turn('next', 186);
       await expect(next).toBeDisabled();
-      await turn(false, 47);
+      await turn('previous', 47);
       if (!mobile) await expect(page.getByRole('heading', { name: '报道 47' })).toBeFocused();
       for (const params of nextQueries) {
         expect(params.get('cursor')).toBe('cursor-at-entry');
@@ -4656,7 +4672,7 @@ for (const [title, mobile] of [
       );
       await page.goForward();
       await read(47);
-      await turn(false, ids[29]);
+      await turn('previous', ids[29]);
     });
 
     test('两个栏目各自恢复分页和位置，从重要详情返回仍能接着读', async ({ page }) => {
@@ -4665,7 +4681,6 @@ for (const [title, mobile] of [
       await page.goto('./');
       const all = page.getByRole('tab', { name: '全部', exact: true });
       const important = page.getByRole('tab', { name: '重要', exact: true });
-      const activate = (control: typeof all) => (mobile ? control.tap() : control.press('Enter'));
       const rows = page.getByRole('main').getByRole('link');
       await expect(all).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByRole('heading', { name: '今天' })).toHaveCount(1);
@@ -4745,8 +4760,7 @@ for (const [title, mobile] of [
       await expect(selected).toHaveAttribute('href', '/finevent/news/41');
       await selected.scrollIntoViewIfNeeded();
       const top = await selected.evaluate((el) => el.getBoundingClientRect().top);
-      if (mobile) await selected.tap();
-      else await selected.press('Enter');
+      await activate(selected);
       const title = page.getByRole('heading', { name: '报道 41' });
       await expect(page.getByText(report(41).content)).toBeVisible();
       await expect(page).toHaveURL(/\/finevent\/news\/41$/);
@@ -4761,8 +4775,7 @@ for (const [title, mobile] of [
       await selected.press('Enter');
       await page.reload();
       await expect(page.getByRole('heading', { name: '报道 41' })).toBeVisible();
-      if (mobile) await page.getByRole('button', { name: '返回报道列表' }).tap();
-      else await page.goBack();
+      await controls.back(page, '返回报道列表');
       await expect(selected).toBeFocused();
       await expect
         .poll(() => selected.evaluate((el) => el.getBoundingClientRect().top))
@@ -4777,7 +4790,7 @@ for (const [title, mobile] of [
       await important.click();
       await expect(list.getByRole('link').first()).toContainText('报道 16');
       const entry = page.getByRole('button', { name: '搜索报道标题或正文' });
-      const placeholder = mobile ? '搜索报道标题或正文' : '按 / 搜索报道';
+      const placeholder = { keyboard: '按 / 搜索报道', touch: '搜索报道标题或正文' }[mode];
       const listInput = page.getByPlaceholder(placeholder);
       const inputTop = (await listInput.boundingBox())!.y;
       const placeholderColor = await listInput.evaluate(
@@ -4805,8 +4818,7 @@ for (const [title, mobile] of [
       await field.fill('');
       await page.keyboard.insertText('旧词');
       const clear = page.getByRole('button', { name: '清空关键词' });
-      if (mobile) await clear.tap();
-      else await clear.press('Enter');
+      await activate(clear);
       await expect(field).toBeFocused();
       await expect(field).toHaveValue('');
       await page.keyboard.insertText(' 利率 ');
@@ -4859,8 +4871,6 @@ for (const [title, mobile] of [
         }),
       );
       await page.goto('./news');
-      const activate = (control: ReturnType<typeof page.getByRole>) =>
-        mobile ? control.tap() : control.press('Enter');
       const top = (row: ReturnType<typeof page.getByRole>) =>
         row.evaluate((el) => el.getBoundingClientRect().top);
       const rows = page.getByRole('main').getByRole('link');
@@ -4871,11 +4881,16 @@ for (const [title, mobile] of [
       const sourceRow = page.getByRole('link', { name: /^报道 49\b/ });
       await sourceRow.scrollIntoViewIfNeeded();
       const sourceTop = await top(sourceRow);
-      const search = mobile
-        ? page.getByRole('button', { name: '搜索报道', exact: true })
-        : page.getByRole('button', { name: '搜索报道标题或正文' });
-      if (mobile) await search.tap();
-      else await page.keyboard.press('/');
+      const search = page.getByRole(
+        'button',
+        { keyboard: { name: '搜索报道标题或正文' }, touch: { name: '搜索报道', exact: true } }[
+          mode
+        ],
+      );
+      const openSearch = { keyboard: () => page.keyboard.press('/'), touch: () => search.tap() }[
+        mode
+      ];
+      await openSearch();
       const keyword = page.getByRole('textbox', { name: '搜索报道标题或正文' });
       await expect(keyword).toBeFocused();
       await keyword.fill('报道');
