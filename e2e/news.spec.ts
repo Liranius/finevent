@@ -373,11 +373,7 @@ test('详情重载后原报道已移出列表，返回聚焦报道标题', async
   await expect(page.locator('#news-heading')).toBeFocused();
 });
 
-test.describe('Android 报道手势', () => {
-  test.skip(
-    ({ browserName }) => browserName !== 'chromium',
-    '通过 Chromium 原生触摸输入验证 Android 手势',
-  );
+test.describe('Android 报道手势', { tag: '@chromium-android' }, () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test('搜索入口随滚动交接，切换栏目不标记已读，自动续载到最后一页', async ({ page }) => {
