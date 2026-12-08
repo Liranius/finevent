@@ -165,6 +165,7 @@ test('TrendRadar 合并来源改动，慢写入期间可继续勾选，冲突时
     undo_keywords: false,
   };
   const snapshots: string[][] = [];
+  const sections: string[] = [];
   let release!: () => void;
   const firstWrite = new Promise<void>((resolve) => {
     release = resolve;
@@ -172,7 +173,7 @@ test('TrendRadar 合并来源改动，慢写入期间可继续勾选，冲突时
   await page.route('**/api/v1/news/trendradar-settings', async (r) => {
     if (r.request().method() === 'PUT') {
       const change = r.request().postDataJSON();
-      expect(change.section).toBe('sources');
+      sections.push(change.section);
       snapshots.push(change.value);
       if (snapshots.length === 1) await firstWrite;
       if (change.revision !== settings.source_revision) {
@@ -234,6 +235,7 @@ test('TrendRadar 合并来源改动，慢写入期间可继续勾选，冲突时
   await page.getByRole('link', { name: '返回设置' }).press('Enter');
   await expect(page).toHaveURL(/\/settings$/);
   expect(snapshots).toEqual([['a', 'b'], ['a'], ['a', 'b'], ['a'], ['a', 'b']]);
+  expect(sections).toEqual(['sources', 'sources', 'sources', 'sources', 'sources']);
 });
 
 test('移出最后一台已选设备后推送暂停，返回时焦点回到管理入口', async ({ page }) => {
@@ -2288,12 +2290,13 @@ for (const [title, mobile] of [
         undo_sources: false,
         undo_keywords: false,
       };
+      const sourceRevisions: string[] = [];
       const endpoint = '**/api/v1/news/trendradar-settings';
       await page.route(endpoint, (route) => {
         if (route.request().method() === 'PUT') {
           const change = route.request().postDataJSON();
           if (change.section === 'sources') {
-            expect(change.revision).toBe(settings.source_revision);
+            sourceRevisions.push(change.revision);
             settings.sources[0].enabled = change.undo === true || change.value.includes('cls');
             settings.source_revision = 'c'.repeat(64);
             settings.undo_sources = true;
@@ -2340,6 +2343,7 @@ for (const [title, mobile] of [
       await words.fill('利率\n银行');
       await activate(source);
       await expect(snackbar).toContainText('采集来源已保存');
+      expect(sourceRevisions).toEqual(['a'.repeat(64)]);
       expect(settings.keywords).toBe(original);
       await expect(help).toHaveAttribute('aria-expanded', 'false');
       await activate(help);
@@ -2373,6 +2377,7 @@ for (const [title, mobile] of [
       await expect(snackbar).toContainText('日报关键词已保存');
       await activate(undoSource);
       await expect(snackbar).toContainText('采集来源已恢复上一版');
+      expect(sourceRevisions).toEqual(['a'.repeat(64), 'c'.repeat(64)]);
       await expect(source).toBeChecked();
       await activate(keywords.getByRole('button', { name: '恢复上一版关键词' }));
       await expect(snackbar).toContainText('日报关键词已恢复上一版');
@@ -2649,8 +2654,10 @@ for (const [title, mobile] of [
       page,
     }) => {
       await feed(page, false);
-      let active = 0;
-      let registered = false;
+      const phone = { id: 7, label: '验收手机', active: 1, inactive_reason: '' };
+      let subscriptions: (typeof phone)[] = [];
+      const actions: string[] = [];
+      const labels: string[] = [];
       let settings = {
         enabled: false,
         devices: [] as number[],
@@ -2693,9 +2700,7 @@ for (const [title, mobile] of [
       }, mobile);
       const devices = () => [
         { id: 1, label: '过期设备', active: 0, inactive_reason: 'expired' },
-        ...(registered
-          ? [{ id: 7, label: '验收手机', active, inactive_reason: active ? '' : 'manual' }]
-          : []),
+        ...subscriptions,
       ];
       await page.route('**/api/v1/status', (r) =>
         r.fulfill({ json: { vapid_public_key: 'AAH-_w', devices: devices() } }),
@@ -2718,17 +2723,26 @@ for (const [title, mobile] of [
         }),
       );
       await page.route('**/api/v1/push/subscriptions', (r) => {
-        expect(r.request().postDataJSON().label).toBe('验收手机');
-        active = 1;
-        registered = true;
+        labels.push(r.request().postDataJSON().label);
+        subscriptions = [phone];
         return r.fulfill({ json: { id: 7 } });
       });
       await page.route('**/api/v1/push/subscriptions/7', (r) => {
-        if (r.request().method() === 'DELETE') active = 0;
-        else if (r.request().postDataJSON().action === 'enable') active = 1;
-        else {
-          expect(r.request().postDataJSON().action).toBe('remove');
-          registered = false;
+        const action =
+          r.request().method() === 'DELETE' ? 'DELETE' : r.request().postDataJSON().action;
+        actions.push(action);
+        switch (action) {
+          case 'DELETE':
+            subscriptions = [{ ...phone, active: 0, inactive_reason: 'manual' }];
+            break;
+          case 'enable':
+            subscriptions = [phone];
+            break;
+          case 'remove':
+            subscriptions = [];
+            break;
+          default:
+            return r.fulfill({ status: 400 });
         }
         return r.fulfill({ json: { ok: true } });
       });
@@ -2755,18 +2769,19 @@ for (const [title, mobile] of [
       await activate(connect);
       await expect(page.getByRole('alert')).toContainText('设备名称已被使用');
       await expect(deviceName).toHaveValue(' 过期设备 ');
-      expect(registered).toBe(false);
+      expect(labels).toEqual([]);
       await deviceName.fill('验收手机');
       const field = (await page.locator('.device-connect .var-field-decorator').boundingBox())!;
       const button = (await connect.boundingBox())!;
       expect(Math.abs(field.y + field.height / 2 - button.y - button.height / 2)).toBeLessThan(2);
       await activate(connect);
       await expect(page.getByRole('alert')).toContainText('通知权限尚未开启');
-      expect(registered).toBe(false);
+      expect(labels).toEqual([]);
       await activate(connect);
       const stop = page.getByRole('button', { name: '停用验收手机' });
       const resume = page.getByRole('button', { name: '重新启用验收手机' });
       await expect(stop).toBeVisible();
+      expect(labels).toEqual(['验收手机']);
       const back = page.getByRole(mobile ? 'button' : 'link', { name: '返回报道关注与推送' });
       await activate(back);
       const device = page.getByRole('checkbox', { name: '验收手机' });
@@ -2788,6 +2803,7 @@ for (const [title, mobile] of [
       await expect(manager).toBeFocused();
       await expect(device).toHaveCount(0);
       await expect(category).toBeChecked();
+      expect(actions).toEqual(['DELETE', 'enable', 'DELETE', 'remove']);
     });
 
     test('设置目录返回原入口，阅读与外观在刷新和实际正文中生效', async ({ page }) => {
@@ -3851,8 +3867,7 @@ for (const [title, mobile] of [
         url: 'https://example.org/schedule-v2',
       };
       let confirmedEvent = { ...event };
-      let revision = 0;
-      let note = '';
+      let links: { id: number; note: string }[] = [];
       let conflict = true;
       await page.route('**/api/v1/news/1', (r) => r.fulfill({ json: { item } }));
       await page.route('**/api/v1/news/1/analysis', (r) =>
@@ -3876,20 +3891,16 @@ for (const [title, mobile] of [
         }),
       );
       const records = () => ({
-        items: revision
-          ? [
-              {
-                id: revision,
-                news: item,
-                event,
-                note,
-                news_snapshot: item,
-                event_snapshot: confirmedEvent,
-                changed: event.version !== confirmedEvent.version,
-                confirmed_at: item.first_seen,
-              },
-            ]
-          : [],
+        items: links.map(({ id, note }) => ({
+          id,
+          news: item,
+          event,
+          note,
+          news_snapshot: item,
+          event_snapshot: confirmedEvent,
+          changed: event.version !== confirmedEvent.version,
+          confirmed_at: item.first_seen,
+        })),
         next: 0,
       });
       await page.route('**/api/v1/news/1/calendar-links', (r) => r.fulfill({ json: records() }));
@@ -3912,12 +3923,13 @@ for (const [title, mobile] of [
       await page.route('**/api/v1/news/1/calendar-links/event-1', async (r) => {
         const body = r.request().postDataJSON();
         writes.push(body);
+        const revision = links[0]?.id ?? 0;
         if (r.request().method() === 'DELETE') {
           if (revision === 8) {
-            revision = 9;
+            links[0].id = 9;
             return r.fulfill({ status: 409, json: { error: '关联依据已修订' } });
           }
-          revision = 0;
+          links = [];
         } else if (body.revision !== revision) {
           return r.fulfill({ status: 409, json: { error: '关联依据已修订' } });
         } else if (conflict) {
@@ -3926,8 +3938,7 @@ for (const [title, mobile] of [
           event.version++;
           return r.fulfill({ status: 409, json: { error: '事件已修订' } });
         } else {
-          revision = 7;
-          note = body.note;
+          links = [{ id: 7, note: body.note }];
           confirmedEvent = { ...event };
         }
         return r.fulfill({ json: { saved: true } });
@@ -4060,8 +4071,8 @@ for (const [title, mobile] of [
       await Promise.all([popupMoved(page, '确认时的依据'), page.goBack()]);
       await expect(evidence).toBeFocused();
       await expect(input).toHaveValue('保留尚未提交的核对草稿');
-      note = '另一位读者已经更新了关联依据。';
-      revision++;
+      const note = '另一位读者已经更新了关联依据。';
+      links[0] = { id: 8, note };
       await save.click();
       await expect(dialog.getByRole('alert')).toContainText('关联依据已修订');
       await dialog.getByRole('alert').getByRole('button', { name: '刷新' }).click();
