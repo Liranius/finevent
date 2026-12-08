@@ -28,10 +28,13 @@ test('旧版登录后确认升级，正式入口保留会话，下一次更新�
   const server = await startOfflineServer(baseURL, root);
   try {
     await page.goto(server.url);
+    // The old client can reload when its first worker takes control, discarding form input.
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await page.getByLabel('访问密码').fill('finevent-e2e-password-only');
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(page).toHaveURL(/#\/news$/);
-    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    // The old client also uses #/news before authentication.
+    await expect(page.getByRole('button', { name: '搜索报道', exact: true })).toBeVisible();
     const oldCaches = await page.evaluate(() => caches.keys());
     await cp(release, root, { recursive: true });
     await page.evaluate(async () => (await navigator.serviceWorker.ready).update());

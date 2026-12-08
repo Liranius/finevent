@@ -15,6 +15,14 @@ async function login(page: Page) {
 for (const width of [1280, 393]) {
   test(`零售销售详情保留来源和时间精度（${width}px）`, async ({ page }) => {
     await page.setViewportSize({ width, height: 852 });
+    // 在进入旧客户端前测量浏览器的原生 Tab 顺序。部分 WebKit 环境会跳过普通链接。
+    await page.setContent(
+      '<a href="#first">第一项</a><a href="#second">第二项</a><button>下一项</button>',
+    );
+    await page.getByRole('link', { name: '第一项' }).press('Tab');
+    const nativeTabTarget = await page.evaluate(() => document.activeElement?.tagName);
+    expect(['A', 'BUTTON']).toContain(nativeTabTarget);
+
     const annual = {
       id: 'annual-retail',
       source: 'omb',
@@ -66,8 +74,26 @@ for (const width of [1280, 393]) {
     await authority.focus();
     await expect(authority).toBeFocused();
     await expect(authority).toHaveAttribute('href', recent.provenance.authority_url);
+    const original = page.getByRole('link', { name: '查看原文 ↗' });
+    await expect(original).toBeVisible();
+    await expect(original).toHaveAttribute('href', recent.url);
+    await expect(authority.or(original)).toHaveText(['查看 Census 零售销售报告 ↗', '查看原文 ↗']);
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('link', { name: '查看原文 ↗' })).toBeFocused();
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe(nativeTabTarget);
+    expect(await original.evaluate((el) => document.activeElement === el)).toBe(
+      nativeTabTarget === 'A',
+    );
+
+    await page
+      .context()
+      .route(recent.url, (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<title>事件原文</title>' }),
+      );
+    const popup = page.waitForEvent('popup');
+    await original.press('Enter');
+    const opened = await popup;
+    await expect(opened).toHaveURL(recent.url);
+    await opened.close();
   });
 }
 

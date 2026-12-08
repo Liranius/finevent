@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
 import type { NewsDetail, NewsEntry, NewsMeta, NewsPage } from '../apps/web/src/news.js';
-import { test } from './previous-client.js';
+import { test, trackPanelFocus } from './previous-client.js';
 import { readerDevices, openSettings, openCalendar, returnFromDetail } from './reader-devices.js';
 
 // UI fixtures only: the Go tests exercise the real storage, migration and JSON routes.
@@ -208,11 +208,19 @@ test('新闻：筛选、详情、跨源证据、修订、键盘与窄屏', async
   await metadataLink.hover();
   await expect(metadataLink).toHaveAttribute('href', /panel=sources/);
   await expect(metadataLink).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const metadataFocusRestored = await trackPanelFocus(metadataLink);
   await page.mouse.down();
   await expect(metadataLink).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.mouse.up();
   await expect(page.getByText('货币与流动性：命中“央行”', { exact: true })).toBeVisible();
   await page.goBack();
+  const record = page.getByRole('dialog', { name: '收录记录' });
+  await expect(record).toBeHidden();
+  await expect.poll(metadataFocusRestored).toBe(true);
+  await metadataLink.press('Enter');
+  await expect(record).toBeVisible();
+  await page.goBack();
+  await expect(record).toBeHidden();
   await expect(metadataLink).toBeFocused();
   await metadataLink.press('Enter');
   await expect(page.getByRole('dialog', { name: '收录记录' })).toBeVisible();
