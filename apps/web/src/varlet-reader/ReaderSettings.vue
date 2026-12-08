@@ -15,20 +15,29 @@ import { useRoute, useRouter } from 'vue-router';
 import type { AIPriceStatus } from '../ai';
 import { api } from '../api';
 import { sectionBack } from '../workspace-navigation';
-import AIBudgetSettings from './AIBudgetSettings.vue';
-import AIHistory from './AIHistory.vue';
-import CalendarOfficialSources from './CalendarOfficialSources.vue';
-import CalendarReminderPreferences from './CalendarReminderPreferences.vue';
-import NewsChannelStatus from './NewsChannelStatus.vue';
-import NewsPushPreferences from './NewsPushPreferences.vue';
-import NotificationDevices from './NotificationDevices.vue';
-import NotificationHistory from './NotificationHistory.vue';
+import PageLoadError from './PageLoadError.vue';
 import { appearance, appearanceOptions, fontOptions, readingFont } from './reading-preferences';
-import ReadingSizeSlider from './ReadingSizeSlider.vue';
-import SourceFailureHistory from './SourceFailureHistory.vue';
-import TrendRadarPreferences from './TrendRadarPreferences.vue';
 import { useCalendarRefresh } from './use-calendar-refresh';
 
+function settingsPanel<K extends keyof typeof import('./settings-panels')>(name: K) {
+  return defineAsyncComponent({
+    loader: async () => (await import('./settings-panels'))[name],
+    loadingComponent: VarLoading,
+    errorComponent: PageLoadError,
+  });
+}
+
+const AIBudgetSettings = settingsPanel('AIBudgetSettings');
+const AIHistory = settingsPanel('AIHistory');
+const CalendarOfficialSources = settingsPanel('CalendarOfficialSources');
+const CalendarReminderPreferences = settingsPanel('CalendarReminderPreferences');
+const NewsChannelStatus = settingsPanel('NewsChannelStatus');
+const NewsPushPreferences = settingsPanel('NewsPushPreferences');
+const NotificationDevices = settingsPanel('NotificationDevices');
+const NotificationHistory = settingsPanel('NotificationHistory');
+const ReadingSizeSlider = settingsPanel('ReadingSizeSlider');
+const SourceFailureHistory = settingsPanel('SourceFailureHistory');
+const TrendRadarPreferences = settingsPanel('TrendRadarPreferences');
 const DeveloperDiagnostics = defineAsyncComponent(() => import('./DeveloperDiagnostics.vue'));
 
 defineProps<{ loggingOut?: boolean }>();
