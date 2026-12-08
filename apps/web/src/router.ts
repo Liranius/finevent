@@ -1,7 +1,6 @@
 import { createRouter, type RouterHistory } from 'vue-router';
 
-import CalendarReader from './varlet-reader/CalendarReader.vue';
-import LinkedEventReader from './varlet-reader/LinkedEventReader.vue';
+import PageLoadError from './varlet-reader/PageLoadError.vue';
 import Reader from './varlet-reader/PilotReader.vue';
 import ReaderSettings from './varlet-reader/ReaderSettings.vue';
 
@@ -22,7 +21,11 @@ export function createAppRouter(history: RouterHistory) {
       { path: '/news/search', name: 'news-search', component: Reader },
       { path: '/news/results', name: 'news-results', component: Reader },
       { path: '/news/:id([1-9][0-9]*)', name: 'news-detail', component: Reader },
-      { path: '/calendar', name: 'calendar', component: CalendarReader },
+      {
+        path: '/calendar',
+        name: 'calendar',
+        component: () => import('./varlet-reader/CalendarReader.vue').catch(() => PageLoadError),
+      },
       {
         path: '/settings/trendradar',
         name: 'trendradar-settings',
@@ -110,7 +113,7 @@ export function createAppRouter(history: RouterHistory) {
       {
         path: '/calendar/events/:id',
         name: 'calendar-event',
-        component: LinkedEventReader,
+        component: () => import('./varlet-reader/LinkedEventReader.vue').catch(() => PageLoadError),
         meta: { workspace: 'calendar' },
       },
     ],
