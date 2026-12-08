@@ -3893,10 +3893,17 @@ for (const [title, controls] of [
       await page.goBack();
       await expect(citation).toBeFocused();
       const external = area.getByRole('button', { name: '查看引用 2' }).first();
-      await page.setViewportSize(
-        { keyboard: page.viewportSize()!, touch: { width: 640, height: 320 } }[mode],
-      );
-      await external.scrollIntoViewIfNeeded();
+      await expect(snapshot).toBeHidden();
+      const revealCitation = {
+        keyboard: () => external.scrollIntoViewIfNeeded(),
+        touch: async () => {
+          await page.setViewportSize({ width: 640, height: 320 });
+          await external.scrollIntoViewIfNeeded();
+        },
+      }[mode];
+      await revealCitation();
+      // 上一层遮罩退场时，点击重试可能滚动页面。用实际可点击的位置作为返回基准。
+      await external.click({ trial: true });
       const externalTop = await external.evaluate((el) => el.getBoundingClientRect().top);
       await external.click();
       await expect(mark).toHaveText('上期共 3 篇');
