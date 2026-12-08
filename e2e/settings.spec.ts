@@ -138,7 +138,10 @@ for (const device of readerDevices) {
       await page.reload();
       await expect(night).toHaveAttribute('aria-pressed', 'true');
       const nav = page.getByRole('navigation', { name: '主导航' });
+      // 桌面顶栏跨页面保留。先确认报道页已接收焦点，避免从设置页直接打开搜索。
+      const newsHeading = page.getByRole('heading', { name: '报道记录', exact: true });
       await device.activate(nav.getByRole('link', { name: '报道', exact: true }));
+      await expect(newsHeading).toBeFocused();
       await device.activate(page.getByRole('button', { name: '搜索报道' }));
       await device.activate(page.getByRole('button', { name: '高级筛选' }));
       const sort = page.getByRole('combobox', { name: '排序' });
@@ -148,7 +151,10 @@ for (const device of readerDevices) {
       await page.getByRole('option', { name: '发布时间从新到旧' }).click();
       await device.activate(page.getByRole('button', { name: /查看.*(?:结果|报道)/ }));
       await expect(page).toHaveURL(/order=published/);
+      await expect(page.getByRole('heading', { name: '搜索结果', exact: true })).toBeFocused();
       await device.activate(page.getByRole('button', { name: '返回', exact: true }));
+      await expect(page).toHaveURL(/#\/news$/);
+      await expect(newsHeading).toBeFocused();
 
       await openSettings(page, device.activate);
       await device.activate(day);
