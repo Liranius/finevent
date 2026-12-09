@@ -421,6 +421,8 @@ Nginx 重载后，每个 HTTPS 入口最多检查六次，失败间隔一秒；�
 
 [GitHub Actions](.github/workflows/ci.yml) 在 PR 创建、更新、重开及编辑，`main` 推送和手动触发时执行冻结安装、格式、Lint、前端与知识工具单测、Go 测试及 vet、部署工具回归和 Chromium 冒烟。正式构建的升级与集成测试、Varlet 的桌面和触摸测试分别运行，两项均须通过。发布任务打包正式前端静态文件、编译 Linux amd64 程序并验证后端环境渲染。PR 还会检查事件 base/head 之间全部非 merge 提交的信息，不检查 PR 标题。
 
+CI 在 Ubuntu 上分别安装 Chromium 系统依赖和 Playwright 无头浏览器，各步骤耗时写入运行摘要。两组浏览器测试均使用默认无头模式，改用完整浏览器或指定通道时需同步调整安装步骤。
+
 所有必要步骤（包括通用包构建、渲染回归及上传）成功后才通过 PR 的 `Quality` 汇总检查；主分支及手动运行显示 `CI result`。通用包以 `finevent-web-<检出SHA>` 和 `finevent-server-<检出SHA>` 命名，作为 Actions artifact 保留 14 天；失败浏览器报告保留 7 天。只上传 `release/generic/` 的压缩包与摘要，本地渲染包和 `.validation/` 不上传。Actions 固定提交 SHA，Dependabot 每周检查其更新；过期运行自动取消。Lint warning 沿用基线默认行为，不额外阻断。
 
 `main` 已配置分支保护：通过 PR 合入，要求分支与主分支同步、GitHub Actions 提供的 `Quality` 成功；管理员同样受约束，禁止强推及删除，仓库仅允许 rebase merge。个人仓库不额外要求他人审批。平台配置与仓库重建记录见 [实施状态](docs/implementation-status.md#github-仓库重建)；本地检查不能替代 PR 最新提交的远端结果。

@@ -40,6 +40,15 @@ function verify(results: Record<string, { outcome: string }>, event = 'pull_requ
 }
 
 describe('CI required-step gate', () => {
+  it('installs Linux dependencies before the headless-only browser', () => {
+    const dependencies = steps.findIndex((step) => step.id === 'chromium-deps');
+    const browser = steps.findIndex((step) => step.id === 'chromium');
+    expect(steps[dependencies]?.run).toContain('pnpm exec playwright install-deps chromium');
+    expect(steps[browser]?.run).toContain('pnpm exec playwright install --only-shell chromium');
+    expect(dependencies).toBeLessThan(browser);
+    expect(browser).toBeLessThan(steps.findIndex((step) => step.id === 'e2e'));
+  });
+
   it('accepts a completed PR run', () => {
     expect(verify(success).status).toBe(0);
   });

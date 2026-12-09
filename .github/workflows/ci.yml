@@ -104,9 +104,19 @@ jobs:
           "$RUNNER_TEMP/finevent-deploy-tests/bin/python" -m unittest discover -s deploy -p 'test_*.py'
           pwsh -NoProfile -NonInteractive -File scripts/test-deployment-config.ps1
 
-      - name: Install Chromium
+      - name: Install Chromium system dependencies
+        id: chromium-deps
+        shell: bash
+        run: |
+          trap 'printf "Chromium 系统依赖耗时 %s 秒\n" "$SECONDS" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          pnpm exec playwright install-deps chromium
+
+      - name: Install Chromium headless shell
         id: chromium
-        run: pnpm exec playwright install --with-deps chromium
+        shell: bash
+        run: |
+          trap 'printf "Chromium 无头浏览器耗时 %s 秒\n" "$SECONDS" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          pnpm exec playwright install --only-shell chromium
 
       - name: Type check, build and browser smoke test
         id: e2e
@@ -138,7 +148,7 @@ jobs:
           import { appendFileSync } from 'node:fs';
 
           const steps = JSON.parse(process.env.STEP_RESULTS);
-          const required = ['checkout', 'node', 'pnpm', 'go', 'install', 'format', 'lint', 'unit', 'go-test', 'go-vet', 'deployment', 'chromium', 'e2e', 'pilot'];
+          const required = ['checkout', 'node', 'pnpm', 'go', 'install', 'format', 'lint', 'unit', 'go-test', 'go-vet', 'deployment', 'chromium-deps', 'chromium', 'e2e', 'pilot'];
           if (process.env.GITHUB_EVENT_NAME === 'pull_request') required.push('commits');
           const failed = required.filter((id) => steps[id]?.outcome !== 'success');
           if (failed.length) throw new Error(`Required steps did not succeed: ${failed.join(', ')}`);
