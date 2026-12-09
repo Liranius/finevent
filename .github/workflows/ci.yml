@@ -178,7 +178,11 @@ jobs:
 
       - name: Install dependencies
         id: install
-        run: pnpm install --frozen-lockfile
+        run: |
+          # Go reads VCS metadata after checkout's temporary Git config is gone.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git status --porcelain > /dev/null
+          pnpm install --frozen-lockfile
 
       - name: Type check, build and browser smoke test
         id: e2e
